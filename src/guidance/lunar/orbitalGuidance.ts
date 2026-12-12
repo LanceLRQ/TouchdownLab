@@ -25,8 +25,10 @@ export function osculatingOrbit({ position, velocity }: Pick<LunarState, 'positi
   const cos = 1 - V.length(r) / axis
   const sin = V.dot(r, velocity) / Math.sqrt(mu * axis)
   const mean = Math.atan2(sin, cos) - sin
+  const eccentricity = Math.hypot(sin, cos)
   return {
-    periluneM: axis * (1 - Math.hypot(sin, cos)) - radius,
+    apoluneM: axis * (1 + eccentricity) - radius,
+    periluneM: axis * (1 - eccentricity) - radius,
     timeToPeriluneS: (mean > 0 ? 2 * Math.PI - mean : -mean) * Math.sqrt(axis ** 3 / mu),
   }
 }
@@ -55,7 +57,8 @@ export function createOrbitalPlan({ profile, initialPropellantKg }: LunarSimConf
     const angle = Math.atan2(V.dot(up, q), V.dot(up, p))
     const align = clamp(1 - timeToPdi / LUNAR_ORBIT.alignBeforeS, 0, 1)
     const glide = (circular ? clamp(sinceCutoff / LUNAR_ORBIT.alignBeforeS, 0, 1) : 1) * (1 - align)
-    const rotation = angle + lead + Math.PI * glide ** 2 * (3 - 2 * glide)
+    // A quarter turn about p × q takes the retrograde top (+Z) from −q to radial up.
+    const rotation = angle + lead + Math.PI / 2 * glide ** 2 * (3 - 2 * glide)
     const base = Q.slerp(retrograde, descent.entry.attitude, align)
     return Q.multiply(Q.fromAxisAngle(axis, rotation), base)
   }

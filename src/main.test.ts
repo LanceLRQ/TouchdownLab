@@ -67,7 +67,7 @@ vi.mock('@/render/asteroid', async importOriginal => {
   return { createAsteroidSceneController: createAsteroidScene }
 })
 const lunarScene = vi.hoisted(() => ({
-  render: vi.fn(), dispose: vi.fn(), resize: vi.fn(), reset: vi.fn(),
+  render: vi.fn(), renderCameraInset: vi.fn(), dispose: vi.fn(), resize: vi.fn(), reset: vi.fn(),
   setCameraMode: vi.fn(), setQuality: vi.fn(), setTerrain: vi.fn(),
 }))
 const createLunarScene = vi.hoisted(() => vi.fn())
@@ -1505,6 +1505,7 @@ it('月球域懒加载场景，大厅确认布障后直接运行，退出时交�
   expect(location.hash).toBe('#/mission/CE4_ORBITAL_DESCENT')
   expect(get('.ui-root').dataset.view).toBe('LUNAR')
   expect(lunarScene.setTerrain.mock.lastCall![0].obstacles).toContainEqual(expect.objectContaining({ id: 'custom-1' }))
+  expect(lunarScene.renderCameraInset).toHaveBeenCalledWith(get('.lunar-camera-inset canvas'), 'LCAM', expect.anything())
   window.dispatchEvent(new KeyboardEvent('keydown', { key: '2' }))
   expect(lunarScene.setCameraMode).toHaveBeenLastCalledWith('LCAM')
   get<HTMLButtonElement>('.lunar-top [aria-label="免责声明"]').click()

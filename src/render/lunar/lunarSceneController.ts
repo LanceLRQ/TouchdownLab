@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { MOON_BODY } from '@/core/bodies'
 import { LUNAR_COARSE_CAMERA } from '@/core/lunar/lunarConstants'
 import { isOrbitalLunarProfile, type LunarRenderFrame, type LunarTelemetrySample } from '@/core/lunar/types'
 import { createFlatPadTerrain, type TerrainField } from '@/core/terrain'
@@ -7,7 +8,7 @@ import type { RenderQuality } from '../quality'
 import { createSceneContext, setSunShadowForAltitude, type SceneContext, type SceneOptions } from '../scene'
 import { Change4Model } from './change4Model'
 import { HdaVisualizer } from './hdaVisualizer'
-import { LunarCameraRig, type LunarCameraMode } from './lunarCameras'
+import { lunarCameraRange, LunarCameraRig, type LunarCameraMode } from './lunarCameras'
 import { LunarPlume } from './lunarPlume'
 import { LunarWorld } from './lunarWorld'
 
@@ -23,6 +24,9 @@ export interface LunarSceneOptions extends SceneOptions {
   modelUrl?: string
 }
 
+export type LunarInsetCameraMode = 'LCAM' | 'ORBIT_3D'
+export interface LunarOrbitInsetAngles { azimuth: number; elevation: number }
+
 export class LunarSceneController {
   readonly model = new Change4Model()
   readonly world = new LunarWorld()
@@ -36,6 +40,10 @@ export class LunarSceneController {
   private terrain: TerrainField = createFlatPadTerrain()
   private fullDescent = false
   private readonly anchor = new THREE.Vector3()
+  private frame?: LunarRenderFrame
+  private readonly insetCamera = new THREE.PerspectiveCamera()
+  private inset?: { target: THREE.WebGLRenderTarget; pixels: Uint8Array; image: ImageData }
+  private lastInset?: LunarOrbitInsetAngles & { mode: LunarInsetCameraMode; time: number }
   private trajectoryVisible = true
   private readonly circular = new THREE.LineLoop(new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({ color: 0x82cfff, transparent: true, opacity: .62, depthWrite: false, toneMapped: false }))
@@ -99,6 +107,7 @@ export class LunarSceneController {
   }
 
   render(frame: LunarRenderFrame, telemetry?: readonly TrailPoint[]): void {
+    this.frame = frame
     const fullDescent = isOrbitalLunarProfile(frame.profile)
     if (fullDescent !== this.fullDescent) {
       this.fullDescent = fullDescent
@@ -139,6 +148,79 @@ export class LunarSceneController {
     }
     this.model.object.visible = true
     this.pipeline.releaseSlotsFrom(views.length)
+  }
+
+  renderCameraInset(canvas: HTMLCanvasElement, mode: LunarInsetCameraMode, angles: LunarOrbitInsetAngles): void {
+    const frame = this.frame
+    if (!frame || !canvas.isConnected || !canvas.clientWidth || !canvas.clientHeight) return
+    const time = performance.now(), last = this.lastInset
+    if (last?.mode === mode && last.azimuth === angles.azimuth && last.elevation === angles.elevation && time - last.time < 80) return
+    const drawing = canvas.getContext('2d')
+    if (!drawing) return
+    const { width, height } = canvas
+    const { target, pixels, image } = this.inset ??= {
+      target: new THREE.WebGLRenderTarget(width, height, { colorSpace: THREE.SRGBColorSpace }),
+      pixels: new Uint8Array(width * height * 4), image: drawing.createImageData(width, height),
+    }
+    const camera = this.insetCamera, globe = mode === 'ORBIT_3D'
+    camera.aspect = width / height
+    if (globe) {
+      const centre = new THREE.Vector3(0, -MOON_BODY.equatorialRadius, 0).sub(this.anchor)
+      camera.position.setFromSphericalCoords(5_600_000, Math.PI / 2 - angles.elevation, angles.azimuth).add(centre)
+      camera.up.set(0, 1, 0)
+      camera.lookAt(centre)
+      camera.fov = 40
+      camera.near = 1000
+      camera.far = 10_000_000
+    } else {
+      const { position, direction, up } = this.model.getLandingCameraPose()
+      const { near, far, high } = lunarCameraRange(frame)
+      camera.position.copy(position)
+      camera.up.copy(up)
+      camera.lookAt(new THREE.Vector3().addVectors(position, direction))
+      camera.fov = 56 - 12 * high
+      camera.near = near
+      camera.far = far
+    }
+    camera.updateProjectionMatrix()
+
+    const { renderer, scene } = this.context
+    const previous = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel()
+    const autoClear = renderer.autoClear, shadows = renderer.shadowMap.enabled
+    const tracks = [this.circular, this.transfer, this.trail, this.marker]
+    const objects = [...tracks, this.model.object, this.hda.object]
+    const visible = objects.map(object => object.visible)
+    const depthTest = tracks.map(track => track.material.depthTest)
+    const markerOrder = this.marker.renderOrder
+    try {
+      // At this distance even perilune can project inside the lunar limb. Keep the full pass legible.
+      for (const track of tracks) {
+        track.visible = globe
+        track.material.depthTest = false
+      }
+      this.marker.renderOrder = 2
+      this.model.object.visible = this.hda.object.visible = false
+      renderer.autoClear = true
+      renderer.shadowMap.enabled = false
+      this.world.update(camera)
+      renderer.setRenderTarget(target)
+      renderer.render(scene, camera)
+      renderer.readRenderTargetPixels(target, 0, 0, width, height, pixels)
+    } finally {
+      renderer.setRenderTarget(previous, face, mip)
+      renderer.autoClear = autoClear
+      renderer.shadowMap.enabled = shadows
+      objects.forEach((object, i) => { object.visible = visible[i] })
+      tracks.forEach((track, i) => { track.material.depthTest = depthTest[i] })
+      this.marker.renderOrder = markerOrder
+      this.world.update(this.cameras.getActiveCameras().at(-1)!.camera)
+    }
+    const stride = width * 4
+    for (let row = 0; row < height; row++) {
+      image.data.set(pixels.subarray(row * stride, (row + 1) * stride), (height - 1 - row) * stride)
+    }
+    drawing.putImageData(image, 0, 0)
+    this.lastInset = { mode, time, ...angles }
   }
 
   private updateTrajectory(frame: LunarRenderFrame, telemetry?: readonly TrailPoint[]): void {
@@ -203,6 +285,7 @@ export class LunarSceneController {
   }
 
   reset(): void {
+    this.frame = this.lastInset = undefined
     this.hda.reset()
     this.resetView()
     this.trailSamples.length = 0
@@ -211,6 +294,7 @@ export class LunarSceneController {
   }
 
   dispose(): void {
+    this.inset?.target.dispose()
     for (const line of [this.trail, this.circular, this.transfer, this.marker]) {
       line.geometry.dispose()
       line.material.dispose()

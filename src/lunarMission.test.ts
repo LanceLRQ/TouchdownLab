@@ -15,7 +15,7 @@ function mountMission(config = defaultLunarSimConfig('CE4_HOVER_HDA')) {
   root.append(viewport)
   document.body.append(root)
   const scene = {
-    render: vi.fn<LunarSceneController['render']>(), setTerrain: vi.fn(), reset: vi.fn(),
+    render: vi.fn<LunarSceneController['render']>(), renderCameraInset: vi.fn(), setTerrain: vi.fn(), reset: vi.fn(),
     setCameraMode: vi.fn(), resetView: vi.fn(), setTrajectoryVisible: vi.fn(), setHdaOverlayVisible: vi.fn(), dispose: vi.fn(),
   }
   const onFlight = vi.fn(), applied = vi.fn()
@@ -59,6 +59,32 @@ it('挂载独立飞行 HUD，单步和切换机位后可确认障碍并重跑', 
   mission.dispose()
   expect(scene.dispose).toHaveBeenCalledOnce()
   expect(root.querySelector('.lunar-hud')).toBeNull()
+})
+
+it('画中画仅在飞行中展开且进入视口时跟随主视图刷新', () => {
+  let intersect!: (entries: { isIntersecting: boolean }[]) => void
+  const disconnect = vi.fn()
+  vi.stubGlobal('IntersectionObserver', class {
+    constructor(callback: typeof intersect) { intersect = callback }
+    observe() {}
+    disconnect = disconnect
+  })
+  const { mission, config, root, scene } = mountMission()
+  mission.start(config, false)
+  expect(scene.renderCameraInset).not.toHaveBeenCalled()
+  intersect([{ isIntersecting: true }])
+  mission.frame(.1, 60)
+  expect(scene.renderCameraInset).toHaveBeenCalledWith(root.querySelector('.lunar-camera-inset canvas'), 'LCAM', expect.anything())
+  intersect([{ isIntersecting: false }])
+  mission.frame(.1, 60)
+  intersect([{ isIntersecting: true }])
+  root.querySelector<HTMLElement>('.lunar-camera-inset summary')!.click()
+  mission.frame(.1, 60)
+  mission.home()
+  expect(scene.renderCameraInset).toHaveBeenCalledOnce()
+  mission.dispose()
+  expect(disconnect).toHaveBeenCalled()
+  vi.unstubAllGlobals()
 })
 
 it('完整下降默认自动加速，手动选择倍速后立即交还控制权', () => {

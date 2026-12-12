@@ -69,7 +69,7 @@ ORBIT_COAST (100 km 环月圆轨滑行)
    - **100×15 km 椭圆转移轨**：半长轴 $a = (r_p + r_a)/2 = 1,794,900\text{ m}$，偏心率 $e = (r_a - r_p)/(r_a + r_p) \approx 0.023678$，半周期 $T_{\text{half}} = \pi \sqrt{a^3 / \mu} \approx 3,365\text{ s}$；
    - **远月点降轨参数**：100 km 圆轨速度 $v_{\text{circ}} = \sqrt{\mu / r_a} \approx 1,633.5\text{ m/s}$，椭圆远月点目标速度 $v_a = \sqrt{\mu (2/r_a - 1/a)} \approx 1,614.2\text{ m/s}$，降轨脉冲 $\Delta v_{\text{deorbit}} = v_{\text{circ}} - v_a \approx 19.3\text{ m/s}$；
    - **`CE4_ORBITAL_DESCENT` 初态**：在远月点（真近点角 $-\pi$）上游 45 s 处的 100 km 圆轨位置启动，姿态指向反向切向；到达远月点点火窗口触发 `DEORBIT_BURN`（7500 N 反推，采用比能量/半长轴闭环截止：当瞬时近月点高度 $r_{p,\text{inst}} \le R_{\text{moon}} + 15,000\text{ m}$ 时精准关机，精确考虑有限燃烧弧角提前量 $\Delta \theta_{\text{burn}}/2$，使关机后 100×15 km 椭圆轨道的真实近月点严格落在 `entry` 附近）；
-   - **`CE4_ELLIPTICAL_APPROACH` 初态**：沿开普勒方程从近月点（$M = 0$）精确回推 $\Delta t = 240\text{ s}$ 得到椭圆轨上 $(\mathbf{r}_0, \mathbf{v}_0)$，初始姿态沿当地航迹方向滑行，最后 45 s 提前转向 `MAIN_BRAKING` 点火刹车姿态；
+   - **`CE4_ELLIPTICAL_APPROACH` 初态**：沿开普勒方程从近月点（$M = 0$）精确回推 $\Delta t = 240\text{ s}$ 得到椭圆轨上 $(\mathbf{r}_0, \mathbf{v}_0)$，初始姿态采用**对月定向巡航姿态**（底盘 `-Z` 垂直指向月面、`+Z` 指向当地天顶 `moonRadialUp`），距近月点最后 45 s 平滑抬仰 90° 建立 `MAIN_BRAKING` 逆向刹车姿态；
    - **近月点无缝交棒 `MAIN_BRAKING`**：当探测器在 `TRANSFER_COAST` 经过近月点（径向速度 $v_r = \mathbf{v} \cdot \hat{\mathbf{u}}_r$ 由负过零转正或轨道角抵达近月点门限）时，以**实际剩余推进剂与当前近月点时刻 `brakingStartTimeS`**重锚 `createFullDescentPlan`（将 `referenceAt(nav.t - brakingStartTimeS)` 的轨道平面大圆角对齐到当前近月点状态，消除远月点有限燃烧带来的任何微小相位差），确保后续主减速 → 快速调整 → 2 km 光学粗避障 → 100 m 激光精避障 100% 稳定安全软着陆！
 2. **无动力轨道段自适应物理子步**：
    - 在 `ORBIT_COAST` 与 `TRANSFER_COAST` 且高度 $> 10\text{ km}$、距下次点火 $> 10\text{ s}$、主发关闭且无接触时，物理积分采用 **RK4 球面中心引力 0.2 s 步长**（`ORBIT_COAST_DT = 0.2 s`，100×15 km 轨道半圈能量误差 $< 10^{-4}\text{ m}$），并保持姿态四元数平稳跟踪指令；
@@ -184,3 +184,32 @@ ORBIT_COAST (100 km 环月圆轨滑行)
    - `CE4_FULL_DESCENT` 与 `CE4_HOVER_HDA`：保持 100% 既有闭环与基准通过；
 4. **架构依赖静态审计**：`guidance/lunar/` 无 `physics/` 导入，`render/lunar/` 无 `physics/`/`guidance/`/`sim/` 导入，全局零 `Math.random()`；
 5. **真实浏览器视觉核验**：在本地 dev server 下用 Chromium 截取并肉眼核验 100 km 环月轨道视图、2 km/100 m 避障监视小窗视图、4-Tab 工程抽屉、底部弧形时间轴与双仪表、大厅 4 剖面配置页及窄屏响应式效果。
+
+---
+
+## 5. 轨道对月定向巡航、停泊期科普提示与多画中画小窗升级
+
+### 5.1 对月定向巡航姿态（替代无物理依据的 180° 正向翻转）
+- **远月点圆轨与降轨点火（`ORBIT_COAST` / `DEORBIT_BURN`）**：保持 7500 N 主发动机喷管（`-Z`）朝向飞行正前方的逆向刹车姿态（`+Z` 对准逆轨切向）。
+- **100×15 km 停泊准备轨道滑行（`TRANSFER_COAST`）**：降轨关机后 45 s 内，绕轨道法线平滑俯仰 **+90°（`Math.PI / 2`）**，转为**对月定向（Nadir-pointing）巡航姿态**——使着陆器底盘（降落相机 `LCAM`、微波测距测速雷达、着陆腿所在 `-Z` 面）全程垂直指向月心/月面，`+Z` 指向当地天顶 `moonRadialUp(position)`。
+- **近月点点火前调姿**：距 15 km 近月点最后 45 s（`LUNAR_ORBIT.alignBeforeS`），再从对月定向平滑抬仰 90° 回到逆向刹车姿态并与 `descent.entry.attitude` 无缝衔接，准备 7500 N 主减速点火。
+- **工程与视觉收益**：既消除真空中无意义的 180° 正向/逆向来回翻转，又让机载 `LCAM` 在整个椭圆轨滑行段稳稳俯拍掠过的月背地貌。
+
+### 5.2 停泊准备轨道非阻塞广播提示
+- 真实嫦娥四号在远月点降轨进入 100×15 km 椭圆轨道后，实际停泊运行了约 **4 天（约 48 圈）**用于精密定轨、鹊桥中继链路测试和等待落月光照窗口；本仿真压缩停泊圈数、直接衔接落月圈近月点。
+- **首次切入提醒**：当 `CE4_ORBITAL_DESCENT` 在远月点完成 `DEORBIT_BURN` 关机切入 `TRANSFER_COAST` 时，在画面顶部/中上方（不遮挡着陆器、不打断播放）弹出一条**非阻塞广播提示条**（自动停留约 9 秒，支持手动关闭），清晰告知已进入 100×15 km 停泊准备轨道及实况约 4 天停泊说明；回退到降轨前再次经过可重新触发。
+- **常驻状态注记**：停泊滑行期间，在轨道态势画中画底部常驻显示停泊轨道说明与 `T-PDI` 倒计时。
+
+### 5.3 左侧多画中画体系（对齐天问二号 `tw2-side-panels` / `tw2-pip`）
+在左侧 `.lunar-side-panels` 容器中纵向组织 3 张可折叠 `details.tw2-pip` 卡片，并在顶部 HUD 显隐菜单（`visibility.menu`）中提供各自独立勾选开关：
+
+1. **轨道态势示意器（`src/ui/lunarOrbitInset.ts`，仅轨道剖面显示）**
+   - 2D 高清 Canvas 轨道图：月球球体与太阳昼夜晨昏线、**径向适度放大的 100 km 圆轨（蓝）与 100×15 km 椭圆准备轨道（金琥珀）**（避免真实 5.7% 半径比下轨道糊成一条线）、远月点 `APO 100 km`、近月点 `PDI 15 km`、着陆靶区、实时探测器位置与实时姿态小图标（清晰区分逆向刹车 / 对月定向巡航 / 调姿）；
+   - 底部紧凑微读数：`Ap / Pe`、当前轨高 `ALT`、距近月点 `T-PDI` 与停泊轨道阶段注记。
+2. **画中画相机小窗（`src/ui/lunarCameraInset.ts`，全剖面可用）**
+   - 复用天问二号 `AsteroidSceneController` 同款离屏 `WebGLRenderTarget` 渲染模式（节流约 12–15 FPS、`IntersectionObserver` 在折叠/不可见时自动停绘），提供两个微胶囊一键切换：
+     - **机载下视 LCAM（默认）**：同步展示着陆器底部降落相机实时俯拍的月面画面（对月巡航期可直观看到月背环形山掠过，低空直连避障落点）；
+     - **3D 环月全景（轨道剖面可用）**：类似天问二号翻滚小窗，支持左键拖动旋转、方向键微调、双击或 `Home` 复位，实时俯瞰完整月球、参考轨道线与探测器光点。
+3. **避障监视小窗（`src/ui/lunarHazardDock.ts`，已有，按阶段智能默认联动）**
+   - 轨道剖面在 `ORBIT_COAST` / `DEORBIT_BURN` / `TRANSFER_COAST` / `MAIN_BRAKING` / `PITCH_UP` 期间，默认展开「轨道态势 + 画中画相机」、折叠「避障监视小窗」；
+   - 进入 `COARSE_AVOIDANCE`（2 km 光学粗避障）或 `HOVER_SCAN`（100 m 激光精避障）时，自动展开「避障监视小窗」并自动收起「轨道态势」，确保左侧画面清爽不拥挤；一旦用户手动展开/折叠某张卡片，则尊重用户手动状态不再强行覆写。

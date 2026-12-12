@@ -328,6 +328,11 @@ export function createLunarSimulation(input: LunarSimConfig) {
     get pitchUpAtS() { return flight.descent?.pitchUpAtS },
     get brakingStartedAt() { return flight.descent?.brakingStartedAt },
     get referenceOrbits() { return orbit?.referenceOrbits },
+    get orbitalElements() {
+      if (flight.descent || flight.pdiAtS === undefined) return
+      // A circular orbit has no unique perilune. Count down to the scheduled PDI until cutoff fixes it.
+      return { ...osculatingOrbit(flight.state), timeToPeriluneS: Math.max(0, flight.pdiAtS - flight.state.t) } as const
+    },
     get estimatedSchedule(): LunarSchedule {
       const pdiIgnitionS = flight.pdiAtS
       const pitchUpS = flight.descent?.pitchUpAtS ?? (orbit && pdiIgnitionS !== undefined ? pdiIgnitionS + orbit.descent.pitchUpAtS : undefined)

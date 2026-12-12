@@ -147,6 +147,8 @@ export function createLunarMission(
         hud.update(simulation, frame, fps, display, clock.alarms, alert?.text)
         lastHudTime = frame.t
       }
+      const inset = hud.cameraInset
+      if (inset.visible) scene.renderCameraInset(inset.canvas, inset.mode, inset.angles)
     } else {
       const x = -3, y = 5, height = 1.28
       scene.render({ ...frame, position: { x, y, z: simulation.terrain.heightAt(x, y) + height },

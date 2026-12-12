@@ -458,6 +458,71 @@ describe('月球域基础场景', () => {
     expect(scene.children).toHaveLength(0)
   })
 
+  it('小窗复用离屏缓冲，跟随机载位姿或绕月旋转，读回失败也恢复主视口', () => {
+    const scene = new THREE.Scene(), sun = new THREE.DirectionalLight()
+    const previous = new THREE.WebGLRenderTarget()
+    const renderer = {
+      shadowMap: { enabled: true }, autoClear: false, domElement: new EventTarget(),
+      getRenderTarget: () => previous, getActiveCubeFace: () => 2, getActiveMipmapLevel: () => 1,
+      setRenderTarget: vi.fn(), render: vi.fn(), readRenderTargetPixels: vi.fn(),
+    }
+    const controller = new LunarSceneController({
+      scene, sun, shadowRig: new ShadowRig(sun, new THREE.Vector3(1, 1, 0)),
+      renderer: renderer as unknown as THREE.WebGLRenderer, setNightMode: vi.fn(), setLightingProfile: vi.fn(),
+      setQuality: vi.fn(), steelEnvironment: vi.fn(), resize: vi.fn(), dispose: vi.fn(),
+    }, { renderViewport: vi.fn(), releaseSlotsFrom: vi.fn(), setQuality: vi.fn(), dispose: vi.fn() })
+    const drawing = { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: vi.fn() }
+    const canvas = { isConnected: true, width: 288, height: 180, clientWidth: 288, clientHeight: 180,
+      getContext: () => drawing } as unknown as HTMLCanvasElement
+    const angles = { azimuth: 0, elevation: 0 }
+    const high: LunarRenderFrame = { ...frame, profile: 'CE4_ORBITAL_DESCENT', phase: 'TRANSFER_COAST',
+      position: V.create(0, 0, 100000), altitudeM: 100000, referenceOrbits: { circular: [frame.position], transfer: [frame.position] } }
+    controller.resize(1280, 800)
+    controller.render(high)
+    const stars = scene.getObjectByName('lunar-stars')!
+    const snapshot = () => [stars.position.clone(), stars.scale.clone(), scene.children.map(obj => obj.visible)]
+    const original = snapshot()
+    const helpers = ['lunar-circular-orbit', 'lunar-transfer-orbit', 'lunar-descent-trail', 'lunar-lander-marker']
+    const checkRestored = () => {
+      expect(snapshot()).toEqual(original)
+      expect(helpers.every(name => (scene.getObjectByName(name) as THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>).material.depthTest)).toBe(true)
+      expect(renderer.setRenderTarget).toHaveBeenLastCalledWith(previous, 2, 1)
+      expect(renderer.autoClear).toBe(false)
+      expect(renderer.shadowMap.enabled).toBe(true)
+    }
+    renderer.render.mockImplementationOnce((_: THREE.Scene, camera: THREE.PerspectiveCamera) => {
+      expect(helpers.every(name => !scene.getObjectByName(name)!.visible)).toBe(true)
+      expect(controller.model.object.visible).toBe(false)
+      expect(camera.position).toEqual(controller.model.getLandingCameraPose().position)
+      expect(camera.far).toBeGreaterThan(100000)
+    })
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100)
+    renderer.readRenderTargetPixels.mockImplementationOnce((_target, _x, _y, _width, _height, pixels) => { pixels[0] = 77 })
+    controller.renderCameraInset(canvas, 'LCAM', angles)
+    expect(drawing.putImageData.mock.calls[0][0].data[(canvas.height - 1) * canvas.width * 4]).toBe(77)
+    clock.mockReturnValue(179)
+    controller.renderCameraInset(canvas, 'LCAM', angles)
+    expect(renderer.render).toHaveBeenCalledOnce()
+    checkRestored()
+    const target = renderer.setRenderTarget.mock.calls[0][0] as THREE.WebGLRenderTarget
+    const dispose = vi.spyOn(target, 'dispose')
+    renderer.render.mockImplementationOnce((_: THREE.Scene, camera: THREE.PerspectiveCamera) => {
+      expect(helpers.every(name => scene.getObjectByName(name)!.visible)).toBe(true)
+      expect(camera.position.distanceTo(new THREE.Vector3(0, -MOON_BODY.equatorialRadius - 100000, 0))).toBeCloseTo(5600000)
+    })
+    controller.renderCameraInset(canvas, 'ORBIT_3D', angles)
+    expect(drawing.putImageData).toHaveBeenCalledTimes(2)
+    checkRestored()
+    renderer.readRenderTargetPixels.mockImplementationOnce(() => { throw new Error('readback') })
+    angles.azimuth = 1
+    expect(() => controller.renderCameraInset(canvas, 'ORBIT_3D', angles)).toThrow('readback')
+    checkRestored()
+    clock.mockRestore()
+    controller.dispose()
+    expect(dispose).toHaveBeenCalledOnce()
+    previous.dispose()
+  })
+
   it('通过深空后处理管线同步渲染追踪和 LCAM 两路，切回单路释放分屏资源', () => {
     const scene = new THREE.Scene(), sun = new THREE.DirectionalLight()
     const context = {

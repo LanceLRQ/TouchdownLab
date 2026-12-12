@@ -106,11 +106,86 @@
 .lunar-flight-control .ui-controlhud__cameras .ui-button { white-space: normal; }
 .lunar-hud:has(.lunar-flight-control:not([hidden])) .lunar-guidance { left: calc(max(12px, var(--safe-left)) + 334px); }
 
-.lunar-side-panels { --tw2-side-width: min(312px, calc(100vw - 24px)); }
+.lunar-hud {
+  --lunar-side-available: calc(100dvh - var(--top-controls-top) - var(--tw2-footer) - 10px);
+  /* 三个标题、读数、注记和间距预留 188px，两块画布的高度合计为宽度的 0.6 + 0.625 倍。 */
+  --lunar-side-w: min(calc(100vw - 24px), clamp(260px, calc((var(--lunar-side-available) - 188px) / 1.225), 304px));
+}
+.lunar-parking-notice {
+  --notice-left: 12px;
+  position: absolute;
+  z-index: 12;
+  top: var(--top-controls-top);
+  left: calc(var(--notice-left) + (100% - var(--notice-left) - var(--hud-inset) - 12px) / 2);
+  transform: translateX(-50%);
+  width: min(490px, calc(100% - var(--notice-left) - var(--hud-inset) - 24px));
+  display: grid;
+  gap: 3px;
+  padding: 9px 38px 10px 13px;
+  background: rgb(10 16 26 / .94);
+  border: 1px solid var(--hair);
+  border-left: 3px solid var(--warn);
+  border-radius: 8px;
+  font: 500 12px/1.5 var(--font-display);
+  color: var(--ink-2);
+}
+@media (min-width: 721px) {
+  .lunar-hud:has(.lunar-side-panels:not([hidden])) .lunar-parking-notice {
+    --notice-left: calc(max(16px, var(--safe-left)) + var(--lunar-side-w) + 14px);
+  }
+}
+.lunar-parking-notice strong { color: var(--warn); font-size: 13px; }
+.lunar-hud .lunar-parking-notice button { position: absolute; right: 5px; top: 5px; pointer-events: auto; padding: 4px; }
+
+.lunar-side-panels {
+  --available: var(--lunar-side-available);
+  --tw2-side-width: var(--lunar-side-w);
+  gap: 6px;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.lunar-side-panels::-webkit-scrollbar { display: none; }
+.lunar-side-panels canvas { display: block; width: 100%; }
+.lunar-orbit-inset canvas { aspect-ratio: 5 / 3; }
+.lunar-orbit-inset__stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr) 1.18fr;
+  padding: 4px 0;
+  border-block: 1px solid var(--hair);
+  font: 500 10px/1.35 var(--font-mono);
+  text-align: center;
+  color: var(--ink-2);
+}
+.lunar-orbit-inset__stats div + div { border-left: 1px solid var(--hair); }
+.lunar-orbit-inset__stats strong { display: block; font-size: 11px; color: var(--ink); white-space: nowrap; }
+.lunar-orbit-inset__note { padding: 5px 8px; font: 500 11px/1.35 var(--font-display); text-align: center; text-wrap: balance; color: var(--ink-2); }
+.lunar-orbit-inset__note[data-parking='true'] { color: var(--warn); background: rgb(255 181 74 / .07); }
+.lunar-camera-inset { position: relative; }
+.lunar-camera-inset__modes { position: absolute; top: 3px; right: 28px; display: flex; gap: 4px; }
+.lunar-camera-inset__modes .ui-button { padding: 3px 7px; border-radius: 12px; min-height: 23px; font-size: 10px; letter-spacing: 0; }
+.lunar-camera-inset canvas { aspect-ratio: 16 / 10; background: #000; }
+.lunar-camera-inset canvas[tabindex='0'] { cursor: grab; touch-action: none; outline-offset: -2px; }
+.lunar-camera-inset canvas[tabindex='0']:active { cursor: grabbing; }
+.lunar-camera-inset__caption {
+  position: absolute;
+  bottom: 5px;
+  left: 6px;
+  pointer-events: none;
+  padding: 2px 5px;
+  background: rgb(4 9 15 / .78);
+  border-radius: 4px;
+  font: 500 10px/1.4 var(--font-mono);
+}
 .lunar-hazard-dock .lunar-radar { padding: 6px; }
+.lunar-hazard-dock .lunar-radar__canvas {
+  max-width: clamp(140px, calc(var(--available) - var(--tw2-side-width) * .625 - 195px), 260px);
+  margin-inline: auto;
+}
 .lunar-radar { display: grid; gap: 6px; }
 .lunar-radar__tabs { display: flex; align-items: center; gap: 3px; flex-wrap: nowrap; }
 .ui-root .lunar-radar__tabs .ui-button { flex: 1 1 auto; min-width: 24px; min-height: 26px; padding: 3px 5px; font-size: 11px; white-space: nowrap; }
+.lunar-hazard-dock .lunar-radar__tabs { gap: 2px; }
+.lunar-hazard-dock .lunar-radar__tabs .ui-button { padding-inline: 2px; font-size: 10px; letter-spacing: 0; }
 .lunar-radar__canvas { display: block; width: 100%; aspect-ratio: 1; border-radius: 5px; }
 .lunar-radar__legend, .lunar-radar__pending { color: var(--ink-2); font: 500 11px/1.4 var(--font-mono); }
 .lunar-radar__pending { display: grid; gap: 5px; padding: 12px 6px; text-align: center; border: 1px solid var(--hair); border-radius: 5px; }

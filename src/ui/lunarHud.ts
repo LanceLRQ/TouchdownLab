@@ -1,6 +1,6 @@
 import { createKeybindings, type KeybindingStore, type KeyboardAction } from '@/app/keybindings'
 import { LUNAR_FULL_DESCENT } from '@/core/lunar/lunarConstants'
-import type { LunarProfileId, LunarRenderFrame, LunarSimConfig } from '@/core/lunar/types'
+import { isOrbitalLunarProfile, type LunarProfileId, type LunarRenderFrame, type LunarSimConfig } from '@/core/lunar/types'
 import { RAD } from '@/core/math'
 import { type BilingualText, bi, onLocaleChange } from '@/i18n'
 import type { TimelineAlarm } from '@/sim/alarmClock'
@@ -14,6 +14,7 @@ import { createIcon, ArrowLeft, ChevronDown, ChevronUp, Crosshair, FileText, Inf
 import { createHudVisibility } from './hudVisibility'
 import { createInfoModal } from './infoModal'
 import { createAlarmToast, createAutoWarpToggle } from './autoWarpControls'
+import { createLunarCameraInset } from './lunarCameraInset'
 import { createLunarSparklines } from './lunarCharts'
 import { createLunarControlHud } from './lunarControlHud'
 import { createLunarDecisionLogModal, createLunarExportButtons } from './lunarDecisionLogModal'
@@ -21,6 +22,7 @@ import { createLunarEngineering } from './lunarEngineering'
 import { createLunarEventArc, lunarTimeline } from './lunarEventArc'
 import { createLunarHazardDock } from './lunarHazardDock'
 import { createLunarInstruments, createLunarReadings } from './lunarInstruments'
+import { createLunarOrbitInset } from './lunarOrbitInset'
 import { LUNAR_STRATEGY_LABELS } from './lunarLabels'
 import { createLunarSpecModal } from './lunarSpecModal'
 import type { LunarHudCallbacks } from './lunarUi'
@@ -103,17 +105,26 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   }
   const dockLabel = ['避障监视小窗', 'Hazard monitor'] as const
   const hdaLabel = ['避障 3D 辅助层', '3D hazard overlay'] as const
+  const orbitCheck = option('orbitInset', ['轨道态势小窗', 'Orbit inset'])
+  const cameraCheck = option('cameraInset', ['画中画相机', 'PiP camera'])
   const dockCheck = option('hazardDock', dockLabel)
   const hdaCheck = option('hdaOverlay', hdaLabel)
   const compact = window.matchMedia?.('(max-width: 720px)')
   const singlePanel = window.matchMedia?.('(max-width: 980px)')
   const narrow = window.matchMedia?.('(max-width: 720px), (max-height: 540px)')
-  const dock = createLunarHazardDock(id + '-dock', !narrow?.matches, () => {
+  const orbitInset = createLunarOrbitInset()
+  const cameraInset = createLunarCameraInset()
+  const dock = createLunarHazardDock(id + '-dock', false, () => {
     visibility.setVisible('drawer', true)
     drawer.openAnalysis()
   })
   const sidePanels = el('div', 'tw2-side-panels lunar-side-panels')
-  sidePanels.append(dock.element)
+  const userTouched = new Set<HTMLDetailsElement>()
+  for (const { element: panel } of [orbitInset, cameraInset, dock]) {
+    sidePanels.append(panel)
+    panel.querySelector('summary')!.addEventListener('click', () => userTouched.add(panel), { signal })
+    panel.addEventListener('toggle', () => refresh(true), { signal })
+  }
   const log = createLunarDecisionLogModal(() => flight)
   const spec = createLunarSpecModal()
   const restart = createInfoModal('ui-reset-confirm', ['重跑本次飞行？', 'Restart this flight?'], ['重跑选项', 'Restart options'])
@@ -187,6 +198,21 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   const alarmToast = createAlarmToast(callbacks.autoWarp.onSkipObservation, viewport)
   header.append(left, topActions)
 
+  const parking = el('aside', 'lunar-parking-notice')
+  parking.setAttribute('role', 'status')
+  parking.hidden = true
+  let parkingTimer: number | undefined
+  function closeParking() {
+    window.clearTimeout(parkingTimer)
+    parkingTimer = undefined
+    parking.hidden = true
+  }
+  parking.append(el('strong', undefined, ['已切入 100×15 km 停泊准备轨道', 'Entered 100×15 km parking orbit']),
+    el('span', undefined, [
+      '真实嫦娥四号在此停泊约 4 天（约 48 圈）完成定轨与鹊桥中继校核；本仿真转为对月定向巡航，直接衔接落月圈近月点。',
+      'Chang’e-4 parked here for ~4 days (~48 orbits) for orbit determination & Queqiao checks. Sim enters nadir-pointing cruise straight to the landing perilune.',
+    ]), button(['关闭停泊提示', 'Dismiss parking notice'], closeParking, X, true))
+
   const guidance = createGuidanceOverlay(() => visibility.setVisible('leftTelemetry', false))
 
   const footer = el('footer', 'ui-broadcast-footer lunar-bottom')
@@ -254,6 +280,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   }
   const railRight = el('div', 'tw2-rail-right tw2-actions')
   const dockToggle = button(dockLabel, () => {
+    userTouched.add(dock.element)
     const open = Boolean(dock.element.hidden) || !dock.element.open
     dockCheck.checked = dock.element.open = open
     if (open) {
@@ -386,7 +413,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     for (const menu of menus) if (!menu.contains(event.target)) menu.open = false
   }, { signal })
 
-  element.append(header, sidePanels, footer, guidance.element, control.element, drawer.element, result, cleanControls,
+  element.append(header, parking, sidePanels, footer, guidance.element, control.element, drawer.element, result, cleanControls,
     visibility.hint, ...dialogs.map(dialog => dialog.element))
   // 结算时让主画面和分屏都落在卡片与底栏之间，沿用主程序的视口尺寸监听。
   function fitResultViewport() {
@@ -413,17 +440,30 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   resize?.observe(drawer.element)
   singlePanel?.addEventListener?.('change', renderVisibility, { signal })
   compact?.addEventListener?.('change', renderVisibility, { signal })
-  narrow?.addEventListener?.('change', () => { dock.element.open = !narrow.matches }, { signal })
-  dock.element.addEventListener('toggle', () => refresh(true), { signal })
+  narrow?.addEventListener?.('change', () => refresh(true), { signal })
   let trailVisible = true, hdaVisible = true
   let wasClean = false
   let hadOutcome = false
   function toggle(module: Parameters<typeof visibility.setVisible>[0]) {
     visibility.setVisible(module, !visibility.isVisible(module))
   }
-  function syncDock() {
-    sidePanels.hidden = dock.element.hidden = element.hidden || visibility.clean || !dockCheck.checked || !result.hidden ||
+  function syncPanels() {
+    const hidden = element.hidden || visibility.clean || !result.hidden ||
       !guidance.element.hidden || !control.element.hidden || !!compact?.matches && !drawer.element.hidden
+    const orbital = isOrbitalLunarProfile(flight?.config.profile)
+    orbitCheck.disabled = !orbital
+    orbitInset.element.hidden = hidden || !orbital || !orbitCheck.checked
+    cameraInset.element.hidden = hidden || !cameraCheck.checked
+    dock.element.hidden = hidden || !dockCheck.checked
+    sidePanels.hidden = orbitInset.element.hidden && cameraInset.element.hidden && dock.element.hidden
+    if (flight) {
+      const high = orbital && ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER_COAST', 'MAIN_BRAKING', 'PITCH_UP'].includes(frame.phase)
+      for (const [panel, open] of [[orbitInset.element, high], [cameraInset.element, true], [dock.element, !high]] as const) {
+        const expand = !narrow?.matches && open
+        if (!userTouched.has(panel) && panel.open !== expand) panel.open = expand
+      }
+      cameraInset.update(orbital, frame.sphericalAltitudeM ?? frame.altitudeM)
+    }
     const expanded = String(!dock.element.hidden && dock.element.open)
     dockToggle.setAttribute('aria-pressed', expanded)
     dockToggle.setAttribute('aria-expanded', expanded)
@@ -447,6 +487,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     element.dataset.clean = String(clean)
     corner.hidden = !visibility.isVisible('cornerOverlay')
     alarmToast.element.hidden = !visibility.isVisible('notifications')
+    parking.hidden = parkingTimer === undefined || alarmToast.element.hidden
     cleanControls.hidden = !clean
     if (!clean) {
       pointerInHotspot = false
@@ -486,7 +527,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   }
 
   function refresh(force = false) {
-    if (!flight) { syncDock(); return }
+    if (!flight) { syncPanels(); return }
     const { state, config, paused, outcome, timeScale } = flight
     const { t } = state
     const timeline = lunarTimeline(flight)
@@ -562,8 +603,9 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       setText(duration.value, numberText(t, 1))
     } else delete result.dataset.verdict
     if (changed || outcome && force) fitResultViewport()
-    syncDock()
-    if (!dock.element.hidden && dock.element.open) dock.update(flight, frame, force)
+    syncPanels()
+    if (!orbitInset.element.hidden && orbitInset.element.open) orbitInset.update(flight, frame)
+    if (force || !dock.element.hidden && dock.element.open) dock.update(flight, frame, force)
     autoWarp.update(latestAutoWarp)
     autoWarp.element.disabled = !!outcome
     alarmToast.update(latestAlarmToast, outcome ? undefined : latestAutoWarp)
@@ -585,7 +627,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   result.hidden = true
   renderVisibility()
   return {
-    element, selectCamera, closeTransient,
+    element, selectCamera, closeTransient, cameraInset,
     handleShortcut(action: KeyboardAction): boolean {
       if (action === 'toggleCleanView') { visibility.setClean(!visibility.clean); return true }
       if (visibility.handleShortcut(action, false)) return true
@@ -616,16 +658,24 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     setFlightVisible(visible: boolean) {
       element.hidden = !visible
       if (!visible) {
+        closeParking()
         fitResultViewport()
         flight = undefined
         lastProfile = undefined
         if (visibility.clean) visibility.setClean(false)
       } else requestAnimationFrame(() => syncFooterHeight(false))
-      syncDock()
+      syncPanels()
     },
     update(snapshot: LunarSimulation, current: LunarRenderFrame, frameRate: number, warp?: AutoWarpSnapshot,
       alarms: readonly TimelineAlarm[] = [], toast?: BilingualText) {
       const force = snapshot !== flight
+      if (force) userTouched.clear()
+      if (parkingTimer !== undefined && (force || current.phase !== 'TRANSFER_COAST')) closeParking()
+      if (snapshot.config.profile === 'CE4_ORBITAL_DESCENT' && current.phase === 'TRANSFER_COAST' &&
+          (force || frame.phase === 'ORBIT_COAST' || frame.phase === 'DEORBIT_BURN')) {
+        parking.hidden = !visibility.isVisible('notifications')
+        parkingTimer = window.setTimeout(closeParking, 9000)
+      }
       flight = snapshot
       frame = current
       fps = frameRate
@@ -645,6 +695,8 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       previousTime = -1
     },
     dispose() {
+      closeParking()
+      cameraInset.dispose()
       resize?.disconnect()
       viewport?.style.removeProperty('inset')
       listeners.abort()

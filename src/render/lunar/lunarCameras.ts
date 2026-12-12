@@ -11,6 +11,17 @@ export type LunarCameraMode = 'FOLLOW' | 'LCAM' | 'HEATMAP' | 'SURFACE' | 'ORBIT
 type SingleMode = Exclude<LunarCameraMode, 'SPLIT'>
 type View = { camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; viewport: Viewport; mode: SingleMode }
 
+export function lunarCameraRange(frame: LunarRenderFrame) {
+  const fullDescent = isOrbitalLunarProfile(frame.profile)
+  const altitude = Math.max(0, fullDescent ? frame.sphericalAltitudeM ?? frame.altitudeM : frame.altitudeM)
+  const high = fullDescent ? THREE.MathUtils.smoothstep(altitude, 200, 1000) : 0
+  const orbital = THREE.MathUtils.smoothstep(altitude, 6000, 15000)
+  const near = 0.04 + 0.46 * high + 0.7 * orbital
+  const horizon = Math.sqrt(altitude * (2 * MOON_BODY.equatorialRadius + altitude))
+  const far = fullDescent ? Math.max(3400, 3 * horizon, 6_000_000 * orbital) : 3400
+  return { fullDescent, altitude, high, orbital, near, far }
+}
+
 function perspective(fov: number, showHda = true) {
   const camera = new THREE.PerspectiveCamera(fov, 1, 0.04, 3400)
   if (showHda) {
@@ -138,12 +149,7 @@ export class LunarCameraRig {
   update(frame: LunarRenderFrame, terrain: Pick<TerrainField, 'heightAt'>, anchor = new THREE.Vector3()): void {
     const { x, y, z } = frame.position
     const radius = MOON_BODY.equatorialRadius
-    const fullDescent = isOrbitalLunarProfile(frame.profile)
-    const altitude = Math.max(0, fullDescent ? frame.sphericalAltitudeM ?? frame.altitudeM : frame.altitudeM)
-    const high = fullDescent ? THREE.MathUtils.smoothstep(altitude, 200, 1000) : 0
-    const orbital = THREE.MathUtils.smoothstep(altitude, 6000, 15000)
-    const near = 0.04 + 0.46 * high + 0.7 * orbital
-    const far = fullDescent ? Math.max(3400, 3 * Math.sqrt(altitude * (2 * radius + altitude)), 6_000_000 * orbital) : 3400
+    const { fullDescent, altitude, high, orbital, near, far } = lunarCameraRange(frame)
     const globe = this.mode === 'ORBIT' && fullDescent && altitude > 6000
     let focusHeight = altitude
     this.target.set(x, z + 0.42, -y).sub(anchor)

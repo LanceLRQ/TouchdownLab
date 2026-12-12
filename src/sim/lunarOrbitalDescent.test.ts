@@ -19,10 +19,15 @@ describe('嫦娥四号环月降轨', () => {
   it.each(['CE4_ORBITAL_DESCENT', 'CE4_ELLIPTICAL_APPROACH'] as const)('%s 从开普勒轨道连续进入两级避障并四腿软着陆', profile => {
     const circular = profile === 'CE4_ORBITAL_DESCENT'
     const sim = createLunarSimulation(defaultLunarSimConfig(profile))
-    const { position, velocity, attitude, propellantKg } = sim.state
+    const { position, velocity, propellantKg } = sim.state
     expect(propellantKg).toBe(circular ? 1390 : 1372)
     expect(moonSphericalAltitudeM(position)).toBeCloseTo(circular ? 100000 : 16084.096, 2)
-    expect(V.dot(Q.rotate(attitude, V.create(0, 0, 1)), V.normalize(velocity))).toBeCloseTo(circular ? -1 : 1, 4)
+    const top = () => Q.rotate(sim.state.attitude, V.create(0, 0, 1))
+    const nadir = () => V.dot(top(), moonRadialUp(sim.state.position))
+    if (circular) expect(V.dot(top(), V.normalize(velocity))).toBeCloseTo(-1, 4)
+    else expect(nadir()).toBeGreaterThan(0.999)
+    expect(sim.orbitalElements?.apoluneM).toBeCloseTo(100000, 5)
+    expect(sim.orbitalElements?.periluneM).toBeCloseTo(circular ? 100000 : 15000, 5)
     const orbits = sim.referenceOrbits!
     expect(orbits.circular.every(point => Math.abs(moonSphericalAltitudeM(point) - 100000) < 1e-6)).toBe(true)
     expect(moonSphericalAltitudeM(orbits.transfer[0])).toBeCloseTo(15000, 6)
@@ -37,6 +42,12 @@ describe('嫦娥四号环月降轨', () => {
       expect(sim.state.thrustN).toBe(0)
       expect(osculatingOrbit(sim.state).periluneM).toBeCloseTo(15000, 4)
       expect(V.length(velocity) - V.length(sim.state.velocity)).toBeCloseTo(19.46, 2)
+      const cutoff = sim.events.find(event => event.code === 'DEORBIT_CUTOFF')!.t
+      sim.stepBy(cutoff + 50 - sim.state.t)
+      expect(sim.state.phase).toBe('TRANSFER_COAST')
+      expect(nadir()).toBeGreaterThan(0.999)
+      expect(sim.orbitalElements?.apoluneM).toBeCloseTo(100000, -1)
+      expect(sim.orbitalElements?.periluneM).toBeCloseTo(15000, 4)
     } else {
       expect(osculatingOrbit(sim.state).timeToPeriluneS).toBeCloseTo(240, 7)
       expect(Math.acos(moonRadialUp(position).z) * radius).toBeCloseTo(844000, -4)
@@ -48,6 +59,8 @@ describe('嫦娥四号环月降轨', () => {
     sim.stepBy(pdi - sim.state.t - 45)
     expect(sim.state.phase).toBe('TRANSFER_COAST')
     expect(sim.state.thrustN).toBe(0)
+    expect(nadir()).toBeGreaterThan(0.999)
+    expect(sim.orbitalElements?.timeToPeriluneS).toBeCloseTo(45, 2)
     sim.stepBy(45 - LUNAR_PHYSICS_DT)
     expect(Math.abs(axis() - transferAxis)).toBeLessThan(1e-4)
     const before = sim.state
@@ -55,6 +68,7 @@ describe('嫦娥四号环月降轨', () => {
     expect(V.dot(Q.rotate(before.attitude, V.create(0, 0, 1)), V.normalize(before.velocity))).toBeLessThan(-0.999)
     sim.stepBy(0.01)
     expect(sim.state.phase).toBe('MAIN_BRAKING')
+    expect(V.dot(top(), V.normalize(sim.state.velocity))).toBeLessThan(-0.999)
     expect(Math.abs(sim.brakingStartedAt! - pdi)).toBeLessThanOrEqual(LUNAR_PHYSICS_DT)
     expect(V.length(V.sub(sim.state.position, before.position))).toBeCloseTo(16.927, 2)
     expect(V.length(V.sub(sim.state.velocity, before.velocity))).toBeLessThan(0.02)
