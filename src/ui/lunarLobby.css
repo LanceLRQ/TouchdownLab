@@ -14,6 +14,7 @@
   grid-area: auto;
   width: 100%;
 }
+.lunar-lobby .lobby-profile__choice:only-child { grid-column: 1 / -1; }
 .lunar-lobby .lobby-profile__choice { min-height: 36px; white-space: normal; }
 .lunar-lobby .lobby-profile__choice[aria-pressed='true'] {
   background: var(--domain-soft);
@@ -25,6 +26,7 @@
 .lunar-lobby__obstacles { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .lunar-lobby__obstacles output { color: var(--ink-2); font-size: var(--fs-sm); }
 .lunar-params .ui-field { min-width: 0; }
+.lunar-params input[type='range'] { width: 100%; margin: 4px 0 0; }
 .lunar-params .ui-field:first-child { grid-column: 1 / -1; }
 .lunar-params .ui-field__label { color: var(--ink-2); }
 

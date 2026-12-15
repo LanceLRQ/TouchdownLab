@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 165">
+  <defs>
+    <linearGradient id="foil" x2=".95" y2=".4">
+      <stop stop-color="#966022"/><stop offset=".23" stop-color="#ffd986"/><stop offset=".51" stop-color="#bd802d"/>
+      <stop offset=".76" stop-color="#f7cd6a"/><stop offset="1" stop-color="#865420"/>
+    </linearGradient>
+    <linearGradient id="alloy">
+      <stop stop-color="#646c77"/><stop offset=".4" stop-color="#fff9e6"/><stop offset=".8" stop-color="#a1abb3"/><stop offset="1" stop-color="#596476"/>
+    </linearGradient>
+    <pattern id="cell" width="9" height="7" patternUnits="userSpaceOnUse">
+      <rect width="9" height="7" fill="#182a4c" stroke="#8ca1c5" stroke-width="1"/>
+      <path d="M3 0v7m3-7v7" stroke="#49638d" stroke-width=".5"/>
+    </pattern>
+    <g id="half">
+      <path d="M109 98 66 147l57-29m12-22-22 59 38-44" fill="none" stroke="#a5a8ad" stroke-width="4"/>
+      <path d="M110 97 67 146m68-50-21 58" stroke="#fff3cd" stroke-width="1.5"/>
+      <path d="M58 143h16l4 6H54zm46 8h18l4 6h-26z" fill="url(#alloy)"/>
+      <path d="M97 47h37v6H97z" fill="#b8bdcc"/>
+      <path d="M7 32h96v36H7Z" stroke="#a3b4cc" stroke-width="2" fill="url(#cell)"/>
+      <path d="M39 32v36m32-36v36" stroke="#c3ccca" stroke-width="2"/>
+    </g>
+  </defs>
+  <use href="#half"/><use href="#half" transform="translate(320 0) scale(-1 1)"/>
+  <path d="M151 108h18l10 23h-38Z" fill="url(#alloy)" stroke="#586475"/>
+  <path d="M109 78h102v37H109z" fill="url(#foil)" stroke="#e9bd62" stroke-width="2"/>
+  <path d="M107 76h106v6H107zm4 36h98v5h-98zM144 74l16-11 16 11Z" fill="url(#alloy)"/>
+  <path d="m120 83 20 27 22-27 19 27 20-27M140 83v28m41-28v28" fill="none" stroke="#fff5b1" opacity=".55"/>
+  <path d="m128 77 9-20h46l9 20m-52-48V9m20 15V5m20 24V9" stroke="#cdd5dd" fill="none" stroke-width="4"/>
+  <path d="M126 32l12-10h44l12 10v22l-12 8h-44l-12-8Z" fill="url(#foil)" stroke="#fae6bd"/>
+  <path d="M125 33h70v5h-70zm0 17h70v5h-70zm23-35h24v9h-24z" fill="url(#alloy)"/>
+  <path d="M103 73v56m-4-51h8v29h-8" stroke="#ced1d3" stroke-width="4"/>
+  <path d="m208 93 16-16 14 35-9 5" fill="none" stroke="#e1bd74" stroke-width="5"/>
+  <circle cx="224" cy="77" r="5" fill="url(#alloy)"/><rect x="150" y="88" width="18" height="12" fill="#d73628"/>
+  <path d="m153 89 1 2h2l-2 1 1 2-2-1-2 1 1-2-2-1h2z" fill="#ffe174"/>
+  <path d="M156 89h.6m.5 1.4h.6m-.6 1.8h.6m-1.7 1.5h.6" stroke="#ffe174" stroke-width=".8"/>
+</svg>

@@ -403,3 +403,33 @@ it('对比轨迹关闭弹层后保留，切策略重跑更新高亮，换地形�
   expect(toggle.checked).toBe(false)
   mission.dispose()
 })
+
+it('嫦娥五号以 1× 观察 15 秒，跳过停泊滑行及采样后显示起飞许可', () => {
+  const { root, mission, config, scene } = mountMission(defaultLunarSimConfig('CE5_LUNAR_DESCENT'))
+  const latest = () => scene.render.mock.lastCall![0]
+  mission.start(config, true)
+  const speed = root.querySelector<HTMLSelectElement>('select[data-speed]')!
+  for (let i = 0; i < 150; i++) {
+    mission.frame(.1, 10)
+    expect(speed.value).toBe('1')
+  }
+  expect(latest().t).toBeCloseTo(15)
+  for (let i = 0; i < 400 && latest().phase !== 'TRANSFER_COAST'; i++) mission.frame(.1, 10)
+  expect(latest().phase).toBe('TRANSFER_COAST')
+  root.querySelector<HTMLButtonElement>('.lunar-parking-notice .lunar-skip')!.click()
+  expect(latest().t).toBeGreaterThan(3500)
+  let peak = 1
+  for (let i = 0; i < 3500 && !latest().sampling; i++) {
+    mission.frame(.1, 10)
+    peak = Math.max(peak, Number(speed.value))
+  }
+  expect(peak).toBe(64)
+  expect(latest().sampling?.stage).toBe('DRILL')
+  root.querySelector<HTMLButtonElement>('.lunar-sampling-notice .lunar-skip')!.click()
+  expect(latest().phase).toBe('TOUCHDOWN')
+  expect(latest().sampling?.sampleGrams).toBe(1731)
+  expect(root.querySelector<HTMLElement>('.lunar-result')!.dataset.verdict).toBe('SAFE_TOUCHDOWN')
+  mission.home()
+  expect(latest().sampling).toBeUndefined()
+  mission.dispose()
+}, 15_000)

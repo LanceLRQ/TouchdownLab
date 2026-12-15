@@ -7,7 +7,7 @@ import type { LunarRenderFrame } from '@/core/lunar/types'
 import { Q, V } from '@/core/math'
 import { createFlatPadTerrain, type TerrainField } from '@/core/terrain'
 import { ShadowRig } from '../shadowRig'
-import { Change4Model, CHANGE4_GLB_NODES, HdaVisualizer, LunarPlume, LunarSceneController, LunarWorld } from './index'
+import { Change4Model, Change5StackModel, CHANGE4_GLB_NODES, HdaVisualizer, LunarPlume, LunarSceneController, LunarWorld } from './index'
 import { LunarCameraRig } from './lunarCameras'
 
 const loadModel = vi.hoisted(() => vi.fn())
@@ -401,9 +401,9 @@ describe('月球域基础场景', () => {
     const previous = { ...position, x: -4, z: position.z + .0625 }
     const high: LunarRenderFrame = { ...frame, position, t: 10, altitudeM: 100000, profile: 'CE4_ORBITAL_DESCENT',
       phase: 'ORBIT_COAST', referenceOrbits: { circular: [previous, position], transfer: [position, V.create(0, 0, 15000)] } }
-    const samples = [{ position: previous, t: 8, phase: high.phase }]
+    const withTrail = { ...high, trajectory: [{ position: previous, t: 8, phase: high.phase }] }
     controller.setCameraMode('SPLIT')
-    controller.render(high, samples)
+    controller.render(withTrail)
     const [follow, lcam] = controller.cameras.getActiveCameras().map(view => view.camera)
     expect(controller.model.object.position.length()).toBe(0)
     expect(controller.plume.object.parent).toBe(controller.model.object)
@@ -424,7 +424,7 @@ describe('月球域基础场景', () => {
       expect(vertices.getY(1)).toBe(0)
     }
     controller.setCameraMode('ORBIT')
-    controller.render(high, samples)
+    controller.render(withTrail)
     const camera = controller.cameras.getActiveCameras()[0].camera
     const centre = new THREE.Vector3(0, -radius - position.z, 0)
     const distance = camera.position.distanceTo(centre)
@@ -435,26 +435,38 @@ describe('月球域基础场景', () => {
     expect(lines.every(line => line.visible)).toBe(true)
     const original = camera.position.clone()
     canvas.dispatchEvent(Object.assign(new Event('wheel'), { deltaMode: 0, deltaY: 80 }))
-    controller.render(high, samples)
+    controller.render(withTrail)
     expect(camera.position.distanceTo(centre)).toBeGreaterThan(distance)
     expect(camera.far).toBeGreaterThan(camera.position.distanceTo(centre) + radius)
     controller.resetView()
     controller.setTrajectoryVisible(false)
     controller.setHdaOverlayVisible(false)
-    controller.render(high, samples)
+    controller.render(withTrail)
     expect(camera.position.distanceTo(original)).toBeLessThan(1e-7)
     expect(lines.every(line => !line.visible)).toBe(true)
     expect(controller.hda.object.visible).toBe(false)
     controller.setTrajectoryVisible(true)
     controller.setHdaOverlayVisible(true)
-    controller.render(high, samples)
+    controller.render(withTrail)
     expect(lines.every(line => line.visible)).toBe(true)
     expect(lines[2].geometry.drawRange.count).toBe(2)
     controller.render(frame)
     expect(lines.every(line => !line.visible)).toBe(true)
     expect(controller.world.object.position.length()).toBe(0)
     expect(controller.hda.object.visible).toBe(true)
+    const lander = controller.model
+    controller.render({ ...frame, vehicle: 'CHANGE5', mainThrottle: .7 })
+    const stack = controller.model
+    expect(stack).toBeInstanceOf(Change5StackModel)
+    expect(lander.object.parent).toBeNull()
+    expect(controller.plume.object.parent).toBe(stack.object)
+    expect(controller.plume.object.getObjectByName('lunar-main-expansion')!.position.y).toBeCloseTo(-.60)
+    controller.render(frame)
+    expect(controller.model).toBe(lander)
+    expect(stack.object.parent).toBeNull()
+    expect(controller.plume.object.parent).toBe(lander.object)
     controller.dispose()
+    expect(stack.object.children).toHaveLength(0)
     expect(scene.children).toHaveLength(0)
   })
 

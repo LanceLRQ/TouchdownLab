@@ -1,6 +1,7 @@
+import { CHANGE4_SPEC, type LunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import { G0 } from '@/core/constants'
 import {
-  LUNAR_FOOT_ANGLES, LUNAR_GRAVITY, LUNAR_LANDER, LUNAR_LIDAR, LUNAR_LIMITS, LUNAR_MAIN_ENGINE,
+  LUNAR_FOOT_ANGLES, LUNAR_GRAVITY, LUNAR_LIMITS,
 } from '@/core/lunar/lunarConstants'
 import type { HazardMapGrid, LunarCandidate, LunarHdaStrategy, LunarNavigation, LunarTargetSelection } from '@/core/lunar/types'
 import { clamp, DEG } from '@/core/math'
@@ -32,8 +33,8 @@ function elevationAt(map: HazardMapGrid, x: number, y: number): number {
     + sy * ((1 - sx) * map.elevation[i + map.width] + sx * map.elevation[i + map.width + 1])
 }
 
-export function evaluateFootpadLanding(map: HazardMapGrid, x: number, y: number, yawRad: number) {
-  const radius = LUNAR_LANDER.footpadRadiusM
+export function evaluateFootpadLanding(map: HazardMapGrid, x: number, y: number, yawRad: number, spec: LunarVehicleSpec = CHANGE4_SPEC) {
+  const radius = spec.footpadRadiusM
   const pads = LUNAR_FOOT_ANGLES.map(angle => {
     const dx = radius * Math.cos(angle + yawRad), dy = radius * Math.sin(angle + yawRad)
     return { dx, dy, z: elevationAt(map, x + dx, y + dy) }
@@ -64,7 +65,7 @@ export function evaluateFootpadLanding(map: HazardMapGrid, x: number, y: number,
   }
   return {
     centerZ, slopeRad, residualM, nozzleObstacleM,
-    feasible: slopeRad <= LUNAR_LIMITS.staticTiltRad && residualM <= 0.17 && nozzleObstacleM < 0.30,
+    feasible: slopeRad <= (spec.id === 'CHANGE5' ? spec.padTiltLimitRad : LUNAR_LIMITS.staticTiltRad) && residualM <= 0.17 && nozzleObstacleM < 0.30,
   }
 }
 
@@ -82,16 +83,16 @@ function bestThree(ranked: readonly LunarCandidate[]): readonly LunarCandidate[]
   return distinct
 }
 
-export function selectLunarSite(map: HazardMapGrid, strategy: LunarHdaStrategy, nav: LunarNavigation): LunarTargetSelection {
+export function selectLunarSite(map: HazardMapGrid, strategy: LunarHdaStrategy, nav: LunarNavigation, spec: LunarVehicleSpec = CHANGE4_SPEC): LunarTargetSelection {
   const baseline = strategy === 'BASELINE_COST'
   const footpadAware = strategy === 'FOOTPAD_AWARE'
-  const mass = LUNAR_LANDER.dryMassKg + nav.propellantKg
-  const hoverFlow = mass * LUNAR_GRAVITY / (G0 * LUNAR_MAIN_ENGINE.ispS)
+  const mass = spec.dryMassKg + nav.propellantKg
+  const hoverFlow = mass * LUNAR_GRAVITY / (G0 * spec.mainEngine.ispS)
   const maximumTiltFlow = hoverFlow / Math.cos(LUNAR_LIMITS.tiltRad)
   // The profile accelerates at minimum main thrust, optionally cruises, then brakes
   // into the 30 m handover. Convert distance to a triangular or trapezoidal transit.
   const verticalDistance = Math.max(0, nav.altitudeM - 30)
-  const downAcceleration = LUNAR_GRAVITY - LUNAR_MAIN_ENGINE.minN / mass
+  const downAcceleration = LUNAR_GRAVITY - spec.mainEngine.minN / mass
   const ramps = 1 / downAcceleration + 1 / ALTITUDE_BRAKING_MPS2
   const descentPeak = Math.min(TRANSLATION_DESCENT_MPS, Math.sqrt(2 * verticalDistance / ramps))
   const cruiseDistance = Math.max(0, verticalDistance - descentPeak ** 2 * ramps / 2)
@@ -107,7 +108,7 @@ export function selectLunarSite(map: HazardMapGrid, strategy: LunarHdaStrategy, 
   const reachableRadiusM = baseline ? undefined
     : MAX_TRANSLATION_ACCELERATION * Math.max(0, translationBudgetS - DIVERT_SETTLE_S) ** 2 / 6
   const fuelWeight = 0.15 + 0.55 * clamp(1 - fuelMargin / 40, 0, 1)
-  const radiusFov = Math.max(map.spacingM, nav.altitudeM * Math.tan(LUNAR_LIDAR.fovRad / 2))
+  const radiusFov = Math.max(map.spacingM, nav.altitudeM * Math.tan(spec.lidar.fovRad / 2))
   const candidates: LunarCandidate[] = []
   const costGrid = new Float64Array(map.width * map.height).fill(NaN)
   const reachableCenter = reachableRadiusM === undefined ? undefined : { x: nav.position.x, y: nav.position.y }
@@ -153,7 +154,7 @@ export function selectLunarSite(map: HazardMapGrid, strategy: LunarHdaStrategy, 
     for (const candidate of shortlist) {
       let best: LunarCandidate | undefined
       for (const yawRad of PAD_YAWS) {
-        const pads = evaluateFootpadLanding(map, candidate.x, candidate.y, yawRad)
+        const pads = evaluateFootpadLanding(map, candidate.x, candidate.y, yawRad, spec)
         if (!pads) continue
         const cost = 0.25 * candidate.cost + 0.36 * (pads.slopeRad / LUNAR_LIMITS.staticTiltRad)
           + 0.34 * (pads.residualM / 0.17) + 0.30 * (pads.nozzleObstacleM / 0.30) + (candidate.safe ? 0 : 0.10)

@@ -2,7 +2,7 @@ import { bi } from '@/i18n'
 import { parseRewindTime, REWIND_PAUSE_HINT, REWIND_PRESETS, STEP_SECONDS } from './playback'
 import './controlHud.css'
 import { X, RotateCcw, StepForward } from './icons'
-import { LUNAR_PHASE_LABELS, type LunarSimulation } from '@/sim/lunarSimulation'
+import { lunarPhaseLabel, type LunarSimulation } from '@/sim/lunarSimulation'
 import { broadcastButton as button, clockText } from './broadcastUi'
 import type { LunarHudCallbacks } from './lunarUi'
 import { bindLocale, el, setText } from './localizedDom'
@@ -123,10 +123,10 @@ export function createLunarControlHud(id: string, callbacks: Pick<LunarHudCallba
         if (element.contains(document.activeElement) || document.activeElement === document.body) returnFocus?.focus({ preventScroll: true })
       }
     },
-    update({ state, paused, outcome }: LunarSimulation) {
+    update({ state, paused, outcome, config }: LunarSimulation) {
       currentTime = state.t
       setText(time, clockText(currentTime))
-      const [zh, en] = LUNAR_PHASE_LABELS[state.phase]
+      const [zh, en] = lunarPhaseLabel(state.phase, config.profile)
       setText(phase, paused && !outcome ? bi(`${zh} · 已暂停`, `${en} · Paused`) : bi(zh, en))
       step.disabled = Boolean(outcome)
       slider.disabled = currentTime <= 0

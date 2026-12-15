@@ -1,15 +1,36 @@
-import { LUNAR_LANDER, LUNAR_MAIN_ENGINE } from '@/core/lunar/lunarConstants'
+import { MOON_BODY } from '@/core/bodies'
+import { LUNAR_MAIN_ENGINE } from '@/core/lunar/lunarConstants'
 import { moonRadialUp } from '@/core/lunar/moonGeometry'
 import type { LunarRenderFrame, LunarState } from '@/core/lunar/types'
+import { bi } from '@/i18n'
 import { clamp, RAD } from '@/core/math'
 import { lunarMotion } from '@/sim/lunarSimulation'
-import { CHANGE4 } from '@/vehicle/change4'
+import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import { reading, svg, numberText } from './broadcastUi'
 import { bindLocale, el, setText } from './localizedDom'
 import './asteroidInstruments.css'
 
 export function nozzleSeverity(clearance: number) {
   return clearance <= 0 ? 'danger' : clearance <= 0.25 ? 'warning' : 'normal'
+}
+
+export function createPadReadings(parent: HTMLElement) {
+  const tilt = reading(parent, ['发射台倾角', 'Pad Tilt'], '°')
+  const permit = reading(parent, ['起飞许可 ≤ 8°', 'Liftoff ≤ 8°'], '')
+  const sample = reading(parent, ['月壤样品', 'Samples'], 'g')
+  return (frame: LunarRenderFrame) => {
+    if (frame.vehicle !== 'CHANGE5') {
+      tilt.cell.remove()
+      permit.cell.remove()
+      sample.cell.remove()
+      return
+    }
+    if (!tilt.cell.parentNode) parent.append(tilt.cell, permit.cell, sample.cell)
+    setText(tilt.value, frame.padTiltRad === undefined ? '—' : numberText(frame.padTiltRad * RAD, 2))
+    setText(permit.value, frame.padTiltOk === undefined ? '—'
+      : frame.padTiltOk && frame.phase !== 'FAILED' ? bi('允许', 'Go') : bi('禁止', 'No-go'))
+    setText(sample.value, (frame.sampling?.sampleGrams ?? 0).toLocaleString('en-US'))
+  }
 }
 
 function createDial(label: readonly [string, string]) {
@@ -55,6 +76,7 @@ export function createLunarInstruments() {
   })
   element.append(propulsion.element, attitude.element)
   function update(state: LunarState, frame: LunarRenderFrame, motion = lunarMotion(state, !!frame.profile)) {
+    const spec = lunarVehicleSpec(frame.vehicle ?? 'CHANGE4')
     const throttle = clamp(frame.mainThrottle, 0, 1) * 100
     propulsion.ring.setAttribute('stroke-dasharray', `${throttle} 100`)
     setText(thrust, state.thrustN > 0 ? Math.round(state.thrustN) + ' N' : 'OFF')
@@ -70,10 +92,10 @@ export function createLunarInstruments() {
     const tilt = motion.tiltRad * RAD
     silhouette.setAttribute('transform', `rotate(${tilt} 50 50)`)
     attitude.element.dataset.severity = nozzleSeverity(state.nozzleClearanceM)
-    attitude.ring.setAttribute('stroke-dasharray', `${100 * clamp(state.nozzleClearanceM / LUNAR_LANDER.nozzleClearanceM, 0.05, 1)} 100`)
+    attitude.ring.setAttribute('stroke-dasharray', `${100 * clamp(state.nozzleClearanceM / spec.nozzleClearanceM, 0.05, 1)} 100`)
     legs.forEach((bar, i) => {
       const leg = state.legs[i]
-      const height = 3 + 7 * clamp(leg.compressionM / LUNAR_LANDER.legStrokeM, 0, 1)
+      const height = 3 + 7 * clamp(leg.compressionM / spec.legStrokeM, 0, 1)
       bar.dataset.active = String(leg.engaged)
       bar.setAttribute('height', String(height))
       bar.setAttribute('y', String(80 - height))
@@ -101,7 +123,7 @@ export function createLunarReadings() {
     setText(alt.cell.lastElementChild!, km ? 'km' : 'm')
     setText(vz.value, numberText(vertical, 2))
     setText(vh.value, numberText(horizontal, 2))
-    const landing = ['SLOW_DESCENT', 'FREE_FALL_TOUCHDOWN', 'TOUCHDOWN', 'FAILED'].includes(phase)
+    const landing = ['SLOW_DESCENT', 'FREE_FALL_TOUCHDOWN', 'SURFACE_SAMPLING', 'TOUCHDOWN', 'FAILED'].includes(phase)
     const high = ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER_COAST', 'MAIN_BRAKING', 'PITCH_UP'].includes(phase)
     dist.cell.hidden = !high
     margin.cell.hidden = high || landing
@@ -109,7 +131,7 @@ export function createLunarReadings() {
     if (high) {
       const up = moonRadialUp(position)
       const angle = Math.atan2(Math.hypot(up.x, up.y), up.z)
-      setText(dist.value, numberText(CHANGE4.body.equatorialRadius * angle / 1000, 2))
+      setText(dist.value, numberText(MOON_BODY.equatorialRadius * angle / 1000, 2))
     } else if (landing) {
       setText(clear.value, numberText(state.nozzleClearanceM, 2))
       clear.cell.dataset.severity = nozzleSeverity(state.nozzleClearanceM)

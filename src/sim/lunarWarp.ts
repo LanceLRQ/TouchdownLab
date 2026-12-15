@@ -16,7 +16,7 @@ const descent = [...hover, 32]
 const approach = [...descent, 64]
 export const LUNAR_RATES: Record<LunarProfileId, readonly number[]> = {
   CE4_HOVER_HDA: hover, CE4_FULL_DESCENT: descent,
-  CE4_ELLIPTICAL_APPROACH: approach, CE4_ORBITAL_DESCENT: approach,
+  CE4_ELLIPTICAL_APPROACH: approach, CE4_ORBITAL_DESCENT: approach, CE5_LUNAR_DESCENT: approach,
 }
 
 export const LUNAR_START_HOLD_S = 15

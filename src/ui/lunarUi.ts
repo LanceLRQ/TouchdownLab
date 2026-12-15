@@ -10,6 +10,8 @@ export interface LunarHudCallbacks {
   onHome(): void
   onTogglePause(): void
   onStep(): void
+  onSkipParking(): void
+  onSkipSampling(): void
   onSpeed(rate: number): void
   onRewind(seconds: number): void
   onRestart(config?: LunarSimConfig): void

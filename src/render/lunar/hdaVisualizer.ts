@@ -1,5 +1,6 @@
 import * as THREE from 'three'
-import { LUNAR_COARSE_CAMERA, LUNAR_FOOT_ANGLES, LUNAR_FULL_DESCENT, LUNAR_LANDER, LUNAR_LIDAR, LUNAR_LIMITS, LUNAR_STRATEGY_COLORS } from '@/core/lunar/lunarConstants'
+import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { LUNAR_COARSE_CAMERA, LUNAR_FOOT_ANGLES, LUNAR_FULL_DESCENT, LUNAR_LIDAR, LUNAR_LIMITS, LUNAR_STRATEGY_COLORS } from '@/core/lunar/lunarConstants'
 import type { HazardMapGrid, LidarScanObservation, LunarCandidate, LunarRenderFrame, LunarStrategyGhost } from '@/core/lunar/types'
 import type { TerrainField } from '@/core/terrain'
 import type { Vec3 } from '@/types'
@@ -275,9 +276,10 @@ export class HdaVisualizer {
       if (target.padResidualM !== undefined) {
         const pads: GroundXY[] = [[target.x, target.y],
           [target.x + 2.75 * Math.cos(target.yawRad), target.y + 2.75 * Math.sin(target.yawRad)]]
+        const { footpadRadiusM } = lunarVehicleSpec(frame.vehicle ?? 'CHANGE4')
         for (const angle of LUNAR_FOOT_ANGLES) {
-          const x = target.x + LUNAR_LANDER.footpadRadiusM * Math.cos(angle + target.yawRad)
-          const y = target.y + LUNAR_LANDER.footpadRadiusM * Math.sin(angle + target.yawRad)
+          const x = target.x + footpadRadiusM * Math.cos(angle + target.yawRad)
+          const y = target.y + footpadRadiusM * Math.sin(angle + target.yawRad)
           pads.push(...ring(x, y, 0.23, 16))
         }
         this.setLine(this.feet, pads, terrain)

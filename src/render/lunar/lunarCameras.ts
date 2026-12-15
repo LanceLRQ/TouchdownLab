@@ -152,7 +152,8 @@ export class LunarCameraRig {
     const { fullDescent, altitude, high, orbital, near, far } = lunarCameraRange(frame)
     const globe = this.mode === 'ORBIT' && fullDescent && altitude > 6000
     let focusHeight = altitude
-    this.target.set(x, z + 0.42, -y).sub(anchor)
+    const stack = frame.vehicle === 'CHANGE5'
+    this.target.set(x, z + (stack ? .88 : .42), -y).sub(anchor)
     this.radialUp.set(x, z + radius, -y).normalize()
     if (this.mode === 'FOLLOW' || this.mode === 'SPLIT') {
       const h = fullDescent ? Math.min(altitude, 200) : altitude
@@ -197,6 +198,8 @@ export class LunarCameraRig {
       const camera = this.mode === 'ORBIT' ? this.orbit : this.mode === 'SURFACE' ? this.surface : this.follow
       // 每帧在默认取景的切平面上叠加用户输入，锚点平移不会累积到视角。
       const arm = camera.position.sub(this.target)
+      // Keep the extended arm and raised flag in both narrow and split views.
+      if (stack && !globe && this.mode !== 'SURFACE') arm.multiplyScalar(Math.max(1.08, 1.55 / camera.aspect))
       const base = arm.length(), vertical = arm.dot(camera.up)
       const elevation = Math.asin(THREE.MathUtils.clamp(vertical / base, -1, 1))
       const limit = Math.PI / 2 - .005

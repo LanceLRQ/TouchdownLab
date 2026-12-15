@@ -1,6 +1,5 @@
-import {
-  LUNAR_GRAVITY, LUNAR_LANDER, LUNAR_LIMITS, LUNAR_MAIN_ENGINE,
-} from '@/core/lunar/lunarConstants'
+import { CHANGE4_SPEC, type LunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { LUNAR_GRAVITY, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
 import type {
   HazardMapGrid, LidarScanObservation, LunarCandidate, LunarCommand, LunarDecision, LunarHdaStrategy,
   LunarNavigation, LunarPhase, LunarTargetSelection,
@@ -35,6 +34,7 @@ export interface LunarGuidanceState {
 }
 
 export interface LunarGuidanceInput {
+  readonly spec?: LunarVehicleSpec
   readonly nav: LunarNavigation
   readonly phase: LunarPhase
   /** Seconds elapsed since the current phase started. */
@@ -83,7 +83,7 @@ function altitudeReference(altitude: number, target: number, speed: number, vert
 
 export function updateLunarGuidance(previous: LunarGuidanceState, input: LunarGuidanceInput) {
   let memory = previous
-  const { nav, phase, phaseSince, strategy, scan } = input
+  const { nav, phase, phaseSince, strategy, scan, spec = CHANGE4_SPEC } = input
   const events: LunarDecision[] = []
   let requestScan: 'SCAN_100' | 'SCAN_45' | undefined
   const rescanStrategy = strategy === 'DUAL_SCAN_DIVERT' || strategy === 'FOOTPAD_AWARE'
@@ -113,14 +113,14 @@ export function updateLunarGuidance(previous: LunarGuidanceState, input: LunarGu
   let replan = false
   if (scan && (applyingFirst || applyingRescan)) {
     const map = buildHazardMap(scan)
-    const selection = selectLunarSite(map, strategy, nav)
+    const selection = selectLunarSite(map, strategy, nav, spec)
     let target = selection.target
     let code: LunarDecision['code'] = target ? 'TARGET_SELECTED' : 'NO_TARGET'
     let reason = selection.reason
     if (applyingRescan) {
       const old = memory.target
       const cell = old ? hazardCellAt(map, old.x, old.y) : -1
-      const pads = old && strategy === 'FOOTPAD_AWARE' ? evaluateFootpadLanding(map, old.x, old.y, old.yawRad) : undefined
+      const pads = old && strategy === 'FOOTPAD_AWARE' ? evaluateFootpadLanding(map, old.x, old.y, old.yawRad, spec) : undefined
       const passes = cell >= 0 && map.occlusion[cell] <= 0.15 &&
         (strategy === 'FOOTPAD_AWARE' ? pads?.feasible : map.safe[cell] && map.marginM[cell] >= 1)
       if (old && passes) {
@@ -208,9 +208,9 @@ export function updateLunarGuidance(previous: LunarGuidanceState, input: LunarGu
       vz * Math.tan(LUNAR_LIMITS.tiltRad - 0.5 * DEG),
     )
     const force = V.create(lateral.x, lateral.y, vz)
-    const mass = LUNAR_LANDER.dryMassKg + nav.propellantKg
+    const mass = spec.dryMassKg + nav.propellantKg
     command = {
-      thrustN: clamp(mass * V.length(force), LUNAR_MAIN_ENGINE.minN, LUNAR_MAIN_ENGINE.maxN),
+      thrustN: clamp(mass * V.length(force), spec.mainEngine.minN, spec.mainEngine.maxN),
       attitude: Q.multiply(Q.fromVectors(UP, force), Q.fromAxisAngle(UP, yaw)),
       cutoff,
     }

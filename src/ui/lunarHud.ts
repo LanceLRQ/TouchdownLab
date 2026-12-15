@@ -1,12 +1,12 @@
 import { createKeybindings, type KeybindingStore, type KeyboardAction } from '@/app/keybindings'
-import { computeQueqiaoLink } from '@/core/lunar/lunarRelay'
+import { computeLunarCommLink } from '@/core/lunar/lunarRelay'
 import { LUNAR_FULL_DESCENT } from '@/core/lunar/lunarConstants'
 import { isOrbitalLunarProfile, type LunarProfileId, type LunarRenderFrame, type LunarSimConfig } from '@/core/lunar/types'
 import { RAD } from '@/core/math'
 import { type BilingualText, bi, onLocaleChange } from '@/i18n'
 import type { TimelineAlarm } from '@/sim/alarmClock'
 import type { AutoWarpSnapshot } from '@/sim/autoWarp'
-import { LUNAR_OUTCOME_LABELS, LUNAR_PHASE_LABELS, lunarMotion, type LunarSimulation } from '@/sim/lunarSimulation'
+import { LUNAR_OUTCOME_LABELS, lunarPhaseLabel, lunarMotion, type LunarSimulation } from '@/sim/lunarSimulation'
 import { LUNAR_RATES } from '@/sim/lunarWarp'
 import { broadcastButton as button, clockText, reading, numberText } from './broadcastUi'
 import { bindLocale, createLanguageToggle, el, refreshLocalized, setText } from './localizedDom'
@@ -22,7 +22,7 @@ import { createLunarDecisionLogModal, createLunarExportButtons } from './lunarDe
 import { createLunarEngineering } from './lunarEngineering'
 import { createLunarEventArc, lunarTimeline } from './lunarEventArc'
 import { createLunarHazardDock } from './lunarHazardDock'
-import { createLunarInstruments, createLunarReadings } from './lunarInstruments'
+import { createLunarInstruments, createLunarReadings, createPadReadings } from './lunarInstruments'
 import { createLunarOrbitInset } from './lunarOrbitInset'
 import { LUNAR_STRATEGY_LABELS } from './lunarLabels'
 import { createLunarStrategyCompareModal } from './lunarStrategyCompareModal'
@@ -243,11 +243,33 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     parkingTimer = undefined
     parking.hidden = true
   }
-  parking.append(el('strong', undefined, ['已切入 100×15 km 停泊准备轨道', 'Entered 100×15 km parking orbit']),
-    el('span', undefined, [
+  const parkingTitle = el('strong')
+  const parkingDetail = el('span')
+  const skipParking = button(['跳过滑行', 'Skip coast'], () => { closeParking(); callbacks.onSkipParking() })
+  skipParking.classList.add('lunar-skip')
+  parking.append(parkingTitle, parkingDetail, button(['关闭停泊提示', 'Dismiss parking notice'], closeParking, X, true), skipParking)
+  const sampling = el('aside', 'lunar-parking-notice lunar-sampling-notice')
+  sampling.hidden = true
+  const samplingStatus = el('span')
+  const skipSampling = button(['跳过采样', 'Skip sampling'], callbacks.onSkipSampling)
+  skipSampling.classList.add('lunar-skip')
+  sampling.append(el('strong', undefined, ['月面表钻双采样与展旗 · 真实任务耗时约 48 小时',
+    'Surface sampling and flag deployment · ~48 hours in flight']), samplingStatus, skipSampling)
+
+  function updateVehicle(stack: boolean) {
+    spec.update(stack ? 'CHANGE5' : 'CHANGE4')
+    setText(missionName, stack ? "CHANG'E-5 · MONS RÜMKER" : "CHANG'E-4 · VON KÁRMÁN")
+    bindLocale(element, stack ? ['嫦娥五号飞行直播', 'Chang’e-5 flight display'] : ['嫦娥四号飞行直播', 'Chang’e-4 flight display'], 'aria-label')
+    bindLocale(relayCheck.nextElementSibling!, stack ? ['深空网直连', 'Direct DSN'] : ['鹊桥中继链路', 'Queqiao relay'])
+    skipParking.hidden = !stack
+    bindLocale(parkingTitle, stack ? ['已切入 15×200 km 停泊准备轨道', 'Entered 15×200 km parking orbit']
+      : ['已切入 100×15 km 停泊准备轨道', 'Entered 100×15 km parking orbit'])
+    bindLocale(parkingDetail, stack ? ['已略去停泊等待，落月圈滑行约 59 分钟。',
+      'Parking wait omitted · about 59 minutes to perilune.'] : [
       '真实嫦娥四号在此停泊约 4 天（约 48 圈）完成定轨与鹊桥中继校核；本仿真转为对月定向巡航，直接衔接落月圈近月点。',
       'Chang’e-4 parked here for ~4 days (~48 orbits) for orbit determination & Queqiao checks. Sim enters nadir-pointing cruise straight to the landing perilune.',
-    ]), button(['关闭停泊提示', 'Dismiss parking notice'], closeParking, X, true))
+    ])
+  }
 
   const guidance = createGuidanceOverlay(() => visibility.setVisible('leftTelemetry', false))
 
@@ -374,6 +396,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   const vertical = reading(results, ['触地垂速', 'Touchdown vertical'], 'm/s')
   const side = reading(results, ['触地横速', 'Touchdown lateral'], 'm/s')
   const tilt = reading(results, ['静止倾角', 'Final tilt'], '°')
+  const updatePad = createPadReadings(results)
   const clearance = reading(results, ['最小喷管净空', 'Min clearance'], 'm')
   const stroke = reading(results, ['最大腿压缩', 'Peak stroke'], 'cm')
   const fuel = reading(results, ['剩余推进剂', 'Propellant'], 'kg')
@@ -450,7 +473,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     for (const menu of menus) if (!menu.contains(event.target)) menu.open = false
   }, { signal })
 
-  element.append(header, parking, sidePanels, footer, guidance.element, control.element, drawer.element, result, cleanControls,
+  element.append(header, parking, sampling, sidePanels, footer, guidance.element, control.element, drawer.element, result, cleanControls,
     visibility.hint, ...dialogs.map(dialog => dialog.element))
   // 结算时让主画面和分屏都落在卡片与底栏之间，沿用主程序的视口尺寸监听。
   function fitResultViewport() {
@@ -569,13 +592,24 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     const { state, config, paused, outcome, timeScale } = flight
     const { t } = state
     const timeline = lunarTimeline(flight)
-    const phaseCopy = bi(...LUNAR_PHASE_LABELS[state.phase])
+    const stack = frame.vehicle === 'CHANGE5'
+    const phaseCopy = bi(...lunarPhaseLabel(state.phase, config.profile))
+    sampling.hidden = state.phase !== 'SURFACE_SAMPLING' || visibility.clean || !visibility.isVisible('notifications')
+    if (!sampling.hidden && frame.sampling) {
+      const { stage, drillDepthM, sampleGrams, flagProgress } = frame.sampling
+      setText(samplingStatus, stage === 'DRILL' ? bi('钻取', 'Drilling') + ' · ' + drillDepthM.toFixed(2) + ' m'
+        : stage === 'SCOOP' ? bi('机械臂表取送样', 'Scoop and transfer') + ' · ' + sampleGrams.toLocaleString('en-US') + ' g'
+          : stage === 'FLAG' ? bi('国旗展开', 'Deploying flag') + ' · ' + Math.round(flagProgress * 100) + '%'
+            : bi('封装自检与起飞姿态确认', 'Seal and pad checks') + ' · 1,731 g')
+    }
     setText(phase, phaseCopy)
     phase.dataset.phase = state.phase
     setText(count, `PHASE ${timeline.findIndex(node => node.phase === state.phase) + 1}/${timeline.length}`)
-    const link = computeQueqiaoLink(frame, state)
-    setText(relay, bi('鹊桥', 'QUEQIAO') + ' · RTT ' + link.rttS.toFixed(2) + 's')
-    relay.title = link.band + ' · ' + bi('单向', 'One way') + ' ' + link.oneWayS.toFixed(3) + ' s · ' + link.signalDbm.toFixed(1) + ' dBm'
+    const link = computeLunarCommLink(frame.vehicle ?? 'CHANGE4', frame, state)
+    const network = stack ? bi('深空网直连 · 喀什/佳木斯', 'Direct DSN · Kashgar/Jiamusi') : bi('鹊桥', 'QUEQIAO')
+    setText(relay, network + ' · RTT ' + link.rttS.toFixed(2) + 's')
+    relay.dataset.status = link.status
+    relay.title = bi(link.station[0], link.station[1]) + ' · ' + link.band + ' · ' + bi('单向', 'One way') + ' ' + link.oneWayS.toFixed(3) + ' s · ' + link.signalDbm.toFixed(1) + ' dBm'
     setText(fpsLabel, Math.round(fps) + ' FPS')
     live.dataset.paused = String(paused || !!outcome)
     const nextPlay = outcome ? 'stop' : paused ? 'play' : 'pause'
@@ -589,6 +623,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     play.disabled = Boolean(outcome)
     if (config.profile !== lastProfile) {
       lastProfile = config.profile
+      updateVehicle(stack)
       availableSpeeds = LUNAR_RATES[config.profile]
       speedSelect.replaceChildren(...availableSpeeds.map(rate => new Option(rate + '×', String(rate))))
       speedButtons.clear()
@@ -632,6 +667,8 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     result.hidden = !outcome || visibility.clean
     if (outcome) {
       result.dataset.verdict = outcome
+      tilt.cell.hidden = stack
+      updatePad(frame)
       setText(verdict, bi(...LUNAR_OUTCOME_LABELS[outcome]))
       const td = state.touchdown
       setText(vertical.value, td ? numberText(td.verticalSpeed, 2) : '—')
@@ -714,7 +751,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       const force = snapshot !== flight
       if (force) { userTouched.clear(); compare.setFlight(snapshot) }
       if (parkingTimer !== undefined && (force || current.phase !== 'TRANSFER_COAST')) closeParking()
-      if (snapshot.config.profile === 'CE4_ORBITAL_DESCENT' && current.phase === 'TRANSFER_COAST' &&
+      if ((snapshot.config.profile === 'CE4_ORBITAL_DESCENT' || current.vehicle === 'CHANGE5') && current.phase === 'TRANSFER_COAST' &&
           (force || frame.phase === 'ORBIT_COAST' || frame.phase === 'DEORBIT_BURN')) {
         parking.hidden = !visibility.isVisible('notifications')
         parkingTimer = window.setTimeout(closeParking, 9000)

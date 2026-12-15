@@ -1,4 +1,5 @@
-import { LUNAR_COARSE_CAMERA, LUNAR_FULL_DESCENT, LUNAR_HOVER, LUNAR_ORBIT, LUNAR_LIDAR, LUNAR_LIMITS, LUNAR_MAIN_ENGINE, LUNAR_RCS } from '@/core/lunar/lunarConstants'
+import { LUNAR_COARSE_CAMERA, LUNAR_FULL_DESCENT, LUNAR_HOVER, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
+import { lunarVehicleOfProfile, lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import { LunarTerrainField } from '@/core/lunar/lunarTerrain'
 import { moonRadialUp, moonSphericalAltitudeM } from '@/core/lunar/moonGeometry'
 import { isOrbitalLunarProfile } from '@/core/lunar/types'
@@ -6,7 +7,7 @@ import type {
   CoarseHazardMap, LidarScanObservation, LunarCommand, LunarDecision, LunarNavigation, LunarOutcome, LunarPhase, LunarRenderFrame,
   LunarSimConfig, LunarState, LunarTelemetrySample, OpticalCoarseObservation,
 } from '@/core/lunar/types'
-import { V } from '@/core/math'
+import { clamp, V } from '@/core/math'
 import { MAX_DIVERT_M, selectCoarseTarget } from '@/guidance/lunar/coarseAvoidance'
 import { createFullDescentPlan, guideFullDescent, type CoarseDivert } from '@/guidance/lunar/fullDescentGuidance'
 import { createLunarGuidanceState, updateLunarGuidance } from '@/guidance/lunar/hdaGuidance'
@@ -22,7 +23,6 @@ export const LUNAR_PHYSICS_DT = 1 / 200
 export const ORBIT_COAST_DT = 0.2
 const COAST_TICKS = ORBIT_COAST_DT / LUNAR_PHYSICS_DT
 const GUIDANCE_INTERVAL = 20
-const SCAN_TICKS = Math.round(LUNAR_LIDAR.durationS / LUNAR_PHYSICS_DT)
 const OPTICAL_EXPOSURE_S = 0.25
 export const LUNAR_PHASE_LABELS: Record<LunarPhase, LunarDecision['reason']> = {
   ORBIT_COAST: ['100 km 环月圆轨滑行', '100 km circular orbit coast'],
@@ -36,15 +36,42 @@ export const LUNAR_PHASE_LABELS: Record<LunarPhase, LunarDecision['reason']> = {
   AVOIDANCE_TRANSLATE: ['自主避障平移', 'Autonomous divert'],
   SLOW_DESCENT: ['垂直缓降', 'Final descent'],
   FREE_FALL_TOUCHDOWN: ['自由落体与四腿缓冲', 'Free fall and four-leg impact absorption'],
+  SURFACE_SAMPLING: ['月面双采样与展旗', 'Surface sampling and flag deployment'],
   TOUCHDOWN: ['着陆完成', 'Landing complete'],
   FAILED: ['着陆失败', 'Landing failed'],
 }
 export const LUNAR_OUTCOME_LABELS: Record<LunarOutcome, LunarDecision['reason']> = {
   SAFE_TOUCHDOWN: ['安全着陆', 'Safe touchdown'],
+  PAD_TILT_EXCEEDED: ['发射台倾角超过 8°，禁止月面起飞', 'Pad tilt exceeds 8° · liftoff inhibited'],
   HARD_LANDING: ['硬着陆', 'Hard landing'],
   NOZZLE_STRIKE: ['主喷管撞击', 'Main nozzle strike'],
   TIP_OVER: ['倾翻', 'Tip-over'],
   PROPELLANT_EXHAUSTED: ['推进剂耗尽', 'Propellant exhausted'],
+}
+
+export function lunarPhaseLabel(phase: LunarPhase, profile: LunarSimConfig['profile']): LunarDecision['reason'] {
+  if (phase !== 'ORBIT_COAST') return LUNAR_PHASE_LABELS[phase]
+  const km = lunarVehicleSpec(lunarVehicleOfProfile(profile)).orbit.altitudeM / 1000
+  return [`${km} km 环月圆轨滑行`, `${km} km circular orbit coast`]
+}
+
+const SAMPLING_S = 30
+const samplingEvents: Record<number, Pick<LunarDecision, 'code' | 'reason'>> = {
+  0: { code: 'SAMPLING_START', reason: ['四腿稳定，开始钻取', 'Four legs stable · drilling started'] },
+  10: { code: 'DRILL_DONE', reason: ['钻取 2 m，开始机械臂表取', 'Drilled 2 m · surface collection started'] },
+  24: { code: 'SCOOP_DONE', reason: ['表取送样完成，封装 1,731 g 月壤', 'Delivered and sealed 1,731 g of regolith'] },
+  25: { code: 'FLAG_DEPLOYED', reason: ['独立国旗展开', 'Flag deployed'] },
+  [SAMPLING_S]: { code: 'SAMPLING_COMPLETE', reason: ['样品封装与起飞姿态确认完成', 'Sample seal and pad attitude verified'] },
+}
+
+function samplingFrame(elapsed: number): LunarRenderFrame['sampling'] {
+  const armProgress = clamp((elapsed - 10) / 14, 0, 1)
+  return {
+    stage: elapsed < 10 ? 'DRILL' : elapsed < 24 ? 'SCOOP' : elapsed < 25 ? 'FLAG' : 'COMPLETE',
+    progress: elapsed / SAMPLING_S, drillDepthM: 2 * Math.min(1, elapsed / 10),
+    armProgress, flagProgress: clamp(elapsed - 24, 0, 1),
+    sampleGrams: Math.round(1731 * armProgress),
+  }
 }
 
 interface PendingScan {
@@ -85,18 +112,21 @@ export function lunarMotion(state: LunarState, spherical: boolean) {
   }
 }
 
-export function createLunarSimulation(input: LunarSimConfig) {
+export function createLunarSimulation(input: LunarSimConfig, terminalOnly = false) {
+  const spec = lunarVehicleSpec(lunarVehicleOfProfile(input.profile))
+  const scanTicks = Math.round(spec.lidar.durationS / LUNAR_PHYSICS_DT)
+  const circular = !terminalOnly && input.profile === spec.profile
   const maxRate = LUNAR_RATES[input.profile].at(-1)!
   const config: LunarSimConfig = { ...input, timeScale: Math.min(input.timeScale, maxRate),
     customObstacles: input.customObstacles.map(obstacle => ({ ...obstacle })) }
   const terrain = new LunarTerrainField(config)
-  const spherical = isOrbitalLunarProfile(config.profile)
+  const spherical = !terminalOnly && isOrbitalLunarProfile(config.profile)
   const orbit = spherical ? createOrbitalPlan(config) : undefined
   const descent = config.profile === 'CE4_FULL_DESCENT' ? orbit?.descent : undefined
-  const initial: LunarState = descent ? createInitialFullDescentState(config.initialPropellantKg, descent.entry)
-    : orbit ? { ...createInitialFullDescentState(config.initialPropellantKg, orbit.entry),
-      phase: config.profile === 'CE4_ORBITAL_DESCENT' ? 'ORBIT_COAST' : 'TRANSFER_COAST' }
-    : createInitialLunarState(terrain, config.initialPropellantKg, LUNAR_HOVER.initialAltitudeM)
+  const initial: LunarState = descent ? createInitialFullDescentState(config.initialPropellantKg, descent.entry, spec)
+    : orbit ? { ...createInitialFullDescentState(config.initialPropellantKg, orbit.entry, spec),
+      phase: circular ? 'ORBIT_COAST' : 'TRANSFER_COAST' }
+    : createInitialLunarState(terrain, config.initialPropellantKg, LUNAR_HOVER.initialAltitudeM, spec)
   const range = (position: Vec3) => spherical ? fullDescentAltitudeM(position, terrain) : lunarNadirRange(position, terrain)
   let flight: FlightSnapshot = {
     tick: 0, state: initial, phaseEnteredAt: 0, guidance: createLunarGuidanceState(),
@@ -107,7 +137,7 @@ export function createLunarSimulation(input: LunarSimConfig) {
   let timeScale = config.timeScale
   let stepCredit = 0
   const telemetry: LunarTelemetrySample[] = []
-  const events: LunarDecision[] = [{ t: 0, code: 'PHASE', reason: LUNAR_PHASE_LABELS[initial.phase], position: initial.position }]
+  const events: LunarDecision[] = [{ t: 0, code: 'PHASE', reason: lunarPhaseLabel(initial.phase, config.profile), position: initial.position }]
   const checkpoints: { flight: FlightSnapshot; telemetryLength: number; eventsLength: number }[] = []
 
   function sample() {
@@ -132,7 +162,7 @@ export function createLunarSimulation(input: LunarSimConfig) {
     const { state: before, phaseEnteredAt } = flight
     let { pdiAtS = plan.pdiAtS, tick, descent } = flight
     const burning = before.phase === 'DEORBIT_BURN'
-    const ignition = before.phase === 'ORBIT_COAST' ? LUNAR_ORBIT.deorbitAtS : pdiAtS
+    const ignition = before.phase === 'ORBIT_COAST' ? spec.orbit.deorbitAtS : pdiAtS
     const coarse = !burning && !before.thrustN && !before.touchdown && range(before.position) > 10_000
       && ignition - before.t >= 10 + ORBIT_COAST_DT - 1e-8
     const nextTick = coarse ? tick + COAST_TICKS - tick % COAST_TICKS : tick + 1
@@ -141,13 +171,13 @@ export function createLunarSimulation(input: LunarSimConfig) {
     tick += steps
     const dt = steps * LUNAR_PHYSICS_DT, t = tick * LUNAR_PHYSICS_DT
     const command = {
-      thrustN: burning ? LUNAR_MAIN_ENGINE.maxN : 0, cutoff: !burning,
+      thrustN: burning ? spec.mainEngine.maxN : 0, cutoff: !burning,
       attitude: plan.attitudeAt(before.position, pdiAtS - before.t,
         before.phase === 'TRANSFER_COAST' ? before.t - phaseEnteredAt : 0, 0.0011),
     }
-    let state = integrateLunarDynamics(before, command, terrain, t, dt, true)
+    let state = integrateLunarDynamics(before, command, terrain, t, dt, true, spec)
     const perilune = burning ? osculatingOrbit(state).periluneM : Infinity
-    const phase = nextOrbitalPhase(state, perilune, V.dot(state.velocity, moonRadialUp(state.position)), pdiAtS)
+    const phase = nextOrbitalPhase(state, perilune, V.dot(state.velocity, moonRadialUp(state.position)), pdiAtS, spec)
     const changed = phase !== before.phase
     if (changed) {
       if (phase === 'TRANSFER_COAST') {
@@ -155,15 +185,15 @@ export function createLunarSimulation(input: LunarSimConfig) {
         let low = 0, high = dt
         for (let i = 0; i < 24; i++) {
           const mid = (low + high) / 2
-          const candidate = integrateLunarDynamics(before, command, terrain, before.t + mid, mid, true)
+          const candidate = integrateLunarDynamics(before, command, terrain, before.t + mid, mid, true, spec)
           if (osculatingOrbit(candidate).periluneM > LUNAR_FULL_DESCENT.initialAltitudeM) low = mid
           else { high = mid; state = candidate }
         }
-        state = integrateLunarDynamics({ ...state, phase, thrustN: 0 }, { ...command, cutoff: true }, terrain, t, dt - high, true)
+        state = integrateLunarDynamics({ ...state, phase, thrustN: 0 }, { ...command, cutoff: true }, terrain, t, dt - high, true, spec)
         pdiAtS = t + osculatingOrbit(state).timeToPeriluneS
       } else if (phase === 'MAIN_BRAKING') {
         pdiAtS = t
-        descent = createFullDescentPlan(state.propellantKg, state)
+        descent = createFullDescentPlan(state.propellantKg, state, spec)
       }
       state = { ...state, phase }
       events.push({ t, code: 'PHASE', reason: LUNAR_PHASE_LABELS[phase], position: state.position })
@@ -222,20 +252,20 @@ export function createLunarSimulation(input: LunarSimConfig) {
         if (pendingScan && tick >= pendingScan.readyTick) {
           const second = pendingScan.type === 'SCAN_45'
           observation = simulateLidarScan(terrain, pendingScan.nav, {
-            seed: config.seed ^ (second ? 0x45f19 : 0x100f19),
+            spec, seed: config.seed ^ (second ? 0x45f19 : 0x100f19),
             noiseSigmaM: config.lidarNoiseSigmaM, spacingM: second ? 0.25 : 0.55,
           }, pendingScan.state)
           scan = observation
           pendingScan = undefined
         }
         const update = updateLunarGuidance(guidance, {
-          nav, phase: state.phase, phaseSince: state.t - phaseEnteredAt, strategy: config.strategy, scan: observation,
+          spec, nav, phase: state.phase, phaseSince: state.t - phaseEnteredAt, strategy: config.strategy, scan: observation,
           approachTarget: optical ? optical.divert?.to ?? LUNAR_FULL_DESCENT.coarseAim : undefined,
         })
         ;({ memory: guidance, command } = update)
         events.push(...update.events)
         if (update.requestScan) {
-          pendingScan = { type: update.requestScan, nav, state, readyTick: tick + SCAN_TICKS }
+          pendingScan = { type: update.requestScan, nav, state, readyTick: tick + scanTicks }
           scanStartedAt = state.t
         }
         phase = nextLunarPhase(state.phase, nav, update.readyToTranslate, update.readyToDescend)
@@ -248,9 +278,9 @@ export function createLunarSimulation(input: LunarSimConfig) {
     }
 
     const before = state
-    state = integrateLunarDynamics(state, command, terrain, ++tick * LUNAR_PHYSICS_DT, LUNAR_PHYSICS_DT, Boolean(fullDescent))
+    state = integrateLunarDynamics(state, command, terrain, ++tick * LUNAR_PHYSICS_DT, LUNAR_PHYSICS_DT, Boolean(fullDescent), spec)
     if (!before.gammaLatched && (state.gammaLatched || range(state.position) <= LUNAR_LIMITS.gammaCutoffM)) {
-      gammaCutoff = { t: state.t, position: state.position, throttle: before.thrustN / LUNAR_MAIN_ENGINE.maxN }
+      gammaCutoff = { t: state.t, position: state.position, throttle: before.thrustN / spec.mainEngine.maxN }
       state = { ...state, phase: 'FREE_FALL_TOUCHDOWN', gammaLatched: true, thrustN: 0 }
       phaseEnteredAt = state.t
       events.push({
@@ -261,8 +291,12 @@ export function createLunarSimulation(input: LunarSimConfig) {
     if (!before.touchdown && state.touchdown) events.push({
       t: state.touchdown.t, code: 'FIRST_CONTACT', reason: ['首条着陆腿触地', 'First landing leg contact'], position: state.position,
     })
-    const outcome = lunarTerminalOutcome(state, Boolean(fullDescent))
-    if (outcome) {
+    const outcome = lunarTerminalOutcome(state, isOrbitalLunarProfile(config.profile), spec)
+    if (outcome === 'SAFE_TOUCHDOWN' && spec.id === 'CHANGE5' && !terminalOnly) {
+      phaseEnteredAt = state.t
+      state = { ...state, phase: 'SURFACE_SAMPLING', velocity: V.zero(), angularVelocity: V.zero(), rcsTorqueNm: V.zero() }
+      events.push({ t: state.t, ...samplingEvents[0], position: state.position })
+    } else if (outcome) {
       state = { ...state, outcome, phase: outcome === 'SAFE_TOUCHDOWN' ? 'TOUCHDOWN' : 'FAILED' }
       events.push({ t: state.t, code: 'OUTCOME', reason: LUNAR_OUTCOME_LABELS[outcome], position: state.position })
     }
@@ -272,12 +306,35 @@ export function createLunarSimulation(input: LunarSimConfig) {
     if (tick % (braking ? 1000 : 200) === 0) checkpoint()
   }
 
+  // A settled stack stays fixed. Use integer ticks so skip and rewind cross the same event boundaries.
+  function samplingTicks() {
+    return flight.tick - Math.round(flight.phaseEnteredAt / LUNAR_PHYSICS_DT)
+  }
+
+  function samplingStep() {
+    const tick = flight.tick + 1
+    const t = tick * LUNAR_PHYSICS_DT
+    const elapsed = (samplingTicks() + 1) * LUNAR_PHYSICS_DT
+    const state = { ...flight.state, t }
+    const event = samplingEvents[elapsed]
+    if (event) events.push({ ...event, t, position: state.position })
+    if (elapsed === SAMPLING_S) {
+      state.phase = 'TOUCHDOWN'
+      state.outcome = 'SAFE_TOUCHDOWN'
+      events.push({ t, code: 'OUTCOME', reason: LUNAR_OUTCOME_LABELS[state.outcome], position: state.position })
+    }
+    flight = { ...flight, tick, state }
+    if (tick % GUIDANCE_INTERVAL === 0 || event) sample()
+    if (event) checkpoint()
+  }
+
   function runSteps(steps: number) {
     if (steps <= 0) return
     const target = flight.tick + steps
     if (coastBase) { flight = coastBase; coastBase = undefined }
     while (flight.tick < target && !flight.state.outcome) {
       if (orbit && !flight.descent) orbitalStep(target, orbit)
+      else if (flight.state.phase === 'SURFACE_SAMPLING') samplingStep()
       else physicsStep()
     }
   }
@@ -316,6 +373,9 @@ export function createLunarSimulation(input: LunarSimConfig) {
   checkpoint()
   return {
     config, terrain, stepBy, advance, rewindTo,
+    skipSampling() {
+      if (flight.state.phase === 'SURFACE_SAMPLING') runSteps(SAMPLING_S / LUNAR_PHYSICS_DT - samplingTicks())
+    },
     get state() { return flight.state },
     get outcome() { return flight.state.outcome },
     get telemetry(): readonly LunarTelemetrySample[] { return telemetry },
@@ -338,10 +398,10 @@ export function createLunarSimulation(input: LunarSimConfig) {
       const pitchUpS = flight.descent?.pitchUpAtS ?? (orbit && pdiIgnitionS !== undefined ? pdiIgnitionS + orbit.descent.pitchUpAtS : undefined)
       // Nominal optical, LiDAR and cutoff delays from the pitch-up gate (seed 42).
       return {
-        deorbitIgnitionS: config.profile === 'CE4_ORBITAL_DESCENT' ? LUNAR_ORBIT.deorbitAtS : undefined,
+        deorbitIgnitionS: circular ? spec.orbit.deorbitAtS : undefined,
         pdiIgnitionS, pitchUpS, coarseScanS: pitchUpS === undefined ? undefined : pitchUpS + 82,
-        hoverScanS: pitchUpS === undefined ? 13 : pitchUpS + 135,
-        gammaCutoffS: pitchUpS === undefined ? 59 : pitchUpS + (pdiIgnitionS ? 180 : 177),
+        hoverScanS: pitchUpS === undefined ? 13 : pitchUpS + (spec.id === 'CHANGE5' ? 139 : 135),
+        gammaCutoffS: pitchUpS === undefined ? 59 : pitchUpS + (spec.id === 'CHANGE5' ? 187 : pdiIgnitionS ? 180 : 177),
       }
     },
     get selection() { return flight.guidance.selection },
@@ -355,14 +415,22 @@ export function createLunarSimulation(input: LunarSimConfig) {
     },
     get frame(): LunarRenderFrame {
       const { state, guidance, scan, scanStartedAt, optical } = flight
+      const settled = state.phase === 'SURFACE_SAMPLING' || state.outcome
+      const padTiltRad = spec.id === 'CHANGE5' && state.touchdown && settled ? lunarTiltRad(state) : undefined
       return {
+        vehicle: spec.id,
+        ...(spec.id === 'CHANGE5' && padTiltRad !== undefined ? {
+          padTiltRad, padTiltOk: padTiltRad <= spec.padTiltLimitRad + 1e-12,
+          sampling: !terminalOnly && (state.phase === 'SURFACE_SAMPLING' || state.phase === 'TOUCHDOWN')
+            ? samplingFrame(samplingTicks() * LUNAR_PHYSICS_DT) : undefined,
+        } : {}),
         t: state.t, phase: state.phase, position: state.position, attitude: state.attitude,
         altitudeM: range(state.position),
         ...(spherical ? { profile: config.profile, referenceOrbits: orbit?.referenceOrbits, sphericalAltitudeM: moonSphericalAltitudeM(state.position),
           opticalScanStartedAt: optical?.nav.t, opticalScan: optical?.observation,
           coarseHazardMap: optical?.map, coarseTarget: optical?.divert?.to } : {}),
-        gammaCutoff: flight.gammaCutoff, mainThrottle: state.thrustN / LUNAR_MAIN_ENGINE.maxN,
-        rcsThrottle: V.scale(state.rcsTorqueNm, 1 / LUNAR_RCS.maxTorqueNm),
+        gammaCutoff: flight.gammaCutoff, mainThrottle: state.thrustN / spec.mainEngine.maxN,
+        rcsThrottle: V.scale(state.rcsTorqueNm, 1 / spec.rcs.maxTorqueNm),
         legCompression: state.legs.map(leg => leg.compressionM),
         scan, scanStartedAt, hazardMap: guidance.map, target: guidance.target, plannedPath: guidance.plannedPath,
         plannedPathBreaks: guidance.plannedPathBreaks,

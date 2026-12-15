@@ -5,7 +5,7 @@ import { broadcastButton as button, numberText } from './broadcastUi'
 import { ChevronDown, createIcon } from './icons'
 import { bindLocale, el, setText } from './localizedDom'
 
-const INITIAL_ANGLES = { azimuth: -0.48, elevation: 0.28 }
+const INITIAL_ANGLES = { azimuth: -0.48, elevation: 0.28, zoom: 1 }
 
 export function createLunarCameraInset() {
   const element = el('details', 'tw2-pip lunar-camera-inset')
@@ -61,6 +61,11 @@ export function createLunarCameraInset() {
     rotate((event.clientX - pointer.x) * .012, (event.clientY - pointer.y) * .012)
     pointer.x = event.clientX
     pointer.y = event.clientY
+  }
+  canvas.onwheel = event => {
+    if (mode !== 'ORBIT_3D') return
+    event.preventDefault()
+    angles.zoom = clamp((angles.zoom ?? 1) * Math.exp(clamp(event.deltaY, -160, 160) * .0035), .5, 1.4)
   }
   canvas.onlostpointercapture = () => { pointer = undefined }
   canvas.ondblclick = () => { if (mode === 'ORBIT_3D') Object.assign(angles, INITIAL_ANGLES) }

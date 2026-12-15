@@ -1,7 +1,7 @@
 import type { LunarOutcome, LunarRenderFrame } from '@/core/lunar/types'
 import { clamp } from '@/core/math'
 
-export interface LunarAudioFrame extends Pick<LunarRenderFrame, 't' | 'mainThrottle' | 'rcsThrottle' | 'legCompression'> {
+export interface LunarAudioFrame extends Pick<LunarRenderFrame, 't' | 'mainThrottle' | 'rcsThrottle' | 'legCompression' | 'sampling'> {
   readonly paused: boolean
   readonly timeScale: number
   readonly outcome?: LunarOutcome
@@ -103,10 +103,16 @@ export function createLunarAudio() {
     if (!audible) { audible = true; mix() }
     const burning = mainThrottle > .01
     if (last ? burning !== (last.mainThrottle > .01) : burning && t === 0) pulse(valve, .16, burning ? 1 : .73)
-    const frequency = 55 + 55 * mainThrottle
+    const stage = input.sampling?.stage
+    const drilling = stage === 'DRILL'
+    const moving = stage === 'SCOOP' || stage === 'FLAG'
+    if (stage && stage !== last?.sampling?.stage && !outcome) pulse(valve, .09, stage === 'FLAG' ? 1.6 : .85)
+    const frequency = drilling ? 63 + 6 * Math.sin(t * 42)
+      : moving ? 250 + 52 * Math.sin(t * 3) : 55 + 55 * mainThrottle
     hum.frequency.setTargetAtTime(frequency, now, .08)
     shell.frequency.setTargetAtTime(frequency, now, .08)
-    engine.gain.setTargetAtTime(burning && !outcome ? .04 + .11 * mainThrottle : 0, now, .045)
+    const gain = drilling ? .075 + .02 * Math.sin(t * 76) : moving ? .018 : burning ? .04 + .11 * mainThrottle : 0
+    engine.gain.setTargetAtTime(outcome ? 0 : gain, now, .045)
 
     const magnitude = Math.min(1, Math.hypot(rcsThrottle.x, rcsThrottle.y, rcsThrottle.z))
     if (magnitude <= .08) nextPulse = 0

@@ -1,5 +1,6 @@
-import { computeQueqiaoLink } from '@/core/lunar/lunarRelay'
-import { LUNAR_LANDER, LUNAR_MAIN_ENGINE, LUNAR_RCS } from '@/core/lunar/lunarConstants'
+import { computeLunarCommLink } from '@/core/lunar/lunarRelay'
+import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { LUNAR_MAIN_ENGINE } from '@/core/lunar/lunarConstants'
 import type { LunarDecision, LunarRenderFrame, LunarSimConfig } from '@/core/lunar/types'
 import { RAD } from '@/core/math'
 import { bi, type BilingualText } from '@/i18n'
@@ -14,7 +15,7 @@ import { bindLocale, el, setText } from './localizedDom'
 import { createLunarCharts } from './lunarCharts'
 import { createLunarExportButtons } from './lunarDecisionLogModal'
 import { createLunarRadar } from './lunarHazardDock'
-import { nozzleSeverity } from './lunarInstruments'
+import { createPadReadings, nozzleSeverity } from './lunarInstruments'
 import { createLunarParamEditor } from './lunarParamEditor'
 import type { LunarHudCallbacks } from './lunarUi'
 import './drawer.css'
@@ -82,15 +83,16 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
     bindLocale(bar, label, 'aria-label')
     bar.max = max
     cell.append(bar)
-    return { value, bar }
+    return { value, bar, unit: cell.querySelector('.tw2-unit')! }
   }
   const thrust = gauge(['主发推力', 'Main thrust'], '/ 7500 N', LUNAR_MAIN_ENGINE.maxN)
   const throttle = gauge(['节流', 'Throttle'], '%', 100)
   const fuel = gauge(['推进剂余量', 'Propellant'], 'kg', 1)
-  const legs = [1, 2, 3, 4].map(i => gauge([`着陆腿 ${i}`, `Leg ${i}`], '/ 25 cm', LUNAR_LANDER.legStrokeM * 100))
+  const legs = [1, 2, 3, 4].map(i => gauge([`着陆腿 ${i}`, `Leg ${i}`], 'cm', 1))
   const clearance = reading(power, ['喷管净空', 'Nozzle clearance'], 'm')
   const relay = reading(power, ['鹊桥中继', 'Queqiao relay'], '')
   relay.cell.classList.add('lunar-relay-reading')
+  const updatePad = createPadReadings(power)
   const layout = el('div', 'tw2-nozzle-diagram lunar-rcs')
   const vectors = (['y', 'z'] as const).map(axis => {
     const side = axis === 'z'
@@ -179,7 +181,12 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
     if (!flight || element.hidden) return
     const { state, config, selection, events, telemetry } = flight
     if (tab === 0) {
-      const link = computeQueqiaoLink(frame ?? flight.frame, state)
+      const current = frame ?? flight.frame
+      const spec = lunarVehicleSpec(current.vehicle ?? 'CHANGE4')
+      const link = computeLunarCommLink(spec.id, current, state)
+      updatePad(current)
+      setText(relay.cell.querySelector('.tw2-caption span')!, link.mode === 'DIRECT_DSN'
+        ? bi('深空网直连', 'Direct DSN') + ' · ' + bi(...link.station) : bi('鹊桥中继', 'Queqiao relay'))
       setText(relay.value, link.status + ' · ' + link.rttS.toFixed(2) + ' s · ' + link.signalDbm.toFixed(0) + ' dBm')
       const percent = state.thrustN * 100 / LUNAR_MAIN_ENGINE.maxN
       fuel.bar.max = config.initialPropellantKg
@@ -188,6 +195,8 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
         gauge.bar.value = value
       }
       legs.forEach((leg, i) => {
+        leg.bar.max = spec.legStrokeM * 100
+        setText(leg.unit, '/ ' + Math.round(leg.bar.max) + ' cm')
         leg.bar.value = state.legs[i].compressionM * 100
         setText(leg.value, numberText(leg.bar.value, 1))
       })
@@ -195,7 +204,7 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
       clearance.cell.dataset.severity = nozzleSeverity(state.nozzleClearanceM)
       for (const { arrow, value, axis } of vectors) {
         const { x, [axis]: y } = state.rcsTorqueNm
-        const length = Math.hypot(x, y) / LUNAR_RCS.maxTorqueNm * 46
+        const length = Math.hypot(x, y) / spec.rcs.maxTorqueNm * 46
         arrow.setAttribute('transform', `translate(152 67) rotate(${Math.atan2(-y, x) * RAD})`)
         arrow.setAttribute('d', length < .1 ? '' : `M0 0H${length}l-5 -3m5 3l-5 3`)
         setText(value, `X ${numberText(x, 1)} · ${axis.toUpperCase()} ${numberText(y, 1)} N·m`)

@@ -1,4 +1,5 @@
-import { LUNAR_COARSE_CAMERA, LUNAR_ORBIT } from '@/core/lunar/lunarConstants'
+import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { LUNAR_COARSE_CAMERA } from '@/core/lunar/lunarConstants'
 import { moonRadialUp, moonSphericalAltitudeM } from '@/core/lunar/moonGeometry'
 import type { LunarRenderFrame } from '@/core/lunar/types'
 import { Q, V } from '@/core/math'
@@ -12,6 +13,7 @@ import { bindLocale, el, setText } from './localizedDom'
 
 function drawOrbit(canvas: HTMLCanvasElement, flight: LunarSimulation, frame: LunarRenderFrame) {
   const orbits = frame.referenceOrbits
+  const { altitudeM } = lunarVehicleSpec(frame.vehicle ?? 'CHANGE4').orbit
   if (!orbits || typeof CanvasRenderingContext2D === 'undefined') return
   const surface = canvasSurface(canvas, 180)
   if (!surface) return
@@ -25,7 +27,7 @@ function drawOrbit(canvas: HTMLCanvasElement, flight: LunarSimulation, frame: Lu
   const radius = 47, blue = '#91caff', gold = '#ffbf64', aqua = '#65f3da'
   function project(position: Vec3) {
     const up = moonRadialUp(position)
-    const r = radius + 28 * moonSphericalAltitudeM(position) / LUNAR_ORBIT.altitudeM
+    const r = radius + 28 * moonSphericalAltitudeM(position) / altitudeM
     return { x: r * V.dot(up, p), y: r * V.dot(up, q) }
   }
   function disc(x: number, y: number, r: number, fill: string | CanvasGradient) {
@@ -89,7 +91,7 @@ function drawOrbit(canvas: HTMLCanvasElement, flight: LunarSimulation, frame: Lu
   disc(site.x, site.y, 1.5, aqua)
   ctx.font = 'bold 11px "JetBrains Mono", "PingFang SC", monospace'
   ctx.textAlign = 'center'
-  for (const [x, label, altitude, color] of [[-75, 'APO', '100 km', blue], [51, 'PDI', '15 km', gold]] as const) {
+  for (const [x, label, altitude, color] of [[-75, 'APO', altitudeM / 1000 + ' km', blue], [51, 'PDI', '15 km', gold]] as const) {
     const side = Math.sign(x)
     ctx.strokeStyle = color
     ctx.lineWidth = .8
@@ -147,10 +149,14 @@ export function createLunarOrbitInset() {
     setText(alt, altitude < 1000 ? numberText(altitude, 0) + ' m' : km(altitude))
     setText(pdi, orbit ? formatClock(Math.ceil(orbit.timeToPeriluneS)).slice(3) : bi('PDI 已点火', 'PDI active'))
     note.dataset.parking = String(parking)
+    const spec = lunarVehicleSpec(frame.vehicle ?? 'CHANGE4')
+    const apKm = spec.orbit.altitudeM / 1000
+    const site = spec.id === 'CHANGE5' ? bi('吕姆克山北', 'Mons Rümker') : bi('冯·卡门着陆区', 'Von Kármán')
     setText(note, parking
-      ? bi('停泊准备轨道 · 实况停泊约 4 天（~48 圈），仿真直落落月圈', 'Parking orbit · ~4 days (~48 orbits) in reality; sim jumps to landing pass')
-      : orbit ? bi('100 km 环月圆轨 · 远月点降轨切入 100×15 km 椭圆轨', '100 km circular orbit · Apolune deorbit to 100×15 km')
-        : bi('动力下降弧段 · 15 km → 冯·卡门着陆区', 'Powered descent · 15 km to Von Kármán'))
+      ? spec.id === 'CHANGE5' ? bi('15×200 km 停泊轨道 · 直达落月圈', '15×200 km parking orbit · landing pass')
+        : bi('停泊准备轨道 · 实况停泊约 4 天（~48 圈），仿真直落落月圈', 'Parking orbit · ~4 days (~48 orbits) in reality; sim jumps to landing pass')
+      : orbit ? bi(`${apKm} km 环月圆轨 · 远月点降轨切入 ${apKm}×15 km 椭圆轨`, `${apKm} km circular orbit · Apolune deorbit to ${apKm}×15 km`)
+        : bi('动力下降弧段 · 15 km → ', 'Powered descent · 15 km to ') + site)
     drawOrbit(canvas, flight, frame)
   } }
 }

@@ -1,6 +1,6 @@
 import { isOrbitalLunarProfile, type LunarRenderFrame } from '@/core/lunar/types'
 import { bi, type BilingualText } from '@/i18n'
-import { LUNAR_PHASE_LABELS, type LunarSimulation } from '@/sim/lunarSimulation'
+import { lunarPhaseLabel, type LunarSimulation } from '@/sim/lunarSimulation'
 import { broadcastButton as button } from './broadcastUi'
 import { ChevronDown, PanelRight, createIcon } from './icons'
 import { bindLocale, el, setText } from './localizedDom'
@@ -150,7 +150,7 @@ export function createLunarRadar(compact = false) {
     frame = current
     flight = next
     buttons[0].disabled = !full
-    if (!pending.hidden || changed) setText(phase, bi(...LUNAR_PHASE_LABELS[current.phase]))
+    if (!pending.hidden || changed) setText(phase, bi(...lunarPhaseLabel(current.phase, next.config.profile)))
     if (changed) paint()
   } }
 }

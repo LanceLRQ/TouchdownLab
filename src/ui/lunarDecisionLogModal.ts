@@ -1,5 +1,6 @@
+import { lunarVehicleOfProfile } from '@/core/lunar/lunarVehicles'
 import type { LunarDecision } from '@/core/lunar/types'
-import { LUNAR_PHASE_LABELS, type LunarSimulation } from '@/sim/lunarSimulation'
+import { lunarPhaseLabel, LUNAR_PHASE_LABELS, type LunarSimulation } from '@/sim/lunarSimulation'
 import { bi } from '@/i18n'
 import { broadcastButton as button, clockText } from './broadcastUi'
 import { lunarDecisions } from './lunarEventArc'
@@ -18,7 +19,7 @@ export function createLunarExportButtons(getFlight: () => LunarSimulation | unde
       const flight = getFlight()
       if (!flight) return
       const { config, outcome, telemetry } = flight
-      const name = `change4-${config.seed}-${config.strategy}`
+      const name = `${lunarVehicleOfProfile(config.profile).toLowerCase()}-${config.seed}-${config.strategy}`
       if (kind === 'json') {
         triggerDownload(name + '.json', 'application/json', JSON.stringify({ config, outcome, events: flight.events, telemetry }))
         return
@@ -80,7 +81,9 @@ export function createLunarDecisionLogModal(getFlight: () => LunarSimulation | u
     if (!dialog.element.open) return
     const flight = getFlight()
     if (!flight) return
-    const { events } = flight
+    const { events, config } = flight
+    bindLocale(phase.querySelector('[value="ORBIT_COAST"]')!, lunarPhaseLabel('ORBIT_COAST', config.profile))
+    phase.querySelector<HTMLOptionElement>('[value="SURFACE_SAMPLING"]')!.hidden = config.profile !== 'CE5_LUNAR_DESCENT'
     if (!force && events.length === length && events.at(-1) === last) return
     last = events.at(-1)
     length = events.length
@@ -89,7 +92,7 @@ export function createLunarDecisionLogModal(getFlight: () => LunarSimulation | u
     rows.replaceChildren(...matching.map(event => {
       const row = el('tr')
       row.dataset.logPhase = event.phase
-      row.append(el('td', undefined, clockText(event.t) + '.' + Math.floor(event.t * 100 % 100).toString().padStart(2, '0')), el('td', undefined, LUNAR_PHASE_LABELS[event.phase]),
+      row.append(el('td', undefined, clockText(event.t) + '.' + Math.floor(event.t * 100 % 100).toString().padStart(2, '0')), el('td', undefined, lunarPhaseLabel(event.phase, config.profile)),
         el('td', undefined, event.reason))
       return row
     }))

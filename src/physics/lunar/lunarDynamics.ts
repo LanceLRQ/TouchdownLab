@@ -1,6 +1,7 @@
 import { MOON_BODY } from '@/core/bodies'
 import { G0 } from '@/core/constants'
-import { LUNAR_FULL_DESCENT, LUNAR_GRAVITY, LUNAR_LANDER, LUNAR_LIMITS, LUNAR_MAIN_ENGINE, LUNAR_RCS } from '@/core/lunar/lunarConstants'
+import { CHANGE4_SPEC, type LunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { LUNAR_FULL_DESCENT, LUNAR_GRAVITY, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
 import { moonGravity, moonSphericalAltitudeM } from '@/core/lunar/moonGeometry'
 import type { LunarCommand, LunarState } from '@/core/lunar/types'
 import { Q, V, clamp } from '@/core/math'
@@ -16,21 +17,21 @@ export function lunarTiltRad(state: Pick<LunarState, 'attitude'>, localUp?: Vec3
   return Math.acos(clamp(localUp ? V.dot(thrustAxis, localUp) : thrustAxis.z, -1, 1))
 }
 
-export function createInitialLunarState(terrain: TerrainField, propellantKg: number, heightM: number): LunarState {
-  const clearance = heightM + LUNAR_LANDER.footpadZ + LUNAR_LANDER.nozzleClearanceM
+export function createInitialLunarState(terrain: TerrainField, propellantKg: number, heightM: number, spec: LunarVehicleSpec = CHANGE4_SPEC): LunarState {
+  const clearance = heightM + spec.footpadZ + spec.nozzleClearanceM
   return {
     t: 0, phase: 'APPROACH_DESCENT', position: V.create(0, 0, terrain.heightAt(0, 0) + heightM),
     velocity: V.create(0, 0, -14.5), attitude: Q.identity(), angularVelocity: V.zero(),
-    propellantKg, thrustN: (LUNAR_LANDER.dryMassKg + propellantKg) * LUNAR_GRAVITY, rcsTorqueNm: V.zero(),
+    propellantKg, thrustN: (spec.dryMassKg + propellantKg) * LUNAR_GRAVITY, rcsTorqueNm: V.zero(),
     gammaLatched: false, legs: createLunarLegs(), stableForS: 0,
     nozzleClearanceM: clearance, minNozzleClearanceM: clearance,
   }
 }
 
 export function createInitialFullDescentState(
-  propellantKg: number, entry: Pick<LunarState, 'position' | 'velocity' | 'attitude' | 'thrustN'>,
+  propellantKg: number, entry: Pick<LunarState, 'position' | 'velocity' | 'attitude' | 'thrustN'>, spec: LunarVehicleSpec = CHANGE4_SPEC,
 ): LunarState {
-  const clearance = moonSphericalAltitudeM(entry.position) + LUNAR_LANDER.footpadZ + LUNAR_LANDER.nozzleClearanceM
+  const clearance = moonSphericalAltitudeM(entry.position) + spec.footpadZ + spec.nozzleClearanceM
   return {
     ...entry, t: 0, phase: 'MAIN_BRAKING', angularVelocity: V.zero(), propellantKg, rcsTorqueNm: V.zero(),
     gammaLatched: false, legs: createLunarLegs(), stableForS: 0,
@@ -68,32 +69,36 @@ function coast(position: Vec3, velocity: Vec3, dt: number) {
 
 export function integrateLunarDynamics(
   state: LunarState, command: LunarCommand, terrain: TerrainField, t: number, dt: number, fullDescent = false,
+  spec: LunarVehicleSpec = CHANGE4_SPEC,
 ): LunarState {
   const altitudeM = fullDescent ? fullDescentAltitudeM(state.position, terrain) : lunarNadirRange(state.position, terrain)
   const gammaLatched = state.gammaLatched || altitudeM <= LUNAR_LIMITS.gammaCutoffM
   const enabled = state.propellantKg > 0
-  const min = LUNAR_MAIN_ENGINE.minN, max = LUNAR_MAIN_ENGINE.maxN
+  const min = spec.mainEngine.minN, max = spec.mainEngine.maxN
   const throttle = clamp(command.thrustN, min, max)
   const cutoff = gammaLatched || command.cutoff || !enabled
-  const requestedThrust = cutoff ? 0 : throttle + (state.thrustN - throttle) * Math.exp(-dt / LUNAR_MAIN_ENGINE.lagS)
+  const requestedThrust = cutoff ? 0 : throttle + (state.thrustN - throttle) * Math.exp(-dt / spec.mainEngine.lagS)
 
   const error = Q.multiply(Q.conjugate(state.attitude), command.attitude)
   const attitudeError = V.scale(V.create(error.x, error.y, error.z), error.w < 0 ? -2 : 2)
-  const pd = V.sub(V.scale(attitudeError, 2850), V.scale(state.angularVelocity, 3450))
-  const cap = LUNAR_RCS.maxTorqueNm
+  // Match the heavier stack's attitude bandwidth to the lateral guidance loop.
+  const pd = spec.id === 'CHANGE5'
+    ? V.sub(V.scale(attitudeError, 5100), V.scale(state.angularVelocity, 5700))
+    : V.sub(V.scale(attitudeError, 2850), V.scale(state.angularVelocity, 3450))
+  const cap = spec.rcs.maxTorqueNm
   const requestedTorque = enabled && !gammaLatched && !state.touchdown
     ? V.create(clamp(pd.x, -cap, cap), clamp(pd.y, -cap, cap), clamp(pd.z, -cap, cap))
     : V.zero()
-  const torque = enabled ? V.lerp(state.rcsTorqueNm, requestedTorque, 1 - Math.exp(-dt / LUNAR_RCS.lagS)) : V.zero()
-  const rcsFlow = (Math.abs(torque.x) + Math.abs(torque.y) + Math.abs(torque.z)) / (1.1 * LUNAR_RCS.ispS * G0)
-  const fuelDemand = (requestedThrust / (LUNAR_MAIN_ENGINE.ispS * G0) + rcsFlow) * dt
+  const torque = enabled ? V.lerp(state.rcsTorqueNm, requestedTorque, 1 - Math.exp(-dt / spec.rcs.lagS)) : V.zero()
+  const rcsFlow = (Math.abs(torque.x) + Math.abs(torque.y) + Math.abs(torque.z)) / (1.1 * spec.rcs.ispS * G0)
+  const fuelDemand = (requestedThrust / (spec.mainEngine.ispS * G0) + rcsFlow) * dt
   const fuelUse = Math.min(state.propellantKg, fuelDemand)
   const duty = fuelDemand > 0 ? fuelUse / fuelDemand : 1
   const thrustN = requestedThrust * duty
   const rcsTorqueNm = V.scale(torque, duty)
   const propellantKg = state.propellantKg - fuelUse
-  const mass = LUNAR_LANDER.dryMassKg + state.propellantKg - fuelUse / 2
-  const contact = altitudeM < 7 || state.touchdown ? lunarContactForces(state, terrain) : undefined
+  const mass = spec.dryMassKg + state.propellantKg - fuelUse / 2
+  const contact = altitudeM < 7 || state.touchdown ? lunarContactForces(state, terrain, spec) : undefined
   let position: Vec3, velocity: Vec3
   if (fullDescent && !contact && thrustN === 0 && (state.phase === 'ORBIT_COAST' || state.phase === 'TRANSFER_COAST')) {
     ;({ position, velocity } = coast(state.position, state.velocity, dt))
@@ -106,7 +111,7 @@ export function integrateLunarDynamics(
     position = V.add(state.position, V.scale(V.add(state.velocity, velocity), dt / 2))
   }
 
-  const inertia = V.scale(LUNAR_LANDER.inertiaDry, mass / LUNAR_LANDER.dryMassKg)
+  const inertia = V.scale(spec.inertiaDry, mass / spec.dryMassKg)
   const angularMomentum = V.mulComponents(inertia, state.angularVelocity)
   const appliedTorque = V.add(rcsTorqueNm, contact?.torqueBody ?? V.zero())
   const gyroscopic = V.cross(state.angularVelocity, angularMomentum)
@@ -119,10 +124,10 @@ export function integrateLunarDynamics(
   const touchdown = state.touchdown ?? (legs.some(leg => leg.engaged) ? {
     t: state.t, verticalSpeed: Math.max(0, -state.velocity.z), horizontalSpeed: Math.hypot(state.velocity.x, state.velocity.y),
   } : undefined)
-  const nozzleClearanceM = altitudeM < 7 ? lunarNozzleClearance({ position, attitude }, terrain)
+  const nozzleClearanceM = altitudeM < 7 ? lunarNozzleClearance({ position, attitude }, terrain, spec)
     : (fullDescent ? fullDescentAltitudeM(position, terrain) : lunarNadirRange(position, terrain))
-      + LUNAR_LANDER.footpadZ + LUNAR_LANDER.nozzleClearanceM
-  const stable = touchdown && legs.filter(leg => leg.engaged).length >= 3
+      + spec.footpadZ + spec.nozzleClearanceM
+  const stable = touchdown && legs.filter(leg => leg.engaged).length >= (spec.id === 'CHANGE5' ? 4 : 3)
     && V.length(velocity) < 0.12 && V.length(angularVelocity) < 0.07
   return {
     ...state, t, position, velocity, attitude, angularVelocity, propellantKg, thrustN, rcsTorqueNm, legs, touchdown, gammaLatched,

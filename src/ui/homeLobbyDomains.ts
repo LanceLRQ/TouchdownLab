@@ -1,4 +1,5 @@
 import change4Thumbnail from '@/assets/vehicles/change4.svg'
+import change5Thumbnail from '@/assets/vehicles/change5.svg'
 import tianwen2Thumbnail from '@/assets/vehicles/tianwen2.svg'
 import type { LobbyRecovery } from '@/app/missionModules'
 import type { AsteroidProfileId } from '@/core/asteroid/types'
@@ -56,6 +57,12 @@ export const ASTEROID_PROFILES = [
 export const LUNAR_PROFILE_DETAILS: Record<LunarProfileId, {
   label: BilingualText; description: BilingualText; propellantRangeKg: readonly [number, number]
 }> = {
+  CE5_LUNAR_DESCENT: {
+    label: ['200 km 吕姆克山着陆', '200 km Mons Rümker Landing'],
+    description: ['200 km 环月降轨 → 15 km 主减速 → 吕姆克山避障着陆 → 表钻双采样与展旗',
+      '200 km orbit → braking at 15 km → Mons Rümker landing → sampling and flag deployment'],
+    propellantRangeKg: [1900, 2100],
+  },
   CE4_ORBITAL_DESCENT: {
     label: ['100 km 环月降轨', '100 km Orbital Descent'],
     description: ['100 km 圆轨 → 远月点降轨 → 椭圆轨滑行 → 15 km 主减速 → 软着陆',
@@ -98,6 +105,25 @@ export const LUNAR_VEHICLE = {
   summary: ['7500 N 变推力 · 激光扫描 · 四腿缓冲', '7500 N deep throttle · LiDAR · Four-leg touchdown'],
 } as const
 
+const CHANGE5_VEHICLE = {
+  id: 'CHANGE5',
+  name: ['嫦娥五号着上组合体', "Chang'e-5 Stack"],
+  manufacturer: CNSA,
+  artwork: { src: change5Thumbnail },
+  annotation: ['1 剖面', '1 profile'],
+  site: ['风暴洋北部 · 吕姆克山北（天船基地）', 'North of Mons Rümker · Statio Tianchuan'],
+  coordinates: '43.058°N · 51.916°W',
+  specs: [
+    [['干重（含上升器）', 'Dry mass incl. ascender'], '1,780 kg'],
+    [['变推力主发', 'Throttleable engine'], '1,500–7,500 N'],
+    [['起飞倾角上限', 'Pad tilt limit'], '8°'],
+    [['四腿缓冲行程', 'Leg stroke'], '28 cm'],
+  ],
+  summary: ['3,780 kg · 着陆器 + 上升器 · 深空网直连', '3,780 kg · Lander + ascender · Direct DSN'],
+} as const
+
+export const LUNAR_VEHICLES = { CHANGE4: LUNAR_VEHICLE, CHANGE5: CHANGE5_VEHICLE }
+
 export const LOBBY_FILTERS = [
   ['all', ['全部', 'All']],
   ['land', ['陆地', 'Land']],
@@ -105,11 +131,6 @@ export const LOBBY_FILTERS = [
   ['catch', ['捕获', 'Catch']],
   ['suborbital', ['亚轨道', 'Suborbital']],
 ] as const satisfies readonly [LobbyFilter, BilingualText][]
-
-const lunarLandingGear = `<path d="m36 78-18 34m66-34 18 34M47 80l-13 35m39-35 13 35" fill="none" stroke="#bdcad9" stroke-width="3" stroke-linecap="round"/>
-  <path d="M12 113h12m72 0h12m-79 3h10m42 0h10" fill="none" stroke="#9fadc0" stroke-width="4" stroke-linecap="round"/>`
-const lunarSolarPanels = `<path d="M10 56h22v15H10zm78 0h22v15H88z" fill="#243f63" stroke="#8daed6"/>
-  <path d="M14 63h14m64 0h14" fill="none" stroke="#7196bf" stroke-width=".8"/>`
 
 export const LOBBY_DOMAINS = {
   EARTH_ROCKET: {
@@ -135,24 +156,7 @@ export const LOBBY_DOMAINS = {
       ['100 m 悬停激光三维扫描避障（HDA）', '100 m hover LiDAR hazard detection and avoidance (HDA)'],
       ['4 m 关机自由落体缓冲', '4 m engine cutoff and cushioned touchdown'],
     ],
-    vehicles: [
-      LUNAR_VEHICLE,
-      {
-        id: 'CHANGE5', name: ['嫦娥五号着上组合体', "Chang'e-5 Stack"], manufacturer: CNSA, annotation: PLANNED,
-        site: ['月球正面 · 风暴洋吕姆克山北', 'Oceanus Procellarum · North of Mons Rümker'], coordinates: '43.058°N 51.916°W · 1.62 m/s²',
-        summary: ['3.8 t · 着陆器 + 上升器 · 吕姆克山北', '3.8 t · Lander + ascender · Mons Rümker'],
-        profile: ['着陆采样构型', 'Sampling lander'],
-        target: ['风暴洋平原动力下降与自主避障选点', 'Powered descent and autonomous landing-site selection'],
-        artwork: { silhouette: `${lunarLandingGear}
-          <path d="M50 86h20l4 12H46z" fill="#38526a" stroke="#8198b1"/>
-          <rect x="31" y="51" width="58" height="36" rx="3" fill="#c29a46" stroke="#f7dfa0"/>
-          <path d="M32 53h56v5H32z" fill="#efd188"/>
-          ${lunarSolarPanels}
-          <path d="M41 51h38l-7-25H48z" fill="#d9e2ec" stroke="#96a4b4"/>
-          <path d="m64 27 5 23h9l-6-24z" fill="#9aafc0"/>
-          <rect x="52" y="16" width="16" height="10" rx="2" fill="#f0c86d" stroke="#fff0b8"/>` },
-      },
-    ] as const,
+    vehicles: [LUNAR_VEHICLE, CHANGE5_VEHICLE] as const,
   },
   MARS_EDL: {
     status: 'upcoming', accent: '#e47244',
@@ -189,7 +193,7 @@ export const LOBBY_DOMAINS = {
   icon: string
   brief?: readonly BilingualText[]
   roadmap?: readonly BilingualText[]
-  vehicles?: readonly (PlannedVehicle | typeof LUNAR_VEHICLE)[]
+  vehicles?: readonly (PlannedVehicle | typeof LUNAR_VEHICLE | typeof CHANGE5_VEHICLE)[]
 }>
 
 export const VISIBLE_LOBBY_DOMAINS: readonly MissionDomain[] = (Object.keys(LOBBY_DOMAINS) as MissionDomain[])

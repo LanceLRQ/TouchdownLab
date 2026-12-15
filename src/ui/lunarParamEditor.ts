@@ -2,16 +2,18 @@ import { LUNAR_HDA_STRATEGIES, LUNAR_TERRAIN_PRESETS, type LunarSimConfig } from
 import type { BilingualText } from '@/i18n'
 import { LUNAR_PROFILE_DETAILS } from './homeLobbyDomains'
 import { LUNAR_PRESET_LABELS, LUNAR_STRATEGY_LABELS } from './lunarLabels'
-import { el } from './localizedDom'
+import { bindLocale, el } from './localizedDom'
 import './drawer.css'
 
 export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>) => void) {
   const controls = el('div', 'ui-paramEditor__body lunar-params')
   let config: LunarSimConfig
   function field<T extends HTMLElement>(copy: BilingualText, control: T): T {
-    const label = el('label', 'ui-field')
+    const row = el('div', 'ui-field')
+    const label = el('label')
     label.append(el('span', 'ui-field__label', copy), control)
-    controls.append(label)
+    row.append(label)
+    controls.append(row)
     return control
   }
   function select<T extends string>(name: string, label: BilingualText, keys: readonly T[], copies: Record<T, BilingualText>, onChange: (key: T) => void) {
@@ -42,6 +44,12 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
     strategy => onChange({ strategy }))
   const fuel = numeric('initialPropellantKg', ['起始推进剂 (kg)', 'Initial propellant (kg)'],
     0, 0, 1)
+  const fuelSlider = el('input')
+  fuelSlider.type = 'range'
+  bindLocale(fuelSlider, ['调节起始推进剂 (kg)', 'Adjust initial propellant (kg)'], 'aria-label')
+  fuelSlider.oninput = () => { fuel.value = fuelSlider.value }
+  fuelSlider.onchange = () => onChange({ initialPropellantKg: fuelSlider.valueAsNumber })
+  fuel.addEventListener('change', () => { fuelSlider.value = fuel.value })
   const noise = numeric('lidarNoiseSigmaM', ['激光测距噪声 σ (m)', 'LiDAR range noise σ (m)'], 0, 0.3, 0.005)
 
   function update(next: LunarSimConfig) {
@@ -53,6 +61,9 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
     fuel.min = String(details.propellantRangeKg[0])
     fuel.max = String(details.propellantRangeKg[1])
     fuel.value = String(next.initialPropellantKg)
+    Object.assign(fuelSlider, { min: fuel.min, max: fuel.max, value: fuel.value })
+    if (next.profile === 'CE5_LUNAR_DESCENT') fuel.closest('.ui-field')!.append(fuelSlider)
+    else fuelSlider.remove()
     noise.value = String(next.lidarNoiseSigmaM)
   }
   return { element: controls, update }

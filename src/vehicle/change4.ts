@@ -1,21 +1,12 @@
-import { MOON_BODY } from '@/core/bodies'
-import { LUNAR_FULL_DESCENT, LUNAR_HOVER, LUNAR_ORBIT, LUNAR_LANDER, LUNAR_LIDAR, LUNAR_MAIN_ENGINE, LUNAR_RCS, VON_KARMAN_SITE } from '@/core/lunar/lunarConstants'
+import { LUNAR_FULL_DESCENT, LUNAR_HOVER, LUNAR_ORBIT } from '@/core/lunar/lunarConstants'
+import { CHANGE4_SPEC } from '@/core/lunar/lunarVehicles'
 import type { LunarProfileId, LunarSimConfig } from '@/core/lunar/types'
+import { defaultChange5Config } from './change5'
 
-export const CHANGE4 = {
-  id: 'CHANGE4',
-  profile: 'CE4_ORBITAL_DESCENT',
-  body: MOON_BODY,
-  site: VON_KARMAN_SITE,
-  ...LUNAR_LANDER,
-  mainEngine: LUNAR_MAIN_ENGINE,
-  rcs: LUNAR_RCS,
-  lidar: LUNAR_LIDAR,
-  initialPropellantKg: LUNAR_ORBIT.initialPropellantKg,
-  initialAltitudeM: LUNAR_ORBIT.altitudeM,
-} as const
+export const CHANGE4 = CHANGE4_SPEC
 
 export function defaultLunarSimConfig(profile: LunarProfileId = CHANGE4.profile): LunarSimConfig {
+  if (profile === 'CE5_LUNAR_DESCENT') return defaultChange5Config()
   return {
     profile,
     terrainPreset: 'VON_KARMAN_NOMINAL',

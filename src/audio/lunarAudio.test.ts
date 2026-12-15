@@ -83,3 +83,16 @@ it('快进、暂停和静音平滑衰减，恢复音量不重复点火', () => {
   expect(start).toHaveBeenCalledOnce()
   audio.dispose()
 })
+
+it('钻取、表取和展旗只在阶段变化时发出机械脉冲', () => {
+  const { audio, start } = setup()
+  for (const stage of ['DRILL', 'SCOOP', 'FLAG'] as const) {
+    const input = { ...frame, mainThrottle: 0, sampling: {
+      stage, progress: .5, armProgress: 0, drillDepthM: 1, flagProgress: 0, sampleGrams: 0,
+    } }
+    audio.update(input)
+    audio.update(input)
+  }
+  expect(start).toHaveBeenCalledTimes(3)
+  audio.dispose()
+})

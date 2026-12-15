@@ -4,6 +4,7 @@ import { createKeybindings } from '@/app/keybindings'
 import { MISSION_MODULES, missionLobbyModel } from '@/app/missionModules'
 import type { AsteroidProfileId, AsteroidSimConfig } from '@/core/asteroid/types'
 import type { LunarSimConfig } from '@/core/lunar/types'
+import { lunarVehicleOfProfile } from '@/core/lunar/lunarVehicles'
 import type { createLunarMission } from './lunarMission'
 import type { createAsteroidMission } from './asteroidMission'
 import { DEFAULT_LUNAR_MISSION, isAsteroidProfile, isLunarProfile, type RoutedMission, pickRandomHomeMission, readViewLocation, rememberHomeMission, viewHash, type AppView } from '@/app/viewState'
@@ -748,8 +749,9 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
       }
       const previous = lunarDraft!
       if (mission !== previous.profile) {
-        const { initialPropellantKg, timeScale } = lunar.defaults(mission)
-        lunarDraft = { ...previous, profile: mission, initialPropellantKg, timeScale }
+        const defaults = lunar.defaults(mission)
+        lunarDraft = lunarVehicleOfProfile(previous.profile) !== lunarVehicleOfProfile(mission) ? defaults
+          : { ...previous, profile: mission, initialPropellantKg: defaults.initialPropellantKg, timeScale: defaults.timeScale }
         if (destination === 'HOME') lunar.prepare(lunarDraft)
       }
       await ui.setLunarConfig(lunarDraft!)

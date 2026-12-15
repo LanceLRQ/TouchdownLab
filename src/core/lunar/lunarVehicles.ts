@@ -1,0 +1,44 @@
+import { MOON_BODY } from '@/core/bodies'
+import { DEG } from '@/core/math'
+import {
+  LUNAR_FULL_DESCENT, LUNAR_LANDER, LUNAR_LIDAR, LUNAR_MAIN_ENGINE, LUNAR_ORBIT, LUNAR_RCS, VON_KARMAN_SITE,
+} from './lunarConstants'
+import type { LunarProfileId } from './types'
+
+export type LunarVehicleId = 'CHANGE4' | 'CHANGE5'
+
+export const CHANGE4_SPEC = {
+  id: 'CHANGE4', profile: 'CE4_ORBITAL_DESCENT', body: MOON_BODY, site: VON_KARMAN_SITE,
+  terrainPreset: 'VON_KARMAN_NOMINAL', commMode: 'QUEQIAO_RELAY',
+  ...LUNAR_LANDER,
+  mainEngine: LUNAR_MAIN_ENGINE, rcs: LUNAR_RCS, lidar: LUNAR_LIDAR,
+  orbit: LUNAR_ORBIT, initialSpeedMps: LUNAR_FULL_DESCENT.initialSpeedMps,
+  initialPropellantKg: LUNAR_ORBIT.initialPropellantKg, initialAltitudeM: LUNAR_ORBIT.altitudeM,
+} as const
+
+const orbit = {
+  altitudeM: 200_000, initialPropellantKg: 2000, deorbitAtS: 45, approachDurationS: 240, alignBeforeS: 45,
+} as const
+const rp = MOON_BODY.equatorialRadius + LUNAR_FULL_DESCENT.initialAltitudeM
+const a = (rp + MOON_BODY.equatorialRadius + orbit.altitudeM) / 2
+
+export const CHANGE5_SPEC = {
+  id: 'CHANGE5', profile: 'CE5_LUNAR_DESCENT', body: MOON_BODY,
+  site: { latitudeDeg: 43.058, longitudeDeg: -51.916 },
+  terrainPreset: 'MONS_RUMKER_MARE', commMode: 'DIRECT_DSN',
+  dryMassKg: 1780, bodySizeM: { x: 2.4, y: 2.4, z: 3.2 }, inertiaDry: { x: 1850, y: 1850, z: 2100 },
+  footpadRadiusM: 2.25, footpadZ: -1.22, nozzleClearanceM: 0.62, nozzleRadiusM: 0.24, legStrokeM: 0.28,
+  mainEngine: LUNAR_MAIN_ENGINE, rcs: { ...LUNAR_RCS, maxTorqueNm: 780 }, lidar: LUNAR_LIDAR,
+  orbit, initialSpeedMps: Math.sqrt(MOON_BODY.mu * (2 / rp - 1 / a)),
+  initialPropellantKg: orbit.initialPropellantKg, initialAltitudeM: orbit.altitudeM, padTiltLimitRad: 8 * DEG,
+} as const
+
+export type LunarVehicleSpec = typeof CHANGE4_SPEC | typeof CHANGE5_SPEC
+
+export function lunarVehicleOfProfile(profile: LunarProfileId): LunarVehicleId {
+  return profile === CHANGE5_SPEC.profile ? 'CHANGE5' : 'CHANGE4'
+}
+
+export function lunarVehicleSpec(id: LunarVehicleId): LunarVehicleSpec {
+  return id === 'CHANGE5' ? CHANGE5_SPEC : CHANGE4_SPEC
+}

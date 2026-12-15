@@ -101,6 +101,21 @@ export function createLunarMission(
       clock.seekTo(simulation.state.t)
       draw(true)
     },
+    onSkipParking() {
+      const pdi = simulation.estimatedSchedule.pdiIgnitionS
+      if (simulation.state.phase !== 'TRANSFER_COAST' || !pdi) return
+      simulation.stepBy(pdi - simulation.state.t - 45)
+      clock.seekTo(simulation.state.t)
+      warp.reset()
+      alert = undefined
+      draw(true)
+    },
+    onSkipSampling() {
+      simulation.skipSampling()
+      clock.seekTo(simulation.state.t)
+      warp.reset()
+      draw(true)
+    },
     onSpeed(rate) {
       if (warp.enabled) {
         warp.disable()
@@ -148,10 +163,10 @@ export function createLunarMission(
       if (simulation.paused) audio.silence(true)
       else audio.update({
         t: frame.t, paused: simulation.paused, timeScale: simulation.timeScale, outcome: simulation.outcome,
-        mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle, legCompression: frame.legCompression,
+        sampling: frame.sampling, mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle, legCompression: frame.legCompression,
         verticalSpeed: simulation.state.touchdown?.verticalSpeed ?? simulation.state.velocity.z,
       })
-      scene.render(frame, simulation.telemetry)
+      scene.render({ ...frame, trajectory: simulation.telemetry })
       if (force || frame.t - lastHudTime >= 0.095 || simulation.outcome && frame.t !== lastHudTime) {
         const snapshot = warp.snapshot
         const display = pendingWatchRate === undefined || pendingWatchRate === snapshot.config.watchRate ? snapshot
@@ -166,7 +181,7 @@ export function createLunarMission(
       scene.render({ ...frame, position: { x, y, z: simulation.terrain.heightAt(x, y) + height },
         ...(isOrbitalLunarProfile(frame.profile) ? { profile: undefined, referenceOrbits: undefined, attitude: Q.identity(), sphericalAltitudeM: height,
           opticalScan: undefined, opticalScanStartedAt: undefined, coarseHazardMap: undefined, coarseTarget: undefined } : {}),
-        altitudeM: height, mainThrottle: 0, gammaCutoff: undefined, scan: undefined, scanStartedAt: undefined, hazardMap: undefined,
+        altitudeM: height, sampling: undefined, mainThrottle: 0, gammaCutoff: undefined, scan: undefined, scanStartedAt: undefined, hazardMap: undefined,
         target: undefined, plannedPath: [], plannedPathBreaks: undefined, legCompression: [0, 0, 0, 0], rcsThrottle: { x: 0, y: 0, z: 0 } })
     }
   }

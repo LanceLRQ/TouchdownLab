@@ -48,6 +48,7 @@ const PRESETS: Record<LunarTerrainPreset, {
   slopeDeg: number; macro: readonly [number, number, number]; micro: number;
   localCraters: number; localRocks: number; craterExclusionM: number;
 }> = {
+  MONS_RUMKER_MARE: { slopeDeg: 1.8, macro: [0.20, 0.08, 0.03], micro: 0.012, localCraters: 14, localRocks: 43, craterExclusionM: 11 },
   VON_KARMAN_NOMINAL: { slopeDeg: 1.0, macro: [0.30, 0.12, 0.06], micro: 0.027, localCraters: 7, localRocks: 27, craterExclusionM: 21 },
   MARE_IMBRIUM_BOULDERS: { slopeDeg: 1.2, macro: [0.31, 0.11, 0.06], micro: 0.027, localCraters: 7, localRocks: 112, craterExclusionM: 18 },
   CRATER_LABYRINTH: { slopeDeg: 3.0, macro: [0.55, 0.25, 0.11], micro: 0.035, localCraters: 24, localRocks: 37, craterExclusionM: 18 },
@@ -64,7 +65,13 @@ function generateTerrainObstacles(terrainPreset: LunarTerrainPreset, seed: numbe
     obstacles.push({ id: `preset-${obstacles.length}`, kind, x, y, radiusM, heightM, azimuthRad })
   }
 
+  const mare = terrainPreset === 'MONS_RUMKER_MARE'
   switch (terrainPreset) {
+    case 'MONS_RUMKER_MARE':
+      add('CRATER', -6, 2, 6.4, 0.88)
+      add('CRATER', -11, -6, 3.8, 0.52)
+      add('BOULDER', 1.2, 0.4, 0.64, 0.73, 0.8)
+      break
     case 'VON_KARMAN_NOMINAL':
       add('CRATER', -6.2, 0.4, 11.1, 3.15)
       add('BOULDER', -6.2, 0.4, 0.84, 1.24, 1.1)
@@ -103,7 +110,7 @@ function generateTerrainObstacles(terrainPreset: LunarTerrainPreset, seed: numbe
     const radius = (min ** -1.9 + random() * (max ** -1.9 - min ** -1.9)) ** (-1 / 1.9)
     const depth = radius * (0.18 + 0.11 * random())
     if (Math.hypot(x, y) >= config.craterExclusionM + 1.4 * radius) {
-      add('CRATER', x, y, radius, depth)
+      add('CRATER', x, y, radius, mare ? depth * 0.55 : depth)
     }
   }
 
@@ -115,7 +122,7 @@ function generateTerrainObstacles(terrainPreset: LunarTerrainPreset, seed: numbe
     const radius = 0.24 + 1.08 * random() ** 1.8
     const height = terrainPreset === 'EXTREME_SURVIVAL'
       ? 0.14 + 0.43 * random()
-      : 0.32 + 0.98 * random()
+      : mare ? 0.25 + 0.65 * random() : 0.32 + 0.98 * random()
     const azimuth = random() * 2 * Math.PI
     if (terrainPreset === 'VON_KARMAN_NOMINAL' && Math.hypot(x, y) < 12) continue
     if (terrainPreset === 'STEEP_SLOPE_TRAP' && Math.hypot(x, y) < 5) continue
@@ -181,7 +188,7 @@ export class LunarTerrainField implements TerrainField {
     if (isOrbitalLunarProfile(profile)) {
       const coarseRandom = lunarRandom(seed ^ 0x9241e80d)
       const addCrater = (id: string, x: number, y: number, radiusM: number, heightM: number) => {
-        obstacles.push({ id, kind: 'CRATER', x, y, radiusM, heightM, azimuthRad: 0 })
+        obstacles.push({ id, kind: 'CRATER', x, y, radiusM, heightM: terrainPreset === 'MONS_RUMKER_MARE' ? heightM * 0.55 : heightM, azimuthRad: 0 })
       }
       // Keep the entire rim east of x=62 m while putting (86, 42) on the dark inner wall.
       addCrater('coarse-approach', 121, 30, 42, 16)

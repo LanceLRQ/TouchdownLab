@@ -1,6 +1,6 @@
 import { LUNAR_FULL_DESCENT, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
 import type { LunarPhase } from '@/core/lunar/types'
-import { LUNAR_PHASE_LABELS, type LunarSimulation } from '@/sim/lunarSimulation'
+import { lunarPhaseLabel, LUNAR_PHASE_LABELS, type LunarSimulation } from '@/sim/lunarSimulation'
 import { clamp } from '@/core/math'
 import { bi, type BilingualText } from '@/i18n'
 import { ARC, arcPoint, computeMinGap, computeTargetWindow, lowPassStep, pickShownLabels, thetaOf } from './eventArcGeometry'
@@ -17,15 +17,18 @@ const { HALF, WIDTH, R, CX, TOP } = ARC
 const DESCENT: readonly LunarPhase[] = ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER_COAST', 'MAIN_BRAKING',
   'PITCH_UP', 'COARSE_AVOIDANCE', 'APPROACH_DESCENT', 'HOVER_SCAN', 'AVOIDANCE_TRANSLATE',
   'SLOW_DESCENT', 'FREE_FALL_TOUCHDOWN', 'TOUCHDOWN']
-const ENTRY = { CE4_ORBITAL_DESCENT: 0, CE4_ELLIPTICAL_APPROACH: 2, CE4_FULL_DESCENT: 3, CE4_HOVER_HDA: 6 }
+const STACK_DESCENT: readonly LunarPhase[] = [...DESCENT.slice(0, -1), 'SURFACE_SAMPLING', 'TOUCHDOWN']
+const ENTRY = { CE5_LUNAR_DESCENT: 0, CE4_ORBITAL_DESCENT: 0, CE4_ELLIPTICAL_APPROACH: 2, CE4_FULL_DESCENT: 3, CE4_HOVER_HDA: 6 }
 
 type Flight = Pick<LunarSimulation, 'config' | 'events' | 'state' | 'estimatedSchedule'>
 
 export function lunarDecisions({ config, events, state }: Omit<Flight, 'estimatedSchedule'>) {
   let stage = ENTRY[config.profile] - 1
+  let sampling = false
   return events.map(event => {
     if (event.code === 'PHASE') stage++
-    const phase = event.code === 'OUTCOME' ? state.phase
+    if (event.code === 'SAMPLING_START') sampling = true
+    const phase = event.code === 'OUTCOME' ? state.phase : sampling ? 'SURFACE_SAMPLING' as const
       : event.code === 'GAMMA_CUTOFF' || event.code === 'FIRST_CONTACT' ? 'FREE_FALL_TOUCHDOWN' : DESCENT[stage]
     return { ...event, phase }
   })
@@ -33,21 +36,23 @@ export function lunarDecisions({ config, events, state }: Omit<Flight, 'estimate
 
 export function lunarTimeline(flight: Flight) {
   const { config, state, estimatedSchedule: schedule } = flight
-  const actual = lunarDecisions(flight).filter(e => e.code === 'PHASE' || e.code === 'GAMMA_CUTOFF' || e.code === 'OUTCOME')
+  const actual = lunarDecisions(flight).filter(e => e.code === 'PHASE' || e.code === 'GAMMA_CUTOFF' || e.code === 'SAMPLING_START' || e.code === 'OUTCOME')
     .map(({ phase, t }) => ({ phase, t, actual: true }))
   if (state.outcome) return actual
   // Interpolate unscheduled handovers between the simulation's scan and cutoff gates.
   const { deorbitIgnitionS, pdiIgnitionS, pitchUpS, hoverScanS, gammaCutoffS } = schedule
+  const stack = config.profile === 'CE5_LUNAR_DESCENT'
+  const settled = actual.find(node => node.phase === 'SURFACE_SAMPLING')?.t ?? gammaCutoffS + 2 + LUNAR_LIMITS.settlingS
   const estimates: Partial<Record<LunarPhase, number>> = {
-    DEORBIT_BURN: deorbitIgnitionS, TRANSFER_COAST: (deorbitIgnitionS ?? 0) + 7,
+    DEORBIT_BURN: deorbitIgnitionS, TRANSFER_COAST: (deorbitIgnitionS ?? 0) + (stack ? 20 : 7),
     MAIN_BRAKING: pdiIgnitionS, PITCH_UP: pitchUpS,
     COARSE_AVOIDANCE: (pitchUpS ?? 0) + LUNAR_FULL_DESCENT.pitchDurationS,
     APPROACH_DESCENT: hoverScanS - 13, HOVER_SCAN: hoverScanS - 1,
     AVOIDANCE_TRANSLATE: hoverScanS + 1.5, SLOW_DESCENT: gammaCutoffS - 18,
-    FREE_FALL_TOUCHDOWN: gammaCutoffS, TOUCHDOWN: gammaCutoffS + 2 + LUNAR_LIMITS.settlingS,
+    FREE_FALL_TOUCHDOWN: gammaCutoffS, SURFACE_SAMPLING: settled, TOUCHDOWN: settled + (stack ? 30 : 0),
   }
   let eta = state.t
-  const upcoming = DESCENT.slice(ENTRY[config.profile] + actual.length).map(phase => {
+  const upcoming = (stack ? STACK_DESCENT : DESCENT).slice(ENTRY[config.profile] + actual.length).map(phase => {
     eta = Math.max(eta + 0.5, estimates[phase]!)
     return { phase, t: eta, actual: false }
   })
@@ -55,11 +60,11 @@ export function lunarTimeline(flight: Flight) {
 }
 
 const MARKERS = {
+  DRILL_DONE: ['表取送样', 'Scoop'], SCOOP_DONE: ['展旗', 'Flag'], FLAG_DEPLOYED: ['封装自检', 'Seal check'],
   COARSE_SCAN: ['2 km 成像', '2 km optics'], SCAN_100: ['100 m 扫描', '100 m LiDAR'],
   SCAN_45: ['45 m 复扫', '45 m rescan'], FIRST_CONTACT: ['首次触地', 'Contact'],
 } as const
 type ArcEvent = LunarPhase | keyof typeof MARKERS
-const labelsByEvent: Record<ArcEvent, BilingualText> = { ...LUNAR_PHASE_LABELS, ...MARKERS }
 
 function segment(first: number, last: number) {
   const a = arcPoint(first), b = arcPoint(last)
@@ -67,6 +72,7 @@ function segment(first: number, last: number) {
 }
 
 export function createLunarEventArc(onRewind: (time: number) => void) {
+  const labelsByEvent: Record<ArcEvent, BilingualText> = { ...LUNAR_PHASE_LABELS, ...MARKERS }
   const element = el('div', 'ui-arc tw2-event-arc lunar-event-arc ui-arc--interactive')
   element.setAttribute('role', 'group')
   bindLocale(element, ['任务事件轴', 'Mission timeline'], 'aria-label')
@@ -155,6 +161,7 @@ export function createLunarEventArc(onRewind: (time: number) => void) {
 
   function update(flight: Flight, timeline = lunarTimeline(flight)) {
     const { phase, t } = flight.state
+    labelsByEvent.ORBIT_COAST = lunarPhaseLabel('ORBIT_COAST', flight.config.profile)
     if (t < now) closePopover()
     nodes = [...timeline]
     const { coarseScanS, hoverScanS } = flight.estimatedSchedule
@@ -232,7 +239,7 @@ export function createLunarEventArc(onRewind: (time: number) => void) {
       if (dot.getAttribute('aria-label') !== title.textContent) dot.setAttribute('aria-label', title.textContent!)
     })
     setText(timeLabel, clockText(t))
-    setText(phaseLabel, bi(...LUNAR_PHASE_LABELS[phase]))
+    setText(phaseLabel, bi(...labelsByEvent[phase]))
     refreshTarget()
   }
   return { element, update, closePopover, get popoverOpen() { return !bubble.hidden }, dispose: closePopover }

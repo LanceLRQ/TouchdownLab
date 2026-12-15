@@ -7,6 +7,7 @@ import { PostProcessingPipeline } from '../postprocessing'
 import type { RenderQuality } from '../quality'
 import { createSceneContext, setSunShadowForAltitude, type SceneContext, type SceneOptions } from '../scene'
 import { Change4Model } from './change4Model'
+import { Change5StackModel } from './change5StackModel'
 import { HdaVisualizer } from './hdaVisualizer'
 import { lunarCameraRange, LunarCameraRig, type LunarCameraMode } from './lunarCameras'
 import { LunarPlume } from './lunarPlume'
@@ -25,12 +26,14 @@ export interface LunarSceneOptions extends SceneOptions {
 }
 
 export type LunarInsetCameraMode = 'LCAM' | 'ORBIT_3D'
-export interface LunarOrbitInsetAngles { azimuth: number; elevation: number }
+export interface LunarOrbitInsetAngles { azimuth: number; elevation: number; zoom?: number }
 
 export class LunarSceneController {
-  readonly model = new Change4Model()
+  readonly lander = new Change4Model()
+  private stack?: Change5StackModel
+  model: Change4Model | Change5StackModel = this.lander
   readonly world = new LunarWorld()
-  readonly plume = new LunarPlume(this.model)
+  readonly plume = new LunarPlume({ getAssetNozzlePose: name => this.model.getAssetNozzlePose(name) })
   readonly hda = new HdaVisualizer()
   readonly cameras: LunarCameraRig
   // Neutral light reflected by the regolith gives the foil a horizon to reflect.
@@ -60,7 +63,7 @@ export class LunarSceneController {
 
   constructor(private readonly context: SceneContext,
     private readonly pipeline: LunarPipeline = new PostProcessingPipeline(context.renderer, context.scene)) {
-    this.cameras = new LunarCameraRig(this.model, context.renderer.domElement)
+    this.cameras = new LunarCameraRig({ getLandingCameraPose: () => this.model.getLandingCameraPose() }, context.renderer.domElement)
     const radiance = new Uint8Array(64 * 32 * 4)
     for (let y = 0; y < 32; y++) {
       const belowHorizon = (15.5 - y) / 16
@@ -106,7 +109,15 @@ export class LunarSceneController {
     this.context.shadowRig.invalidate()
   }
 
-  render(frame: LunarRenderFrame, telemetry?: readonly TrailPoint[]): void {
+  render(frame: LunarRenderFrame): void {
+    const model = frame.vehicle === 'CHANGE5' ? (this.stack ??= new Change5StackModel()) : this.lander
+    if (model !== this.model) {
+      this.model.object.removeFromParent()
+      this.model = model
+      model.object.add(this.plume.object)
+      this.context.scene.add(model.object)
+      this.reset()
+    }
     this.frame = frame
     const fullDescent = isOrbitalLunarProfile(frame.profile)
     if (fullDescent !== this.fullDescent) {
@@ -126,7 +137,7 @@ export class LunarSceneController {
     this.plume.update(frame, this.terrain)
     this.hda.update(frame, this.terrain)
     this.cameras.update(frame, this.terrain, anchor, this.hda.showingGhosts)
-    if (fullDescent) this.updateTrajectory(frame, telemetry)
+    if (fullDescent) this.updateTrajectory(frame)
     const shadowAltitude = fullDescent ? frame.sphericalAltitudeM ?? frame.altitudeM : frame.altitudeM
     setSunShadowForAltitude(this.context.sun, fullDescent ? shadowAltitude : 0)
     const views = this.cameras.getActiveCameras()
@@ -154,7 +165,7 @@ export class LunarSceneController {
     const frame = this.frame
     if (!frame || !canvas.isConnected || !canvas.clientWidth || !canvas.clientHeight) return
     const time = performance.now(), last = this.lastInset
-    if (last?.mode === mode && last.azimuth === angles.azimuth && last.elevation === angles.elevation && time - last.time < 80) return
+    if (last?.mode === mode && last.azimuth === angles.azimuth && last.elevation === angles.elevation && last.zoom === angles.zoom && time - last.time < 80) return
     const drawing = canvas.getContext('2d')
     if (!drawing) return
     const { width, height } = canvas
@@ -166,7 +177,7 @@ export class LunarSceneController {
     camera.aspect = width / height
     if (globe) {
       const centre = new THREE.Vector3(0, -MOON_BODY.equatorialRadius, 0).sub(this.anchor)
-      camera.position.setFromSphericalCoords(5_600_000, Math.PI / 2 - angles.elevation, angles.azimuth).add(centre)
+      camera.position.setFromSphericalCoords(5_600_000 * (angles.zoom ?? 1), Math.PI / 2 - angles.elevation, angles.azimuth).add(centre)
       camera.up.set(0, 1, 0)
       camera.lookAt(centre)
       camera.fov = 40
@@ -223,7 +234,8 @@ export class LunarSceneController {
     this.lastInset = { mode, time, ...angles }
   }
 
-  private updateTrajectory(frame: LunarRenderFrame, telemetry?: readonly TrailPoint[]): void {
+  private updateTrajectory(frame: LunarRenderFrame): void {
+    const telemetry = frame.trajectory
     // Subtract in double precision, before converting the line vertices to GPU floats.
     const anchor = this.anchor
     if (frame.referenceOrbits) {
@@ -307,7 +319,8 @@ export class LunarSceneController {
     this.cameras.dispose()
     this.pipeline.dispose()
     this.plume.dispose()
-    this.model.dispose()
+    this.lander.dispose()
+    this.stack?.dispose()
     this.world.dispose()
     this.hda.dispose()
     this.context.scene.environment = null
@@ -325,7 +338,7 @@ export function createLunarSceneController(container: HTMLElement, options?: Lun
     if (options?.initialQuality) pipeline.setQuality(options.initialQuality)
     controller = new LunarSceneController(context, pipeline)
     controller.resize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight))
-    if (options?.modelUrl) void controller.model.loadGlb(options.modelUrl)
+    if (options?.modelUrl) void controller.lander.loadGlb(options.modelUrl)
     return controller
   } catch (error) {
     if (controller) controller.dispose()

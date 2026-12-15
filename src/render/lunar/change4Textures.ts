@@ -51,8 +51,8 @@ export function foilNormals() {
 }
 
 /** Five stars on the 30 × 20 construction grid. DataTexture row zero is the bottom edge. */
-export function flagTexture() {
-  const width = 300, height = 200
+export function flagTexture(width = 300) {
+  const height = 200
   const pixels = new Uint8Array(width * height * 4)
   const stars = [[5, 5, 3], [10, 2, 1], [12, 4, 1], [12, 7, 1], [10, 9, 1]].map(([cx, cy, r], index) => {
     const angle = index ? Math.atan2(5 - cy, 5 - cx) : -Math.PI / 2

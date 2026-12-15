@@ -1,12 +1,13 @@
+import type { LunarVehicleId } from './lunarVehicles'
 import type { Quat, Vec3 } from '@/types'
 
-export const LUNAR_PROFILES = ['CE4_ORBITAL_DESCENT', 'CE4_ELLIPTICAL_APPROACH', 'CE4_FULL_DESCENT', 'CE4_HOVER_HDA'] as const
+export const LUNAR_PROFILES = ['CE4_ORBITAL_DESCENT', 'CE4_ELLIPTICAL_APPROACH', 'CE4_FULL_DESCENT', 'CE4_HOVER_HDA', 'CE5_LUNAR_DESCENT'] as const
 export type LunarProfileId = typeof LUNAR_PROFILES[number]
 export function isOrbitalLunarProfile(profile?: LunarProfileId): boolean {
   return profile !== undefined && profile !== 'CE4_HOVER_HDA'
 }
 export const LUNAR_TERRAIN_PRESETS = [
-  'VON_KARMAN_NOMINAL', 'MARE_IMBRIUM_BOULDERS', 'CRATER_LABYRINTH', 'STEEP_SLOPE_TRAP', 'EXTREME_SURVIVAL',
+  'VON_KARMAN_NOMINAL', 'MARE_IMBRIUM_BOULDERS', 'CRATER_LABYRINTH', 'STEEP_SLOPE_TRAP', 'EXTREME_SURVIVAL', 'MONS_RUMKER_MARE',
 ] as const
 export type LunarTerrainPreset = typeof LUNAR_TERRAIN_PRESETS[number]
 export const LUNAR_HDA_STRATEGIES = ['BASELINE_COST', 'FUEL_REACHABLE', 'DUAL_SCAN_DIVERT', 'FOOTPAD_AWARE'] as const
@@ -36,8 +37,8 @@ export interface LunarSimConfig {
 export type LunarPhase = 'ORBIT_COAST' | 'DEORBIT_BURN' | 'TRANSFER_COAST'
   | 'MAIN_BRAKING' | 'PITCH_UP' | 'COARSE_AVOIDANCE'
   | 'APPROACH_DESCENT' | 'HOVER_SCAN' | 'AVOIDANCE_TRANSLATE' | 'SLOW_DESCENT'
-  | 'FREE_FALL_TOUCHDOWN' | 'TOUCHDOWN' | 'FAILED'
-export type LunarOutcome = 'SAFE_TOUCHDOWN' | 'HARD_LANDING' | 'NOZZLE_STRIKE' | 'TIP_OVER' | 'PROPELLANT_EXHAUSTED'
+  | 'FREE_FALL_TOUCHDOWN' | 'SURFACE_SAMPLING' | 'TOUCHDOWN' | 'FAILED'
+export type LunarOutcome = 'SAFE_TOUCHDOWN' | 'HARD_LANDING' | 'NOZZLE_STRIKE' | 'TIP_OVER' | 'PROPELLANT_EXHAUSTED' | 'PAD_TILT_EXCEEDED'
 
 export type LidarFlag = 'VALID' | 'OCCLUDED' | 'OUT_OF_RANGE'
 export interface LidarReturn {
@@ -127,6 +128,7 @@ export interface LunarDecision {
   readonly code: 'DEORBIT_IGNITION' | 'DEORBIT_CUTOFF' | 'PDI_IGNITION'
     | 'PHASE' | 'SCAN_100' | 'SCAN_45' | 'TARGET_SELECTED' | 'RETARGET_DIVERT' | 'TARGET_CONFIRMED'
     | 'NO_TARGET' | 'GAMMA_CUTOFF' | 'FIRST_CONTACT' | 'OUTCOME' | 'COARSE_SCAN' | 'COARSE_TARGET_SELECTED'
+    | 'SAMPLING_START' | 'DRILL_DONE' | 'SCOOP_DONE' | 'FLAG_DEPLOYED' | 'SAMPLING_COMPLETE'
   readonly reason: readonly [zh: string, en: string]
   readonly position?: Vec3
   readonly candidates?: readonly LunarCandidate[]
@@ -197,6 +199,18 @@ export interface LunarReferenceOrbits {
 }
 
 export interface LunarRenderFrame {
+  readonly vehicle?: LunarVehicleId
+  readonly padTiltRad?: number
+  readonly padTiltOk?: boolean
+  readonly sampling?: {
+    readonly stage: 'DRILL' | 'SCOOP' | 'FLAG' | 'COMPLETE'
+    readonly progress: number
+    readonly drillDepthM: number
+    readonly armProgress: number
+    readonly flagProgress: number
+    readonly sampleGrams: number
+  }
+  readonly trajectory?: readonly Pick<LunarTelemetrySample, 'position' | 'phase' | 't'>[]
   readonly referenceOrbits?: LunarReferenceOrbits
   readonly profile?: LunarProfileId
   readonly t: number

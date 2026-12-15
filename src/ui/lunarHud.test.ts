@@ -29,6 +29,7 @@ function mount(profile: LunarProfileId = 'CE4_HOVER_HDA') {
   const sim = createLunarSimulation(defaultLunarSimConfig(profile))
   const callbacks = {
     onMuted: vi.fn(), onVolume: vi.fn(), onStrategyGhosts: vi.fn(),
+    onSkipParking: vi.fn(), onSkipSampling: vi.fn(),
     onHome: vi.fn(), onTogglePause: vi.fn(), onStep: vi.fn(), onRestart: vi.fn(), onRewind: vi.fn(),
     onCameraChange: vi.fn(), onResetView: vi.fn(), onSpeed: vi.fn(), onObstacleEditor: vi.fn(),
     onToggleQuality: vi.fn(), onDisclaimer: vi.fn(), onTrajectoryVisible: vi.fn(), onHdaOverlayVisible: vi.fn(),
@@ -50,6 +51,35 @@ function mount(profile: LunarProfileId = 'CE4_HOVER_HDA') {
   }
   return { sim, callbacks, hud, element, viewport, update, get, click }
 }
+
+it('嫦娥五号显示 200 km 轨道、直连站、采样跳过和发射台许可', () => {
+  const { sim, callbacks, get, click, update } = mount('CE5_LUNAR_DESCENT')
+  expect(get('.lunar-title').textContent).toContain("CHANG'E-5")
+  expect(get('.lunar-phase').textContent).toContain('200 km')
+  expect(get('.lunar-relay-chip').textContent).toContain('深空网直连 · 喀什/佳木斯 · RTT 2.56s')
+  expect(get('.lunar-spec-modal').textContent).toContain('200 km / 15 km')
+  sim.stepBy(75)
+  update()
+  expect(get('.lunar-parking-notice').textContent).toContain('15×200 km')
+  click('跳过滑行')
+  expect(callbacks.onSkipParking).toHaveBeenCalledOnce()
+  sim.stepBy(4405)
+  update()
+  expect(get('.lunar-sampling-notice').hidden).toBe(false)
+  expect(get('.lunar-sampling-notice').textContent).toContain('48 小时')
+  expect(get('.lunar-sampling-notice').textContent).toContain('钻取')
+  click('跳过采样')
+  expect(callbacks.onSkipSampling).toHaveBeenCalledOnce()
+  sim.skipSampling()
+  update()
+  expect(get('.lunar-sampling-notice').hidden).toBe(true)
+  click('工程数据面板')
+  for (const selector of ['.lunar-result', '.lunar-drawer']) {
+    for (const label of ['发射台倾角', '允许', '1,731']) expect(get(selector).textContent).toContain(label)
+  }
+  setLocale('en')
+  expect(get('.lunar-result').textContent).toContain('Pad Tilt')
+})
 
 it('复用广播顶栏、底栏、机位键帽与双表盘，保留中英切换和工具弹窗', () => {
   const { element, get, click, callbacks, hud } = mount('CE4_ORBITAL_DESCENT')
@@ -213,6 +243,8 @@ it('椭圆近月不弹停泊提示，环月小窗独立旋转复位，切回 200
   const initial = { ...camera.angles }
   camera.canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
   expect(camera.angles.azimuth).not.toBe(initial.azimuth)
+  camera.canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -80 }))
+  expect(camera.angles.zoom).toBeLessThan(1)
   camera.canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }))
   expect(camera.angles).toEqual(initial)
   camera.canvas.setPointerCapture = vi.fn()

@@ -1,4 +1,5 @@
 export * from './types'
+export * from './lunarVehicles'
 export * from './lunarConstants'
 export * from './lunarTerrain'
 export * from './moonGeometry'

@@ -1,5 +1,6 @@
 import { Q, V } from '@/core/math'
-import { LUNAR_COARSE_CAMERA, LUNAR_LIDAR, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
+import { CHANGE4_SPEC, type LunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { LUNAR_COARSE_CAMERA, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
 import { LunarTerrainField, lunarRandom } from '@/core/lunar/lunarTerrain'
 import type { LidarReturn, LidarScanObservation, LunarNavigation, LunarState, OpticalCoarseObservation } from '@/core/lunar/types'
 import type { TerrainField } from '@/core/terrain'
@@ -37,6 +38,7 @@ export function readLunarNavigation(state: LunarState, terrain: TerrainField): L
 }
 
 export interface LidarScanOptions {
+  readonly spec?: LunarVehicleSpec
   readonly seed: number
   readonly noiseSigmaM: number
   readonly resolution?: number
@@ -47,11 +49,12 @@ export interface LidarScanOptions {
 export function simulateLidarScan(
   terrain: LunarTerrainField,
   nav: LunarNavigation,
-  { seed, noiseSigmaM, resolution = LUNAR_LIDAR.resolution, spacingM = nav.altitudeM <= 60 ? 0.25 : 0.55 }: LidarScanOptions,
+  options: LidarScanOptions,
   actualPose: Pick<LunarState, 'position' | 'velocity' | 'attitude' | 'angularVelocity'> = nav,
 ): LidarScanObservation {
+  const { seed, noiseSigmaM, spec = CHANGE4_SPEC, resolution = spec.lidar.resolution, spacingM = nav.altitudeM <= 60 ? 0.25 : 0.55 } = options
   const returns: LidarReturn[] = []
-  const halfTangent = Math.tan(LUNAR_LIDAR.fovRad / 2)
+  const halfTangent = Math.tan(spec.lidar.fovRad / 2)
   const random = lunarRandom(seed)
   const spin = V.length(actualPose.angularVelocity)
   const axis = V.normalize(actualPose.angularVelocity)
@@ -60,7 +63,7 @@ export function simulateLidarScan(
   const referenceHeight = nav.position.z - nav.altitudeM
   const gridCenter = (resolution - 1) / 2
   const gridUnit = gridCenter > 0 ? halfTangent / gridCenter : 0
-  const pulseInterval = LUNAR_LIDAR.durationS / Math.max(1, resolution ** 2 - 1)
+  const pulseInterval = spec.lidar.durationS / Math.max(1, resolution ** 2 - 1)
 
   for (let row = 0; row < resolution; row++) {
     const v = (row - gridCenter) * gridUnit
@@ -104,7 +107,7 @@ export function simulateLidarScan(
   }
   return {
     t: nav.t, position: nav.position, attitude: nav.attitude, altitudeM: nav.altitudeM,
-    durationS: LUNAR_LIDAR.durationS, resolution, spacingM, returns,
+    durationS: spec.lidar.durationS, resolution, spacingM, returns,
   }
 }
 

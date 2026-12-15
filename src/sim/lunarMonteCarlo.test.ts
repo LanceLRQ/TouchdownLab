@@ -15,12 +15,12 @@ describe('月球成对打靶', () => {
     expect(run.durationS).toBeLessThanOrEqual(780)
   }, 15_000)
 
-  it('同一地形的策略共享种子，五套地形均可着陆，批次可精确复现单发', () => {
+  it('同一地形的策略共享种子，六套地形均可着陆，批次可精确复现单发', () => {
     const { runs, groups } = runLunarMonteCarlo({
       baseConfig, seeds: [42], presets: LUNAR_TERRAIN_PRESETS, strategies: LUNAR_HDA_STRATEGIES,
     })
-    expect(runs).toHaveLength(20)
-    expect(groups).toHaveLength(20)
+    expect(runs).toHaveLength(24)
+    expect(groups).toHaveLength(24)
     expect(runs.every(run => run.config.seed === 42 && run.outcome !== 'TIMEOUT')).toBe(true)
     for (const preset of LUNAR_TERRAIN_PRESETS) {
       expect(runs.some(run => run.config.terrainPreset === preset && run.outcome === 'SAFE_TOUCHDOWN')).toBe(true)
@@ -84,12 +84,12 @@ describe('月球成对打靶', () => {
     expect(onResult).not.toHaveBeenCalled()
   })
 
-  it.runIf(process.env.LUNAR_BENCHMARK === '1')('100 套地形 × 4 算法基准', () => {
+  it.runIf(process.env.LUNAR_BENCHMARK === '1')('120 套地形 × 4 算法基准', () => {
     const result = runLunarMonteCarlo({
       baseConfig, seeds: Array.from({ length: 20 }, (_, i) => 42 + i),
       presets: LUNAR_TERRAIN_PRESETS, strategies: LUNAR_HDA_STRATEGIES,
     })
-    expect(result.runs).toHaveLength(400)
+    expect(result.runs).toHaveLength(480)
     expect(result.groups.every(group => group.total === 20 && group.counts.TIMEOUT === 0)).toBe(true)
     const results = result.groups.map(group => ({
       terrain: group.terrainPreset, strategy: group.strategy, safe: group.counts.SAFE_TOUCHDOWN,

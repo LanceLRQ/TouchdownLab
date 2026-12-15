@@ -10,7 +10,7 @@ function obstacle(kind: LunarCustomObstacle['kind'], radiusM: number, heightM: n
 }
 
 describe('LunarTerrainField', () => {
-  it('generates repeatable, distinct seeded fields for all five presets', () => {
+  it('generates repeatable, distinct seeded fields for all six presets', () => {
     const signature = (config: TerrainConfig) => {
       const terrain = new LunarTerrainField(config)
       return [-16, -8, 0, 8, 16, 50].map((x, i) => terrain.heightAt(x, i - 3))
@@ -21,7 +21,7 @@ describe('LunarTerrainField', () => {
       expect(signature(config)).not.toEqual(signature({ ...config, seed: 22 }))
       return JSON.stringify(signature(config))
     })
-    expect(new Set(signatures).size).toBe(5)
+    expect(new Set(signatures).size).toBe(6)
   })
 
   it('lays the nominal aim point on the wall of a roughly 22 m crater', () => {

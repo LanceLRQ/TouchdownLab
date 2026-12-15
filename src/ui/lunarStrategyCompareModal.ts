@@ -93,6 +93,7 @@ export function createLunarStrategyCompareModal(run: (config: LunarSimConfig) =>
 
   function populate(result: LunarStrategyComparison) {
     comparison = result
+    bindLocale(header.cells[4], flight.config.profile === 'CE5_LUNAR_DESCENT' ? ['发射台倾角 °', 'Pad Tilt °'] : ['倾角 °', 'Tilt °'])
     loading.hidden = true
     map.hidden = scroll.hidden = false
     note.hidden = !result.profileNote
@@ -107,7 +108,7 @@ export function createLunarStrategyCompareModal(run: (config: LunarSimConfig) =>
       const verdict = el('span', 'lunar-verdict', item.outcome ? LUNAR_OUTCOME_LABELS[item.outcome] : ['超时', 'Time limit'])
       verdict.dataset.safe = String(item.outcome === 'SAFE_TOUCHDOWN')
       row.insertCell().append(verdict)
-      for (const n of [item.divertM, item.fuelUsedKg, item.finalTiltDeg, item.minNozzleClearanceM]) {
+      for (const n of [item.divertM, item.fuelUsedKg, item.padTiltDeg ?? item.finalTiltDeg, item.minNozzleClearanceM]) {
         row.insertCell().textContent = numberText(n, 2)
       }
       const feature = row.insertCell()
@@ -153,7 +154,7 @@ export function createLunarStrategyCompareModal(run: (config: LunarSimConfig) =>
     setFlight(next: LunarSimulation) {
       flight = { config: next.config, terrain: next.terrain }
       const { terrainPreset, seed, customObstacles, lidarNoiseSigmaM, profile, initialPropellantKg } = next.config
-      const nextKey = JSON.stringify([terrainPreset, seed, customObstacles, lidarNoiseSigmaM, profile === 'CE4_HOVER_HDA' ? initialPropellantKg : null])
+      const nextKey = JSON.stringify([profile, terrainPreset, seed, customObstacles, lidarNoiseSigmaM, profile === 'CE4_HOVER_HDA' ? initialPropellantKg : null])
       if (key === nextKey) {
         if (comparison) populate(comparison)
         return

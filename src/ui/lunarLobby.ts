@@ -1,8 +1,9 @@
+import { lunarVehicleOfProfile } from '@/core/lunar/lunarVehicles'
 import { LUNAR_PROFILES, type LunarSimConfig } from '@/core/lunar/types'
 import type { BilingualText } from '@/i18n'
 import type { HomeLobbyOptions } from './homeLobby'
 import { createCountryFlag } from './countryFlag'
-import { LUNAR_PROFILE_DETAILS, LUNAR_VEHICLE } from './homeLobbyDomains'
+import { LUNAR_PROFILE_DETAILS, LUNAR_VEHICLES } from './homeLobbyDomains'
 import { ArrowLeft, Crosshair, Rocket, RotateCcw, createIcon } from './icons'
 import { bindLocale, el } from './localizedDom'
 import { createLunarObstacleEditor } from './lunarObstacleEditor'
@@ -12,6 +13,7 @@ import './lunarLobby.css'
 
 export function createLunarLobby(initial: LunarSimConfig, callbacks: HomeLobbyOptions['callbacks'], id: string, onBack: () => void) {
   let config = initial
+  let vehicle = LUNAR_VEHICLES[lunarVehicleOfProfile(initial.profile)]
   const element = el('aside', 'lobby-setup lunar-lobby')
   element.id = id + '-lunar-setup'
   element.setAttribute('role', 'dialog')
@@ -27,10 +29,10 @@ export function createLunarLobby(initial: LunarSimConfig, callbacks: HomeLobbyOp
   back.prepend(createIcon(ArrowLeft, { size: 16 }))
   attachTooltip(back, ['返回机库', 'Back'], { shortcut: 'Esc' })
   const identity = el('div', 'lobby-setup__heading')
-  const title = el('h2', 'lobby-setup__title', LUNAR_VEHICLE.name)
-  title.id = id + '-ce4-title'
+  const title = el('h2', 'lobby-setup__title', vehicle.name)
+  title.id = id + '-lunar-title'
   const origin = el('div', 'lobby-vehicle__origin')
-  origin.append(createCountryFlag(LUNAR_VEHICLE.manufacturer.country), el('span', undefined, LUNAR_VEHICLE.manufacturer.name))
+  origin.append(createCountryFlag(vehicle.manufacturer.country), el('span', undefined, vehicle.manufacturer.name))
   identity.append(origin, title)
   const tools = el('div', 'lobby-setup__tools')
   const reset = action('lobby-text-button ui-button--icon-only', ['', ''], callbacks.onRestoreDefaults)
@@ -43,29 +45,36 @@ export function createLunarLobby(initial: LunarSimConfig, callbacks: HomeLobbyOp
   const body = el('div', 'lobby-setup__body')
   const dossier = el('div', 'lobby-dossier')
   const thumbnail = el('img', 'lobby-dossier__thumbnail')
-  thumbnail.src = LUNAR_VEHICLE.artwork.src
-  bindLocale(thumbnail, LUNAR_VEHICLE.name, 'alt')
   const specs = el('dl', 'lobby-specs')
-  for (const [label, value] of LUNAR_VEHICLE.specs) {
-    const row = el('div')
-    row.append(el('dt', undefined, label), el('dd', undefined, value))
-    specs.append(row)
-  }
   const target = el('p', 'lunar-lobby__target')
-  target.append(el('span', undefined, LUNAR_VEHICLE.site), el('br'), LUNAR_VEHICLE.coordinates)
   dossier.append(thumbnail, specs, target)
   const controls = el('div', 'lobby-setup__scroll lunar-lobby__controls')
   const profiles = el('div', 'lobby-profile')
   profiles.setAttribute('role', 'group')
   bindLocale(profiles, ['任务剖面', 'Mission profile'], 'aria-label')
-  const profileButtons = LUNAR_PROFILES.map(profile => {
-    const button = action('lobby-profile__choice', LUNAR_PROFILE_DETAILS[profile].label, () => {
-      if (profile !== config.profile) callbacks.onLunarProfileChange?.(profile)
-    })
-    button.dataset.profile = profile
-    profiles.append(button)
-    return button
-  })
+  const profileButtons: HTMLButtonElement[] = []
+  function showVehicle() {
+    bindLocale(title, vehicle.name)
+    thumbnail.src = vehicle.artwork.src
+    bindLocale(thumbnail, vehicle.name, 'alt')
+    specs.replaceChildren()
+    for (const [label, value] of vehicle.specs) {
+      const row = el('div')
+      row.append(el('dt', undefined, label), el('dd', undefined, value))
+      specs.append(row)
+    }
+    target.replaceChildren(el('span', undefined, vehicle.site), el('br'), vehicle.coordinates)
+    profileButtons.length = 0
+    for (const profile of LUNAR_PROFILES) {
+      if (lunarVehicleOfProfile(profile) !== vehicle.id) continue
+      const button = action('lobby-profile__choice', LUNAR_PROFILE_DETAILS[profile].label, () => {
+        if (profile !== config.profile) callbacks.onLunarProfileChange?.(profile)
+      })
+      button.dataset.profile = profile
+      profileButtons.push(button)
+    }
+    profiles.replaceChildren(...profileButtons)
+  }
   const description = el('p', 'lunar-lobby__profile')
   controls.append(profiles, description)
   const params = el('details', 'lobby-group')
@@ -92,6 +101,10 @@ export function createLunarLobby(initial: LunarSimConfig, callbacks: HomeLobbyOp
 
   function update(next: LunarSimConfig) {
     config = next
+    if (!profileButtons.length || vehicle.id !== lunarVehicleOfProfile(config.profile)) {
+      vehicle = LUNAR_VEHICLES[lunarVehicleOfProfile(config.profile)]
+      showVehicle()
+    }
     const details = LUNAR_PROFILE_DETAILS[next.profile]
     for (const button of profileButtons) button.setAttribute('aria-pressed', String(button.dataset.profile === next.profile))
     bindLocale(description, details.description)

@@ -2,6 +2,7 @@ import type { LunarHdaStrategy, LunarTerrainPreset } from '@/core/lunar/types'
 import type { BilingualText } from '@/i18n'
 
 export const LUNAR_PRESET_LABELS: Record<LunarTerrainPreset, BilingualText> = {
+  MONS_RUMKER_MARE: ['吕姆克山玄武岩月海', 'Mons Rümker basalt plain'],
   VON_KARMAN_NOMINAL: ['冯·卡门坑标称地形', 'Von Kármán nominal'],
   MARE_IMBRIUM_BOULDERS: ['雨海巨石滩', 'Mare Imbrium boulder field'],
   CRATER_LABYRINTH: ['撞击坑迷阵', 'Crater labyrinth'],

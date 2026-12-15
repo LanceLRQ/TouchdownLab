@@ -506,7 +506,7 @@ it('重型猎鹰整备页禁用蒙特卡洛打靶，切回单箭后恢复可用'
 it('已上线天体支持漫游焦点、手动激活与双语文本，月球可用且未上线火星仍隐藏', () => {
   const { root, lobby, callbacks } = mount('F9_ASDS')
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('.lobby-domains [role="tab"]')]
-  expect(tabs.map(tab => tab.textContent)).toEqual(['地球8', '小行星1', '月球1'])
+  expect(tabs.map(tab => tab.textContent)).toEqual(['地球8', '小行星1', '月球2'])
   expect(tabs.map(tab => tab.tabIndex)).toEqual([0, -1, -1])
   expect(root.querySelector('.lobby-domain[data-domain="LUNAR_LANDING"]')?.getAttribute('data-status')).toBe('ready')
   expect(root.querySelector('.lobby-domain[data-domain="MARS_EDL"]')).toBeNull()
@@ -528,7 +528,7 @@ it('已上线天体支持漫游焦点、手动激活与双语文本，月球可�
   cleanups.push(resetLocaleForTests)
   setLocale('en')
   lobby.refreshLocale()
-  expect(tabs.map(tab => tab.textContent)).toEqual(['Earth8', 'Asteroid1', 'Moon1'])
+  expect(tabs.map(tab => tab.textContent)).toEqual(['Earth8', 'Asteroid1', 'Moon2'])
   expect(root.outerHTML).not.toMatch(/\p{Script=Han}/u)
   tabs[0]!.click()
   expect(root.querySelector('.lobby-profile-seg [aria-pressed="true"]')?.getAttribute('data-profile')).toBe('F9_ASDS')
@@ -635,13 +635,13 @@ it('移动端首次挂载默认收起机库抽屉，不遮挡底部直飞栏', (
   expect(root.querySelector('.lobby-mobile-dock')?.hasAttribute('inert')).toBe(false)
 })
 
-it('嫦娥四号可整备并配置算法，嫦娥五号保持规划中，退出后保留独立路由', async () => {
+it('嫦娥四号可整备并配置算法，嫦娥五号可选，退出后保留独立路由', async () => {
   const { root, lobby, callbacks } = mount()
   click(root, '.lobby-domain[data-domain="LUNAR_LANDING"]')
   expect(callbacks.onDomainChange).toHaveBeenCalledWith('LUNAR_LANDING')
   await lobby.setLunarConfig(defaultLunarSimConfig())
   expect(currentVehicle(root)?.dataset.vehicle).toBe('CHANGE4')
-  expect(root.querySelector<HTMLButtonElement>('[data-vehicle="CHANGE5"]')?.disabled).toBe(true)
+  expect(root.querySelector<HTMLButtonElement>('[data-vehicle="CHANGE5"]')?.disabled).toBe(false)
   expect(visibleVehicles(root)).toEqual(['CHANGE4', 'CHANGE5'])
   click(root, '.lobby-select')
   expect(lobby.stage).toBe('prepare')
@@ -693,4 +693,35 @@ it('嫦娥四号机库和整备面板可以切换剖面，并同步推进剂范�
   await lobby.setLunarConfig(defaultLunarSimConfig('CE4_HOVER_HDA'))
   expect(propellant).toMatchObject({ min: '35', max: '200', value: '120' })
   expect(panel.querySelector('[data-profile="CE4_HOVER_HDA"]')?.getAttribute('aria-pressed')).toBe('true')
+})
+
+it('两款月球载具分别展示对应剖面、技术参数和默认地形', async () => {
+  const { root, lobby, callbacks } = mount()
+  await lobby.setLunarConfig(defaultLunarSimConfig())
+  click(root, '[data-vehicle="CHANGE5"]')
+  expect(callbacks.onLunarProfileChange).toHaveBeenLastCalledWith('CE5_LUNAR_DESCENT')
+  await lobby.setLunarConfig(defaultLunarSimConfig('CE5_LUNAR_DESCENT'))
+  expect(currentVehicle(root)?.dataset.vehicle).toBe('CHANGE5')
+  click(root, '.lobby-select')
+  const panel = root.querySelector<HTMLElement>('.lunar-lobby')!
+  expect(panel.textContent).toContain('43.058°N · 51.916°W')
+  expect(panel.textContent).toContain('1,780 kg')
+  expect(panel.querySelectorAll('[data-profile]')).toHaveLength(1)
+  expect(panel.querySelector('[data-profile="CE5_LUNAR_DESCENT"]')).toBeTruthy()
+  expect(panel.querySelector('input[name="initialPropellantKg"]')).toMatchObject({ min: '1900', max: '2100', value: '2000' })
+  const slider = panel.querySelector<HTMLInputElement>('input[type="range"]')!
+  expect(slider).toMatchObject({ min: '1900', max: '2100', value: '2000' })
+  slider.value = '1975'
+  slider.dispatchEvent(new Event('input'))
+  expect(panel.querySelector('input[name="initialPropellantKg"]')).toMatchObject({ value: '1975' })
+  slider.dispatchEvent(new Event('change'))
+  expect(callbacks.onLunarConfigChange).toHaveBeenCalledWith({ initialPropellantKg: 1975 })
+  expect(panel.querySelector('select[name="terrainPreset"]')).toMatchObject({ value: 'MONS_RUMKER_MARE' })
+  click(panel, '.lobby-back')
+  click(root, '[data-vehicle="CHANGE4"]')
+  expect(callbacks.onLunarProfileChange).toHaveBeenLastCalledWith('CE4_ORBITAL_DESCENT')
+  await lobby.setLunarConfig(defaultLunarSimConfig())
+  expect(panel.querySelectorAll('[data-profile]')).toHaveLength(4)
+  expect(panel.querySelector('select[name="terrainPreset"]')).toMatchObject({ value: 'VON_KARMAN_NOMINAL' })
+  expect(panel.querySelector('input[name="initialPropellantKg"]')).toMatchObject({ value: '1390' })
 })

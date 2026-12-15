@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { LUNAR_FOOT_ANGLES, LUNAR_LANDER } from '@/core/lunar/lunarConstants'
+import { CHANGE4_SPEC, type LunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import type { LunarRenderFrame } from '@/core/lunar/types'
 import { flagTexture, foilNormals, solarCells } from './change4Textures'
 import { applyShadowFlags } from '../shadowRig'
@@ -59,12 +60,12 @@ interface LegRig {
 
 // Transform a one-metre COM-space stroke into each mount's parent frame. Older GLBs
 // can omit the rods and can nest their pad nodes under rotated or scaled parents.
-function bindLeg(root: THREE.Group, pad: THREE.Object3D, index: number): LegRig {
+function bindLeg(root: THREE.Group, pad: THREE.Object3D, index: number, tag = 'CE4'): LegRig {
   const parentStroke = (node: THREE.Object3D) => new THREE.Vector3(0, 1, 0).applyMatrix3(
     new THREE.Matrix3().setFromMatrix4(node.parent!.matrixWorld).invert())
   const rods: LegRig['rods'] = []
-  for (const prefix of ['CE4_STRUT_', 'CE4_BRACE_', 'CE4_BRACE_B_']) {
-    const node = root.getObjectByName(prefix + index)
+  for (const prefix of ['_STRUT_', '_BRACE_', '_BRACE_B_']) {
+    const node = root.getObjectByName(tag + prefix + index)
     if (!node || !(node.userData.restLengthM > 0)) continue
     rods.push({
       node, restAxis: new THREE.Vector3(0, 1, 0).applyQuaternion(node.quaternion),
@@ -75,7 +76,7 @@ function bindLeg(root: THREE.Group, pad: THREE.Object3D, index: number): LegRig 
   return { pad, rest: pad.position.clone(), strokeAxis: parentStroke(pad), rods, stroke: 0 }
 }
 
-function disposeModel(object: THREE.Object3D): void {
+export function disposeModel(object: THREE.Object3D): void {
   const geometries = new Set<THREE.BufferGeometry>()
   const materials = new Set<THREE.Material>()
   const textures = new Set<THREE.Texture>()
@@ -95,12 +96,78 @@ function disposeModel(object: THREE.Object3D): void {
   object.removeFromParent()
 }
 
+export function cylinder(parent: THREE.Object3D, material: THREE.Material,
+  top: number, bottom: number, height: number, x: number, y: number, z: number, sides = 16) {
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, sides), material)
+  mesh.position.set(x, y, z)
+  parent.add(mesh)
+  return mesh
+}
+
+export const bellShape = (radius: number, length: number) => new THREE.LatheGeometry(
+  [[1, 0], [0.86, 0.12], [0.60, 0.42], [0.4, 0.8], [0.38, 1], [0.28, 1],
+    [0.31, 0.8], [0.54, 0.42], [0.79, 0.12], [0.92, 0], [1, 0]]
+    .map(([r, y]) => new THREE.Vector2(r * radius, y * length)), 24)
+
+export function buildLandingGear(root: THREE.Group, spec: LunarVehicleSpec,
+  foil: THREE.Material, lightMetal: THREE.Material, dark: THREE.Material) {
+  const tag = spec.id === 'CHANGE5' ? 'CE5' : 'CE4'
+  const up = new THREE.Vector3(0, 1, 0)
+  const legs: LegRig[] = []
+  const padShape = [[0, 0], [0.14, 0], [0.25, 0.025], [0.29, 0.062], [0.28, 0.077],
+    [0.235, 0.047], [0.105, 0.029], [0.085, 0.098], [0, 0.098]]
+  const dishPad = new THREE.LatheGeometry(padShape.map(([r, y]) => new THREE.Vector2(r, y)), 32)
+  const pin = new THREE.SphereGeometry(0.077, 12, 8)
+  for (const [i, angle] of LUNAR_FOOT_ANGLES.entries()) {
+    const x = Math.cos(angle), z = -Math.sin(angle)
+    const pad = new THREE.Group()
+    pad.name = tag + '_FOOTPAD_' + i
+    pad.position.set(x * spec.footpadRadiusM, spec.footpadZ, z * spec.footpadRadiusM)
+    const knuckle = new THREE.Mesh(pin, foil)
+    knuckle.position.y = 0.105
+    pad.add(new THREE.Mesh(dishPad, lightMetal), knuckle)
+    root.add(pad)
+    for (const [j, prefix] of ['_STRUT_', '_BRACE_', '_BRACE_B_'].entries()) {
+      const rod = new THREE.Group()
+      rod.name = tag + prefix + i
+      const side = j === 1 ? 0.40 : -0.40
+      if (!j) rod.position.set(x * 1.47, 0.55, z * 1.47)
+      else rod.position.set(x * 0.97 - z * side, -0.32, z * 0.97 + x * side)
+      const delta = pad.position.clone().sub(rod.position)
+      delta.y += knuckle.position.y
+      const length = delta.length(), radius = j ? 0.034 : 0.067
+      rod.quaternion.setFromUnitVectors(up, delta.normalize())
+      rod.userData.restLengthM = length
+      cylinder(rod, j ? lightMetal : foil, radius, radius * 1.15, length * 0.64, 0, length * 0.32, 0)
+      cylinder(rod, lightMetal, radius * 0.66, radius * 0.64, length * 0.36, 0, length * 0.82, 0)
+      cylinder(rod, dark, radius * 1.17, radius * 1.17, 0.038, 0, length * 0.635, 0)
+      root.add(rod)
+    }
+    legs.push(bindLeg(root, pad, i, tag))
+  }
+  return legs
+}
+
+const stemDirection = new THREE.Vector3()
+export function updateLegs(legs: LegRig[], compression: readonly number[], limit: number) {
+  for (const [i, leg] of legs.entries()) {
+    const stroke = THREE.MathUtils.clamp(compression[i] ?? 0, 0, limit)
+    if (leg.stroke === stroke) continue
+    leg.stroke = stroke
+    leg.pad.position.copy(leg.rest).addScaledVector(leg.strokeAxis, stroke)
+    for (const rod of leg.rods) {
+      const end = stemDirection.copy(rod.restAxis).multiplyScalar(rod.length).addScaledVector(rod.strokeAxis, stroke)
+      rod.node.scale.y = rod.restScale * end.length() / rod.length
+      rod.node.quaternion.setFromUnitVectors(rod.restAxis, end.normalize()).multiply(rod.restRotation)
+    }
+  }
+}
+
 export class Change4Model {
   readonly object = new THREE.Group()
   private readonly scaffold = new THREE.Group()
-  private readonly stemDirection = new THREE.Vector3()
   private readonly up = new THREE.Vector3(0, 1, 0)
-  private readonly legs: LegRig[] = []
+  private readonly legs: LegRig[]
   private readonly lcam = new THREE.Object3D()
   private readonly cameraOrientation = new THREE.Quaternion()
   private readonly pose = {
@@ -156,13 +223,6 @@ export class Change4Model {
     bus.name = 'CE4_BUS'
     this.scaffold.add(bus)
     box(this.scaffold, lightMetal, 2.16, 0.05, 2.16, 0, 1.084, 0).name = 'CE4_DECK'
-    const cylinder = (parent: THREE.Object3D, material: THREE.Material,
-      top: number, bottom: number, height: number, x: number, y: number, z: number, sides = 16) => {
-      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(top, bottom, height, sides), material)
-      mesh.position.set(x, y, z)
-      parent.add(mesh)
-      return mesh
-    }
     for (const side of [-1, 1]) {
       box(this.scaffold, gold, 0.57, 0.24, 1.6, side * 0.72, -0.41, 0)
       const tank = cylinder(this.scaffold, gold, 0.23, 0.23, 1.22, side * 0.91, 0.38, 0.96, 24)
@@ -252,46 +312,12 @@ export class Change4Model {
     }
 
     // The bell profiles start at their exit plane; the mount's local -Y is exhaust.
-    const bellShape = (radius: number, length: number) => new THREE.LatheGeometry(
-      [[1, 0], [0.86, 0.12], [0.60, 0.42], [0.4, 0.8], [0.38, 1], [0.28, 1],
-        [0.31, 0.8], [0.54, 0.42], [0.79, 0.12], [0.92, 0], [1, 0]]
-        .map(([r, y]) => new THREE.Vector2(r * radius, y * length)), 24)
     const mainMount = new THREE.Mesh(bellShape(0.245, 0.30), dark)
     mainMount.name = CHANGE4_GLB_NODES.mainNozzle
     mainMount.position.y = CHANGE4_MAIN_NOZZLE_Y
     this.scaffold.add(mainMount)
 
-    const padShape = [[0, 0], [0.14, 0], [0.25, 0.025], [0.29, 0.062], [0.28, 0.077],
-      [0.235, 0.047], [0.105, 0.029], [0.085, 0.098], [0, 0.098]]
-    const dishPad = new THREE.LatheGeometry(padShape.map(([r, y]) => new THREE.Vector2(r, y)), 32)
-    const pin = new THREE.SphereGeometry(0.077, 12, 8)
-    for (const [i, angle] of LUNAR_FOOT_ANGLES.entries()) {
-      const x = Math.cos(angle), z = -Math.sin(angle)
-      const pad = new THREE.Group()
-      pad.name = CHANGE4_GLB_NODES.footpads[i]
-      pad.position.set(x * LUNAR_LANDER.footpadRadiusM, LUNAR_LANDER.footpadZ, z * LUNAR_LANDER.footpadRadiusM)
-      const knuckle = new THREE.Mesh(pin, foil)
-      knuckle.position.y = 0.105
-      pad.add(new THREE.Mesh(dishPad, lightMetal), knuckle)
-      this.scaffold.add(pad)
-      for (const [j, prefix] of ['CE4_STRUT_', 'CE4_BRACE_', 'CE4_BRACE_B_'].entries()) {
-        const rod = new THREE.Group()
-        rod.name = prefix + i
-        const side = j === 1 ? 0.40 : -0.40
-        if (!j) rod.position.set(x * 1.47, 0.55, z * 1.47)
-        else rod.position.set(x * 0.97 - z * side, -0.32, z * 0.97 + x * side)
-        const delta = pad.position.clone().sub(rod.position)
-        delta.y += knuckle.position.y
-        const length = delta.length(), radius = j ? 0.034 : 0.067
-        rod.quaternion.setFromUnitVectors(this.up, delta.normalize())
-        rod.userData.restLengthM = length
-        cylinder(rod, j ? lightMetal : foil, radius, radius * 1.15, length * 0.64, 0, length * 0.32, 0)
-        cylinder(rod, lightMetal, radius * 0.66, radius * 0.64, length * 0.36, 0, length * 0.82, 0)
-        cylinder(rod, dark, radius * 1.17, radius * 1.17, 0.038, 0, length * 0.635, 0)
-        this.scaffold.add(rod)
-      }
-      this.legs.push(bindLeg(this.scaffold, pad, i))
-    }
+    this.legs = buildLandingGear(this.scaffold, CHANGE4_SPEC, foil, lightMetal, dark)
 
     const nozzle150 = bellShape(0.059, 0.115), twinBell = bellShape(0.043, 0.108), nozzle10 = bellShape(0.026, 0.06)
     for (const { name, axis, ratedN, position, rotation, paired } of CHANGE4_RCS_NOZZLES) {
@@ -334,17 +360,7 @@ export class Change4Model {
   }
 
   private updateLegs(compression: readonly number[]): void {
-    for (const [i, leg] of (this.asset?.legs ?? this.legs).entries()) {
-      const stroke = THREE.MathUtils.clamp(compression[i] ?? 0, 0, LUNAR_LANDER.legStrokeM)
-      if (leg.stroke === stroke) continue
-      leg.stroke = stroke
-      leg.pad.position.copy(leg.rest).addScaledVector(leg.strokeAxis, stroke)
-      for (const rod of leg.rods) {
-        const end = this.stemDirection.copy(rod.restAxis).multiplyScalar(rod.length).addScaledVector(rod.strokeAxis, stroke)
-        rod.node.scale.y = rod.restScale * end.length() / rod.length
-        rod.node.quaternion.setFromUnitVectors(rod.restAxis, end.normalize()).multiply(rod.restRotation)
-      }
-    }
+    updateLegs(this.asset?.legs ?? this.legs, compression, LUNAR_LANDER.legStrokeM)
   }
 
   getLandingCameraPose() {

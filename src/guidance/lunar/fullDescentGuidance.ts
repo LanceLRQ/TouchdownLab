@@ -1,6 +1,7 @@
 import { MOON_BODY } from '@/core/bodies'
 import { G0 } from '@/core/constants'
-import { LUNAR_FULL_DESCENT, LUNAR_LANDER, LUNAR_MAIN_ENGINE } from '@/core/lunar/lunarConstants'
+import { CHANGE4_SPEC, type LunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { LUNAR_FULL_DESCENT } from '@/core/lunar/lunarConstants'
 import { moonGravity } from '@/core/lunar/moonGeometry'
 import type { LunarCommand, LunarNavigation, LunarPhase } from '@/core/lunar/types'
 import { clamp, DEG, Q, V } from '@/core/math'
@@ -45,24 +46,24 @@ function radialReference(t: number, duration: number) {
   }
 }
 
-function brakingAcceleration(t: number, duration: number, speed: number, initialMass: number) {
+function brakingAcceleration(t: number, duration: number, speed: number, initialMass: number, spec: LunarVehicleSpec) {
   const radial = radialReference(t, duration)
   const radialAcceleration = radial.acceleration - speed ** 2 / radial.radius
   const radialThrust = radialAcceleration + MOON_BODY.mu / radial.radius ** 2
-  const mass = initialMass - BRAKING_THRUST_N * t / (G0 * LUNAR_MAIN_ENGINE.ispS)
+  const mass = initialMass - BRAKING_THRUST_N * t / (G0 * spec.mainEngine.ispS)
   const tangentThrust = -Math.sqrt(Math.max(0, (BRAKING_THRUST_N / mass) ** 2 - radialThrust ** 2))
   return { radial, radialAcceleration, tangentThrust }
 }
 
-function integrateBraking(steps: number, initialMass: number, history?: BrakingPoint[]): BrakingPoint {
+function integrateBraking(steps: number, initialMass: number, spec: LunarVehicleSpec, history?: BrakingPoint[]): BrakingPoint {
   const duration = steps * REFERENCE_DT
-  let speed: number = LUNAR_FULL_DESCENT.initialSpeedMps, angle = 0
+  let speed: number = spec.initialSpeedMps, angle = 0
   history?.push({ angle, speed })
   for (let i = 0; i < steps; i++) {
     const t = i * REFERENCE_DT
-    const start = brakingAcceleration(t, duration, speed, initialMass)
+    const start = brakingAcceleration(t, duration, speed, initialMass, spec)
     const midpointSpeed = speed + REFERENCE_DT / 2 * (start.tangentThrust - speed * start.radial.rate / start.radial.radius)
-    const mid = brakingAcceleration(t + REFERENCE_DT / 2, duration, midpointSpeed, initialMass)
+    const mid = brakingAcceleration(t + REFERENCE_DT / 2, duration, midpointSpeed, initialMass, spec)
     speed += REFERENCE_DT * (mid.tangentThrust - midpointSpeed * mid.radial.rate / mid.radial.radius)
     angle += REFERENCE_DT * midpointSpeed / mid.radial.radius
     history?.push({ angle, speed })
@@ -72,16 +73,18 @@ function integrateBraking(steps: number, initialMass: number, history?: BrakingP
 
 /** Shoot a near-full-thrust great-circle reference to the pitch-up entry speed.
  * The radial polynomial sets the altitude and radial speed at both ends of the burn. */
-export function createFullDescentPlan(initialPropellantKg: number, ignition?: Pick<LunarNavigation, 't' | 'position' | 'velocity'>) {
-  const initialMass = LUNAR_LANDER.dryMassKg + initialPropellantKg
-  let low = 400 / REFERENCE_DT, high = 540 / REFERENCE_DT
+export function createFullDescentPlan(
+  initialPropellantKg: number, ignition?: Pick<LunarNavigation, 't' | 'position' | 'velocity'>, spec: LunarVehicleSpec = CHANGE4_SPEC,
+) {
+  const initialMass = spec.dryMassKg + initialPropellantKg
+  let low = 400 / REFERENCE_DT, high = 1100 / REFERENCE_DT
   while (low < high) {
     const mid = Math.floor((low + high) / 2)
-    if (integrateBraking(mid, initialMass).speed > BRAKING_END_SPEED_MPS) low = mid + 1
+    if (integrateBraking(mid, initialMass, spec).speed > BRAKING_END_SPEED_MPS) low = mid + 1
     else high = mid
   }
   const history: BrakingPoint[] = []
-  const end = integrateBraking(low, initialMass, history)
+  const end = integrateBraking(low, initialMass, spec, history)
   const pitchUpAtS = low * REFERENCE_DT
   const pitchDuration = LUNAR_FULL_DESCENT.pitchDurationS
   const aim = LUNAR_FULL_DESCENT.coarseAim
@@ -96,7 +99,7 @@ export function createFullDescentPlan(initialPropellantKg: number, ignition?: Pi
   // returns to the nominal arc with zero rate error before the pitch-up gate.
   const entryRadius = RADIUS + LUNAR_FULL_DESCENT.initialAltitudeM
   const phaseError = ignition ? Math.asin(ignition.position.x / entryRadius) - entryAngle : 0
-  const rateError = ignition ? (V.length(ignition.velocity) - LUNAR_FULL_DESCENT.initialSpeedMps) / entryRadius : 0
+  const rateError = ignition ? (V.length(ignition.velocity) - spec.initialSpeedMps) / entryRadius : 0
   const brakingStartedAt = ignition?.t ?? 0
 
   function brakingAt(t: number): Reference {
@@ -106,7 +109,7 @@ export function createFullDescentPlan(initialPropellantKg: number, ignition?: Pi
     const { angle, speed } = history[i]
     let theta = entryAngle + angle + fraction * (history[i + 1].angle - angle)
     let speedAtT = speed + fraction * (history[i + 1].speed - speed)
-    let { radial, radialAcceleration, tangentThrust } = brakingAcceleration(t, pitchUpAtS, speedAtT, initialMass)
+    let { radial, radialAcceleration, tangentThrust } = brakingAcceleration(t, pitchUpAtS, speedAtT, initialMass, spec)
     if (ignition) {
       const f = t / pitchUpAtS
       const correction = phaseError * (1 + 2 * f) * (1 - f) ** 2 + rateError * t * (1 - f) ** 2
@@ -147,7 +150,7 @@ export function createFullDescentPlan(initialPropellantKg: number, ignition?: Pi
   }
 
   return {
-    pitchUpAtS: brakingStartedAt + pitchUpAtS, brakingStartedAt, referenceAt,
+    spec, pitchUpAtS: brakingStartedAt + pitchUpAtS, brakingStartedAt, referenceAt,
     entry: { position: start.position, velocity: start.velocity, thrustN: BRAKING_THRUST_N,
       attitude: Q.fromVectors(UP, V.sub(start.acceleration, moonGravity(start.position))) },
   }
@@ -157,8 +160,9 @@ export function guideFullDescent(
   plan: ReturnType<typeof createFullDescentPlan>, nav: LunarNavigation, phase: LunarPhase,
   divert: CoarseDivert | undefined, readyForHandover: boolean,
 ): LunarCommand {
+  const { spec } = plan
   const gravity = moonGravity(nav.position)
-  const mass = LUNAR_LANDER.dryMassKg + nav.propellantKg
+  const mass = spec.dryMassKg + nav.propellantKg
   let force: Vec3, direction: Vec3
   if (phase === 'COARSE_AVOIDANCE') {
     const aim = divert?.to ?? LUNAR_FULL_DESCENT.coarseAim
@@ -169,9 +173,10 @@ export function guideFullDescent(
     const rate = 30 * u ** 2 * (1 - u) ** 2 / duration
     const accel = 60 * u * (1 - u) * (1 - 2 * u) / duration ** 2
     const dx = aim.x - from.x, dy = aim.y - from.y
-    const braking = 2.6
+    // Leave thrust for lateral control and reach the 200 m gate at the HDA approach speed.
+    const braking = spec.id === 'CHANGE5' ? 1.95 : 2.6
     const remaining = nav.altitudeM - LUNAR_FULL_DESCENT.handoverAltitudeM
-    const endSpeed = readyForHandover ? HANDOVER_SPEED_MPS : 0
+    const endSpeed = readyForHandover ? (spec.id === 'CHANGE5' ? 14.5 : HANDOVER_SPEED_MPS) : 0
     const brakingSpeed = Math.sqrt(endSpeed ** 2 + 2 * braking * Math.max(0, remaining))
     // If the lateral correction is still in progress, capture the 200 m gate first.
     const holdSpeed = readyForHandover ? COARSE_SPEED_MPS : Math.max(-2, 0.85 * remaining)
@@ -194,7 +199,7 @@ export function guideFullDescent(
     direction = V.add(V.sub(lead.acceleration, moonGravity(lead.position)), feedback)
   }
   return {
-    thrustN: clamp(mass * V.length(force), LUNAR_MAIN_ENGINE.minN, LUNAR_MAIN_ENGINE.maxN),
+    thrustN: clamp(mass * V.length(force), spec.mainEngine.minN, spec.mainEngine.maxN),
     attitude: Q.fromVectors(UP, direction), cutoff: false,
   }
 }

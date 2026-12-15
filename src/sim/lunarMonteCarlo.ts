@@ -23,7 +23,7 @@ export interface LunarTrialResult extends LunarTrial {
   readonly clearanceM: number
 }
 
-const OUTCOMES = ['SAFE_TOUCHDOWN', 'HARD_LANDING', 'NOZZLE_STRIKE', 'TIP_OVER', 'PROPELLANT_EXHAUSTED', 'TIMEOUT'] as const
+const OUTCOMES = ['SAFE_TOUCHDOWN', 'HARD_LANDING', 'NOZZLE_STRIKE', 'TIP_OVER', 'PROPELLANT_EXHAUSTED', 'PAD_TILT_EXCEEDED', 'TIMEOUT'] as const
 
 export function lunarBatchTrials(request: LunarBatchRequest): LunarTrial[] {
   let index = 0
@@ -34,7 +34,7 @@ export function lunarBatchTrials(request: LunarBatchRequest): LunarTrial[] {
 
 export function runLunarTrial(trial: LunarTrial): LunarTrialResult {
   const flight = createLunarSimulation(trial.config)
-  flight.stepBy(flight.estimatedSchedule.pdiIgnitionS === undefined ? 240 : flight.estimatedSchedule.pdiIgnitionS + 900)
+  flight.stepBy(flight.estimatedSchedule.pdiIgnitionS === undefined ? 240 : flight.estimatedSchedule.pdiIgnitionS + (trial.config.profile === 'CE5_LUNAR_DESCENT' ? 1400 : 900))
   return {
     ...trial, outcome: flight.outcome ?? 'TIMEOUT', durationS: flight.state.t,
     fuelUsedKg: trial.config.initialPropellantKg - flight.state.propellantKg,
