@@ -30,11 +30,19 @@ export function createLunarExportButtons(getFlight: () => LunarSimulation | unde
         const rows = lunarDecisions(flight).map(e => [e.t, e.phase, e.code, ...e.reason.map(quote)].join(','))
         triggerDownload(name + '-decisions.csv', mime, ['time_s,phase,code,decision_zh,decision_en', ...rows].join('\r\n'))
       } else {
-        const header = 'time_s,phase,altitude_m,vz_m_s,vh_m_s,tilt_rad,propellant_kg,thrust_N,clearance_m,' +
-          (config.profile === 'CE5_SURFACE_ASCENT' ? 't_go_s,pe_m,ap_m,plane_error_rad,level_residual_rad' : 'leg1_m,leg2_m,leg3_m,leg4_m')
+        const full = config.profile === 'CE5_FULL_MISSION'
+        const ascent = full || config.profile === 'CE5_SURFACE_ASCENT'
+        const docking = full || config.profile === 'CE5_ORBITAL_RENDEZVOUS'
+        const legs = full || !ascent && !docking
+        const header = ['time_s,phase,altitude_m,vz_m_s,vh_m_s,tilt_rad,propellant_kg,thrust_N,clearance_m',
+          legs && 'leg1_m,leg2_m,leg3_m,leg4_m', ascent && 't_go_s,pe_m,ap_m,plane_error_rad,level_residual_rad',
+          docking && 'sensor,range_m,closing_m_s,lateral_m,attitude_rad,claw_progress,transfer_mm'].filter(Boolean).join(',')
         const rows = telemetry.map(s => [s.t, s.phase, s.altitudeM, s.verticalSpeed, s.horizontalSpeed, s.tiltRad,
-          s.propellantKg, s.thrustN, s.nozzleClearanceM, ...(s.ascent ? [s.ascent.tGoS, s.ascent.periluneM, s.ascent.apoluneM,
-            s.ascent.inclinationErrRad, s.ascent.levelResidualRad] : s.legCompression)].join(','))
+          s.propellantKg, s.thrustN, s.nozzleClearanceM,
+          ...(legs ? [0, 1, 2, 3].map(i => s.legCompression[i]) : []),
+          ...(ascent ? [s.ascent?.tGoS, s.ascent?.periluneM, s.ascent?.apoluneM, s.ascent?.inclinationErrRad, s.ascent?.levelResidualRad] : []),
+          ...(docking ? [s.rendezvous?.sensor, s.rendezvous?.rangeM, s.rendezvous?.closingRateMps, s.rendezvous?.lateralErrorM,
+            s.rendezvous?.attitudeErrorRad, s.rendezvous?.clawProgress, s.rendezvous?.transferMm] : [])].join(','))
         triggerDownload(name + '-samples.csv', mime, [header, ...rows].join('\r\n'))
       }
     }))
@@ -86,11 +94,16 @@ export function createLunarDecisionLogModal(getFlight: () => LunarSimulation | u
     const { events, config } = flight
     bindLocale(phase.querySelector('[value="ORBIT_COAST"]')!, lunarPhaseLabel('ORBIT_COAST', config.profile))
     const ascent = config.profile === 'CE5_SURFACE_ASCENT'
-    avoidanceLabel.hidden = ascent
-    if (ascent) avoidance.checked = false
+    const docking = config.profile === 'CE5_ORBITAL_RENDEZVOUS'
+    avoidanceLabel.hidden = ascent || docking
+    if (ascent || docking) avoidance.checked = false
     for (const option of phase.options) {
-      if (option.value) option.hidden = option.value === 'SURFACE_SAMPLING'
-        ? config.profile !== 'CE5_LUNAR_DESCENT' : option.value.startsWith('ASCENT_') !== ascent
+      const id = option.value
+      if (!id) continue
+      const lor = id.startsWith('LOR_') || id === 'MISSION_COMPLETE'
+      option.hidden = config.profile === 'CE5_FULL_MISSION' ? id === 'TOUCHDOWN'
+        : docking ? !lor || id === 'LOR_FAR_PHASING' : lor || (id === 'SURFACE_SAMPLING'
+          ? config.profile !== 'CE5_LUNAR_DESCENT' : id.startsWith('ASCENT_') !== ascent)
     }
     if (phase.selectedOptions[0]?.hidden) phase.value = ''
     if (!force && events.length === length && events.at(-1) === last) return

@@ -1,6 +1,7 @@
 import { LUNAR_ASCENT, LUNAR_FULL_DESCENT, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
 import type { LunarPhase } from '@/core/lunar/types'
 import { lunarPhaseLabel, LUNAR_PHASE_LABELS, type LunarSimulation } from '@/sim/lunarSimulation'
+import { approachPlan } from '@/guidance/lunar/rendezvousGuidance'
 import { clamp } from '@/core/math'
 import { bi, type BilingualText } from '@/i18n'
 import { ARC, arcPoint, computeMinGap, computeTargetWindow, lowPassStep, pickShownLabels, thetaOf } from './eventArcGeometry'
@@ -19,18 +20,21 @@ const DESCENT: readonly LunarPhase[] = ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER
   'SLOW_DESCENT', 'FREE_FALL_TOUCHDOWN', 'TOUCHDOWN']
 const STACK_DESCENT: readonly LunarPhase[] = [...DESCENT.slice(0, -1), 'SURFACE_SAMPLING', 'TOUCHDOWN']
 const ASCENT: readonly LunarPhase[] = ['ASCENT_PREFLIGHT', 'ASCENT_VERTICAL', 'ASCENT_PITCH_TURN', 'ASCENT_ORBIT_INSERT', 'ASCENT_COAST']
-const ENTRY = { CE5_SURFACE_ASCENT: 0, CE5_LUNAR_DESCENT: 0, CE4_ORBITAL_DESCENT: 0, CE4_ELLIPTICAL_APPROACH: 2, CE4_FULL_DESCENT: 3, CE4_HOVER_HDA: 6 }
+const LOR: readonly LunarPhase[] = ['LOR_APPROACH', 'LOR_FINAL_CAPTURE', 'LOR_CLAW_LOCK', 'LOR_SAMPLE_TRANSFER', 'MISSION_COMPLETE']
+const FULL: readonly LunarPhase[] = [...STACK_DESCENT.slice(0, -1), ...ASCENT, 'LOR_FAR_PHASING', ...LOR]
+const ENTRY = { CE5_FULL_MISSION: 0, CE5_ORBITAL_RENDEZVOUS: 0, CE5_SURFACE_ASCENT: 0, CE5_LUNAR_DESCENT: 0, CE4_ORBITAL_DESCENT: 0, CE4_ELLIPTICAL_APPROACH: 2, CE4_FULL_DESCENT: 3, CE4_HOVER_HDA: 6 }
 
 type Flight = Pick<LunarSimulation, 'config' | 'events' | 'state' | 'estimatedSchedule'>
 
 export function lunarDecisions({ config, events, state }: Omit<Flight, 'estimatedSchedule'>) {
   let stage = ENTRY[config.profile] - 1
-  let sampling = false
+  const phases = config.profile === 'CE5_FULL_MISSION' ? FULL : config.profile === 'CE5_ORBITAL_RENDEZVOUS' ? LOR
+    : config.profile === 'CE5_SURFACE_ASCENT' ? ASCENT : STACK_DESCENT
   return events.map(event => {
     if (event.code === 'PHASE') stage++
-    if (event.code === 'SAMPLING_START') sampling = true
-    const phase = event.code === 'OUTCOME' ? state.phase : sampling ? 'SURFACE_SAMPLING' as const
-      : event.code === 'GAMMA_CUTOFF' || event.code === 'FIRST_CONTACT' ? 'FREE_FALL_TOUCHDOWN' : (config.profile === 'CE5_SURFACE_ASCENT' ? ASCENT : DESCENT)[stage]
+    if (event.code === 'GAMMA_CUTOFF') stage = phases.indexOf('FREE_FALL_TOUCHDOWN')
+    if (event.code === 'SAMPLING_START') stage = phases.indexOf('SURFACE_SAMPLING')
+    const phase = event.code === 'OUTCOME' ? state.phase : phases[stage]
     return { ...event, phase }
   })
 }
@@ -38,7 +42,7 @@ export function lunarDecisions({ config, events, state }: Omit<Flight, 'estimate
 export function lunarTimeline(flight: Flight) {
   const { config, state, estimatedSchedule: schedule } = flight
   const actual = lunarDecisions(flight).filter(e => e.code === 'PHASE' || e.code === 'GAMMA_CUTOFF'
-    || e.code === 'SAMPLING_START' || e.code === 'OUTCOME' && !state.phase.startsWith('ASCENT_'))
+    || e.code === 'SAMPLING_START' || e.code === 'OUTCOME' && !state.phase.startsWith('ASCENT_') && !state.phase.startsWith('LOR_') && state.phase !== 'MISSION_COMPLETE')
     .map(({ phase, t }) => ({ phase, t, actual: true }))
   if (state.outcome) return actual
   if (schedule.ascentCutoffS !== undefined) {
@@ -46,8 +50,8 @@ export function lunarTimeline(flight: Flight) {
     return [...actual, ...ASCENT.slice(actual.length).map((phase, i) => ({ phase, t: times[actual.length + i], actual: false }))]
   }
   // Interpolate unscheduled handovers between the simulation's scan and cutoff gates.
-  const { deorbitIgnitionS, pdiIgnitionS, pitchUpS, hoverScanS, gammaCutoffS } = schedule
-  const stack = config.profile === 'CE5_LUNAR_DESCENT'
+  const { deorbitIgnitionS, pdiIgnitionS, pitchUpS, hoverScanS = 0, gammaCutoffS = 0 } = schedule
+  const stack = config.profile === 'CE5_LUNAR_DESCENT' || config.profile === 'CE5_FULL_MISSION'
   const settled = actual.find(node => node.phase === 'SURFACE_SAMPLING')?.t ?? gammaCutoffS + 2 + LUNAR_LIMITS.settlingS
   const estimates: Partial<Record<LunarPhase, number>> = {
     DEORBIT_BURN: deorbitIgnitionS, TRANSFER_COAST: (deorbitIgnitionS ?? 0) + (stack ? 20 : 7),
@@ -57,8 +61,22 @@ export function lunarTimeline(flight: Flight) {
     AVOIDANCE_TRANSLATE: hoverScanS + 1.5, SLOW_DESCENT: gammaCutoffS - 18,
     FREE_FALL_TOUCHDOWN: gammaCutoffS, SURFACE_SAMPLING: settled, TOUCHDOWN: settled + (stack ? 30 : 0),
   }
+  let phases = stack ? STACK_DESCENT : DESCENT
+  if (schedule.approachStartS !== undefined) {
+    const { approachStartS, launchS = 0, farStartS = 0 } = schedule
+    const plan = approachPlan(schedule.startM ?? 100)
+    const contact = approachStartS + plan.contactS
+    phases = stack ? FULL : LOR
+    Object.assign(estimates, {
+      ASCENT_PREFLIGHT: launchS, ASCENT_VERTICAL: launchS + LUNAR_ASCENT.ignitionS,
+      ASCENT_PITCH_TURN: launchS + LUNAR_ASCENT.turnS, ASCENT_ORBIT_INSERT: launchS + LUNAR_ASCENT.insertionS,
+      ASCENT_COAST: farStartS - LUNAR_ASCENT.coastS, LOR_FAR_PHASING: farStartS,
+      LOR_APPROACH: approachStartS, LOR_FINAL_CAPTURE: approachStartS + plan.holds.at(-1)!.departS,
+      LOR_CLAW_LOCK: contact, LOR_SAMPLE_TRANSFER: contact + 21, MISSION_COMPLETE: contact + 33,
+    })
+  }
   let eta = state.t
-  const upcoming = (stack ? STACK_DESCENT : DESCENT).slice(ENTRY[config.profile] + actual.length).map(phase => {
+  const upcoming = phases.slice(ENTRY[config.profile] + actual.length).map(phase => {
     eta = Math.max(eta + 0.5, estimates[phase]!)
     return { phase, t: eta, actual: false }
   })

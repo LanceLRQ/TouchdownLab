@@ -1,7 +1,7 @@
 import type { LunarVehicleId } from './lunarVehicles'
 import type { Quat, Vec3 } from '@/types'
 
-export const LUNAR_PROFILES = ['CE4_ORBITAL_DESCENT', 'CE4_ELLIPTICAL_APPROACH', 'CE4_FULL_DESCENT', 'CE4_HOVER_HDA', 'CE5_LUNAR_DESCENT', 'CE5_SURFACE_ASCENT'] as const
+export const LUNAR_PROFILES = ['CE4_ORBITAL_DESCENT', 'CE4_ELLIPTICAL_APPROACH', 'CE4_FULL_DESCENT', 'CE4_HOVER_HDA', 'CE5_FULL_MISSION', 'CE5_LUNAR_DESCENT', 'CE5_SURFACE_ASCENT', 'CE5_ORBITAL_RENDEZVOUS'] as const
 export type LunarProfileId = typeof LUNAR_PROFILES[number]
 export function isOrbitalLunarProfile(profile?: LunarProfileId): boolean {
   return profile !== undefined && profile !== 'CE4_HOVER_HDA'
@@ -26,6 +26,9 @@ export interface LunarCustomObstacle {
 export type LunarAscentGuidanceMode = 'EXPLICIT_ADAPTIVE' | 'OPEN_LOOP_PITCH'
 
 export interface LunarSimConfig {
+  readonly rendezvousStartM?: 100 | 5000
+  readonly rendezvousLateralOffsetM?: number
+  readonly rendezvousAttitudeOffsetDeg?: number
   readonly ascentGuidance?: LunarAscentGuidanceMode
   readonly padTiltDeg?: number
   readonly ascentThrustBiasPct?: number
@@ -45,7 +48,9 @@ export type LunarPhase = 'ORBIT_COAST' | 'DEORBIT_BURN' | 'TRANSFER_COAST'
   | 'APPROACH_DESCENT' | 'HOVER_SCAN' | 'AVOIDANCE_TRANSLATE' | 'SLOW_DESCENT'
   | 'FREE_FALL_TOUCHDOWN' | 'SURFACE_SAMPLING' | 'TOUCHDOWN' | 'FAILED'
   | 'ASCENT_PREFLIGHT' | 'ASCENT_VERTICAL' | 'ASCENT_PITCH_TURN' | 'ASCENT_ORBIT_INSERT' | 'ASCENT_COAST'
+  | 'LOR_FAR_PHASING' | 'LOR_APPROACH' | 'LOR_FINAL_CAPTURE' | 'LOR_CLAW_LOCK' | 'LOR_SAMPLE_TRANSFER' | 'MISSION_COMPLETE'
 export type LunarOutcome = 'SAFE_TOUCHDOWN' | 'HARD_LANDING' | 'NOZZLE_STRIKE' | 'TIP_OVER' | 'PROPELLANT_EXHAUSTED' | 'PAD_TILT_EXCEEDED'
+  | 'DOCKING_COMPLETE' | 'CAPTURE_MISSED' | 'RENDEZVOUS_COLLISION'
   | 'ASCENT_INSERTION_OK' | 'ASCENT_INSERTION_FAILED'
 
 export type LidarFlag = 'VALID' | 'OCCLUDED' | 'OUT_OF_RANGE'
@@ -136,6 +141,8 @@ export interface LunarDecision {
   readonly code: 'DEORBIT_IGNITION' | 'DEORBIT_CUTOFF' | 'PDI_IGNITION'
     | 'PHASE' | 'SCAN_100' | 'SCAN_45' | 'TARGET_SELECTED' | 'RETARGET_DIVERT' | 'TARGET_CONFIRMED'
     | 'NO_TARGET' | 'GAMMA_CUTOFF' | 'FIRST_CONTACT' | 'OUTCOME' | 'COARSE_SCAN' | 'COARSE_TARGET_SELECTED'
+    | 'LOR_BURN' | 'SENSOR_HANDOVER' | 'HOLD_POINT' | 'CLAW_CAPTURE' | 'CLAW_ALIGNED' | 'CLAW_LOCKED'
+    | 'SAMPLE_TRANSFERRED' | 'MISSION_COMPLETE'
     | 'UNLOCK_IGNITION' | 'VERTICAL_LEVELED' | 'PITCH_TURN_START' | 'EXPLICIT_GUIDANCE_ENGAGED' | 'OPEN_LOOP_ENGAGED' | 'MECO_ORBIT_INSERT'
     | 'SAMPLING_START' | 'DRILL_DONE' | 'SCOOP_DONE' | 'FLAG_DEPLOYED' | 'SAMPLING_COMPLETE'
   readonly reason: readonly [zh: string, en: string]
@@ -195,7 +202,31 @@ export interface LunarAscentTelemetry {
   readonly levelResidualRad?: number
 }
 
+export interface LunarRendezvous {
+  readonly stage: 'FAR_PHASING' | 'APPROACH' | 'FINAL_CAPTURE' | 'CAPTURE' | 'ALIGN' | 'LOCK' | 'SAMPLE_TRANSFER' | 'COMPLETE'
+  readonly sensor: 'MICROWAVE' | 'LIDAR' | 'OPTICAL' | 'MECHANICAL'
+  readonly rangeM: number
+  readonly closingRateMps: number
+  readonly lateralErrorM: number
+  readonly attitudeErrorRad: number
+  readonly holdPointM?: number
+  readonly burnIndex?: number
+  readonly burnTotal?: number
+  readonly burnPositions?: readonly Vec3[]
+  readonly orbiterPosition: Vec3
+  readonly orbiterAttitude: Quat
+  /** LVLH: along track, cross track, radial out. Origin at the capture plane. */
+  readonly relativePosition: Vec3
+  readonly relativeVelocity: Vec3
+  readonly clawProgress: number
+  readonly transferMm: number
+  readonly docked: boolean
+  readonly farSkipped?: boolean
+  readonly contact?: { readonly lateralM: number; readonly axialMps: number }
+}
+
 export interface LunarTelemetrySample {
+  readonly rendezvous?: LunarRendezvous
   readonly ascent?: LunarAscentTelemetry
   readonly t: number
   readonly phase: LunarPhase
@@ -219,6 +250,7 @@ export interface LunarReferenceOrbits {
 }
 
 export interface LunarRenderFrame {
+  readonly rendezvous?: LunarRendezvous
   readonly ascent?: LunarAscentTelemetry & {
     readonly padPosition: Vec3
     readonly padAttitude: Quat

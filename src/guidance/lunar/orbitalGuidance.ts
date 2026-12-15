@@ -37,7 +37,7 @@ export function createOrbitalPlan({ profile, initialPropellantKg }: LunarSimConf
   const circularSpeed = Math.sqrt(mu / ra)
   const deltaV = circularSpeed - Math.sqrt(mu * (2 / ra - 1 / a))
   const exhaustVelocity = G0 * mainEngine.ispS
-  const circular = profile === spec.profile
+  const circular = profile === spec.profile || profile === 'CE5_LUNAR_DESCENT'
   const burnFuel = circular ? (spec.dryMassKg + initialPropellantKg) * (1 - Math.exp(-deltaV / exhaustVelocity)) : 0
   const burnDuration = burnFuel * exhaustVelocity / mainEngine.maxN
   const descent = createFullDescentPlan(initialPropellantKg - burnFuel, undefined, spec)

@@ -11,9 +11,9 @@ const { ascender, footpadZ, ascenderOffsetM } = CHANGE5_SPEC
 const { engine, rcs } = ascender
 const up = V.create(0, 0, 1)
 
-export function createAscentPad(terrain: TerrainField, heading: Vec3, padTiltRad: number, propellantKg: number) {
-  const padPosition = V.create(0, 0, terrain.heightAt(0, 0) - footpadZ)
-  const padAttitude = Q.fromAxisAngle(V.cross(up, heading), padTiltRad)
+export function createAscentPad(terrain: TerrainField, heading: Vec3, padTiltRad: number, propellantKg: number, landed?: LunarState) {
+  const padPosition = landed?.position ?? V.create(0, 0, terrain.heightAt(0, 0) - footpadZ)
+  const padAttitude = landed?.attitude ?? Q.fromAxisAngle(V.cross(up, heading), padTiltRad)
   const position = V.add(padPosition, Q.rotate(padAttitude, V.scale(up, ascenderOffsetM)))
   const initial: LunarState = {
     t: 0, phase: 'ASCENT_PREFLIGHT', position, attitude: padAttitude, velocity: V.zero(), angularVelocity: V.zero(),
@@ -23,7 +23,7 @@ export function createAscentPad(terrain: TerrainField, heading: Vec3, padTiltRad
   // Fit the stationary feet to the DEM along the tilted struts. These offsets
   // describe the launch site's setup, independent of touchdown damper stroke.
   const vertical = Q.rotate(padAttitude, up)
-  const legOffsets = LUNAR_FOOT_ANGLES.map(angle => {
+  const legOffsets = landed?.legs.map(leg => leg.compressionM) ?? LUNAR_FOOT_ANGLES.map(angle => {
     const { footpadRadiusM: r } = CHANGE5_SPEC
     const foot = V.add(padPosition, Q.rotate(padAttitude, V.create(r * Math.cos(angle), r * Math.sin(angle), footpadZ)))
     let offset = 0

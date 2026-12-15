@@ -1,7 +1,7 @@
 import type { LunarOutcome, LunarRenderFrame } from '@/core/lunar/types'
 import { clamp } from '@/core/math'
 
-export interface LunarAudioFrame extends Pick<LunarRenderFrame, 't' | 'mainThrottle' | 'rcsThrottle' | 'legCompression' | 'sampling' | 'ascent'> {
+export interface LunarAudioFrame extends Pick<LunarRenderFrame, 't' | 'mainThrottle' | 'rcsThrottle' | 'legCompression' | 'sampling' | 'ascent' | 'rendezvous'> {
   readonly paused: boolean
   readonly timeScale: number
   readonly outcome?: LunarOutcome
@@ -45,6 +45,8 @@ function createGraph(context: AudioContext) {
   const valve = buffer(.13, 360, .55)
   const rcs = buffer(.055, 1450, .7)
   const release = buffer(.19, 830, 1.2)
+  const click = buffer(.17, 1120, .86)
+  const chime = buffer(.5, 880, .02)
   const impact = buffer(.36, 92, .65)
   function pulse(sound: AudioBuffer, strength: number, rate = 1) {
     const source = context.createBufferSource()
@@ -56,7 +58,7 @@ function createGraph(context: AudioContext) {
     source.onended = () => { source.disconnect(); gain.disconnect() }
     source.start()
   }
-  return { context, output, engine, shell, hum, noise, valve, rcs, impact, release, pulse }
+  return { context, output, engine, shell, hum, noise, valve, rcs, impact, release, click, chime, pulse }
 }
 
 export function createLunarAudio() {
@@ -110,12 +112,19 @@ export function createLunarAudio() {
     const drilling = stage === 'DRILL'
     const moving = stage === 'SCOOP' || stage === 'FLAG'
     if (stage && stage !== last?.sampling?.stage && !outcome) pulse(valve, .09, stage === 'FLAG' ? 1.6 : .85)
-    const frequency = drilling ? 63 + 6 * Math.sin(t * 42)
+    const docking = input.rendezvous?.stage
+    if (docking !== last?.rendezvous?.stage) {
+      if (docking === 'ALIGN') pulse(graph.click, .38)
+      if (docking === 'SAMPLE_TRANSFER') pulse(impact, .46, .74)
+      if (docking === 'COMPLETE') pulse(graph.chime, .26)
+    }
+    const servo = docking === 'ALIGN'
+    const frequency = servo ? 103 + 8 * Math.sin(3 * t) : drilling ? 63 + 6 * Math.sin(t * 42)
       : ascending ? 78 + 67 * Math.min(mainThrottle, 1)
         : moving ? 250 + 52 * Math.sin(t * 3) : 55 + 55 * mainThrottle
     hum.frequency.setTargetAtTime(frequency, now, .08)
     shell.frequency.setTargetAtTime(ascending ? frequency * 5.4 : frequency, now, .08)
-    const gain = drilling ? .075 + .02 * Math.sin(t * 76) : moving ? .018 : burning ? .04 + .11 * mainThrottle : 0
+    const gain = servo ? .055 : drilling ? .075 + .02 * Math.sin(t * 76) : moving ? .018 : burning ? .04 + .11 * mainThrottle : 0
     engine.gain.setTargetAtTime(outcome ? 0 : gain, now, .045)
 
     const magnitude = Math.min(1, Math.hypot(rcsThrottle.x, rcsThrottle.y, rcsThrottle.z))
@@ -131,7 +140,7 @@ export function createLunarAudio() {
     })
     if (outcome) {
       audible = false
-      if (outcome === 'HARD_LANDING' || outcome === 'NOZZLE_STRIKE' || outcome === 'TIP_OVER') pulse(impact, .55, .6)
+      if (outcome === 'HARD_LANDING' || outcome === 'NOZZLE_STRIKE' || outcome === 'TIP_OVER' || outcome === 'RENDEZVOUS_COLLISION') pulse(impact, .55, .6)
       // Let the final transient decay before fading the bus.
       graph.output.gain.setTargetAtTime(0, now + .14, .055)
     }

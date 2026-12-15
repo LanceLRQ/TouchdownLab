@@ -33,6 +33,14 @@ export function createLunarSpecModal() {
         [['激光精避障', 'LiDAR fine avoidance'], `100 m · ${lidar.resolution} × ${lidar.resolution} · ${lidar.durationS} s`],
         [['γ 关机高度', 'Gamma cutoff altitude'], LUNAR_LIMITS.gammaCutoffM + ' m'],
       ]],
+      ...(id === 'CHANGE5' ? [[['环月交会与样品转移', 'Lunar rendezvous and transfer'], [
+        [['上升器 / 推进剂', 'Ascender / propellant'], '760 kg / 400 kg'],
+        [['入轨 / 轨返等待轨', 'Insertion / orbiter'], '15 × 180 km / 200 km'],
+        [['四次远程导引', 'Four phasing burns'], 'B1–B4 · ~54 h'],
+        [['停泊点', 'Hold points'], '5000 → 1000 → 100 → 30 → 18 m'],
+        [['K 型三抱爪', 'Three K-type claws'], '1 + 10 + 10 s'],
+        [['样品转移', 'Sample transfer'], '626 mm / 1,731 g'],
+      ]]] as const : []),
     ]
     for (const [title, rows] of groups) {
       const section = el('section', 'ui-doc-card')

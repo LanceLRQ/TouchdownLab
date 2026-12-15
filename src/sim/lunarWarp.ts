@@ -1,14 +1,21 @@
 import { LUNAR_ASCENT } from '@/core/lunar/lunarConstants'
 import type { LunarAscentGuidanceMode, LunarProfileId } from '@/core/lunar/types'
+import { PHASING_BURNS_S } from '@/physics/lunar/rendezvousDynamics'
+import { approachPlan } from '@/guidance/lunar/rendezvousGuidance'
 import type { AlarmPreset } from './alarmClock'
 
 export type LunarSchedule = {
+  readonly launchS?: number
+  readonly farStartS?: number
+  readonly approachStartS?: number
+  readonly startM?: 5000 | 100
   readonly deorbitIgnitionS?: number
   readonly pdiIgnitionS?: number
   readonly pitchUpS?: number
   readonly coarseScanS?: number
 } & (
   | { readonly ascentCutoffS: number; readonly guidanceMode: LunarAscentGuidanceMode; readonly hoverScanS?: never; readonly gammaCutoffS?: never }
+  | { readonly approachStartS: number; readonly ascentCutoffS?: never; readonly hoverScanS?: never; readonly gammaCutoffS?: never }
   | { readonly ascentCutoffS?: never; readonly hoverScanS: number; readonly gammaCutoffS: number }
 )
 
@@ -17,6 +24,7 @@ const descent = [...hover, 32]
 // 月球及后续火星 EDL 等行星着陆任务统一以 64× 为最高加速上限。
 const approach = [...descent, 64]
 export const LUNAR_RATES: Record<LunarProfileId, readonly number[]> = {
+  CE5_ORBITAL_RENDEZVOUS: approach, CE5_FULL_MISSION: approach,
   CE4_HOVER_HDA: hover, CE4_FULL_DESCENT: descent,
   CE4_ELLIPTICAL_APPROACH: approach, CE4_ORBITAL_DESCENT: approach, CE5_LUNAR_DESCENT: approach, CE5_SURFACE_ASCENT: approach,
 }
@@ -43,8 +51,30 @@ export function lunarAlarms(schedule: LunarSchedule): AlarmPreset[] {
     alarms.push({ timeS: schedule.pitchUpS, label: '快速调整', labelEn: 'Pitch-up' },
       { timeS: schedule.coarseScanS, label: '2 km 光学粗避障', labelEn: '2 km optical avoidance' })
   }
-  alarms.push({ timeS: schedule.hoverScanS, label: '100 m 激光精避障', labelEn: '100 m LiDAR avoidance' },
-    { timeS: schedule.gammaCutoffS, label: '4 m 关机', labelEn: '4 m engine cutoff', terminalHold: true })
+  if (schedule.hoverScanS !== undefined) alarms.push({ timeS: schedule.hoverScanS, label: '100 m 激光精避障', labelEn: '100 m LiDAR avoidance' },
+    { timeS: schedule.gammaCutoffS, label: '4 m 关机', labelEn: '4 m engine cutoff', terminalHold: schedule.launchS === undefined })
+  const { launchS, farStartS, approachStartS } = schedule
+  if (launchS !== undefined && farStartS !== undefined) {
+    alarms.push({ timeS: launchS - 30, label: '双采样与展旗', labelEn: 'Sampling and flag', holdS: 30 },
+      { timeS: launchS + LUNAR_ASCENT.ignitionS, label: '3000 N 点火离台', labelEn: 'Liftoff', holdS: 15 },
+      { timeS: farStartS - LUNAR_ASCENT.coastS, label: '关机入轨', labelEn: 'Insertion cutoff' })
+    PHASING_BURNS_S.forEach((offset, i) => alarms.push({
+      timeS: farStartS + offset, label: '远程导引 B' + (i + 1), labelEn: 'Phasing B' + (i + 1), holdS: 5,
+    }))
+  }
+  if (approachStartS !== undefined) {
+    const plan = approachPlan(schedule.startM ?? 100)
+    for (const hold of plan.holds) {
+      const timeS = approachStartS + hold.arriveS
+      if (timeS === 0) {
+        start.label += ' · ' + hold.point + ' m 停泊'
+        start.labelEn += ' · ' + hold.point + ' m hold'
+      } else alarms.push({ timeS, label: hold.point + ' m 停泊', labelEn: hold.point + ' m hold' })
+    }
+    const contact = approachStartS + plan.contactS
+    alarms.push({ timeS: contact, label: '三抱爪捕获', labelEn: 'Claw capture', holdS: 21 },
+      { timeS: contact + 21, label: '样品转移', labelEn: 'Sample transfer', terminalHold: true })
+  }
   return [
     start,
     ...alarms.map(alarm => ({ ...alarm, holdScale: .4 })),

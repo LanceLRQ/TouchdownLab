@@ -177,7 +177,7 @@ export class LunarPlume {
       this.core.material.opacity = (0.64 + 0.15 * braking) * Math.sqrt(throttle)
     }
     const { x, y, z } = frame.rcsThrottle
-    const demandAxes = frame.ascent ? { x: (x + y) * Math.SQRT1_2, y: (y - x) * Math.SQRT1_2, z } : frame.rcsThrottle
+    const demandAxes = frame.ascent || frame.rendezvous ? { x: (x + y) * Math.SQRT1_2, y: (y - x) * Math.SQRT1_2, z } : frame.rcsThrottle
     for (const mount of this.rcs) {
       const { axis, polarity, ratedN, name, jet } = mount
       const demand = polarity * demandAxes[axis]
@@ -185,7 +185,7 @@ export class LunarPlume {
       const pulse = (frame.t * (ratedN === 150 ? 8 : 12)) % 1
       jet.visible = pulse < duty
       if (!jet.visible) continue
-      const nozzle = frame.ascent ? mount.pod : this.model?.getAssetNozzlePose(name) ?? mount
+      const nozzle = frame.ascent || frame.rendezvous ? mount.pod : this.model?.getAssetNozzlePose(name) ?? mount
       jet.position.copy(nozzle.position)
       jet.quaternion.copy(nozzle.rotation)
       const length = 0.65 + 0.35 * duty

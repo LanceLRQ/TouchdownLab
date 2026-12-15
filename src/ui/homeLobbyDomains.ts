@@ -57,6 +57,17 @@ export const ASTEROID_PROFILES = [
 export const LUNAR_PROFILE_DETAILS: Record<LunarProfileId, {
   label: BilingualText; description: BilingualText; propellantRangeKg: readonly [number, number]
 }> = {
+  CE5_FULL_MISSION: {
+    label: ['200 km 全流程采样返回', '200 km Full Sample Return'],
+    description: ['吕姆克山着陆 → 表钻采样 → 月面起飞 → 环月交会对接与样品转移',
+      'Mons Rümker landing → sampling → ascent → orbital docking and sample transfer'],
+    propellantRangeKg: [1900, 2100],
+  },
+  CE5_ORBITAL_RENDEZVOUS: {
+    label: ['环月交会对接 · 抱爪捕获', 'Lunar Orbit Rendezvous'],
+    description: ['自主逼近 → 21 s 三抱爪捕获 → 626 mm 样品转移', 'Approach → 21 s claw capture → 626 mm sample transfer'],
+    propellantRangeKg: [25, 25],
+  },
   CE5_SURFACE_ASCENT: {
     label: ['月面起飞与入轨', 'Lunar Surface Ascent'],
     description: ['3000 N 无塔架起飞 → 垂直调平 → 程序转弯 → 15 × 180 km 入轨',
@@ -116,7 +127,7 @@ const CHANGE5_VEHICLE = {
   name: ['嫦娥五号着上组合体', "Chang'e-5 Stack"],
   manufacturer: CNSA,
   artwork: { src: change5Thumbnail },
-  annotation: ['2 剖面', '2 profiles'],
+  annotation: ['4 剖面', '4 profiles'],
   site: ['风暴洋北部 · 吕姆克山北（天船基地）', 'North of Mons Rümker · Statio Tianchuan'],
   coordinates: '43.058°N · 51.916°W',
   specs: [

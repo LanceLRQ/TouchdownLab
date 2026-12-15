@@ -23,9 +23,14 @@ const rp = MOON_BODY.equatorialRadius + LUNAR_FULL_DESCENT.initialAltitudeM
 const a = (rp + MOON_BODY.equatorialRadius + orbit.altitudeM) / 2
 
 export const CHANGE5_SPEC = {
-  id: 'CHANGE5', profile: 'CE5_LUNAR_DESCENT', body: MOON_BODY,
+  id: 'CHANGE5', profile: 'CE5_FULL_MISSION', body: MOON_BODY,
   site: { latitudeDeg: 43.058, longitudeDeg: -51.916 },
   terrainPreset: 'MONS_RUMKER_MARE', commMode: 'DIRECT_DSN',
+  rendezvous: {
+    orbitAltitudeM: 200_000, farPhasingBurns: 4, farDurationS: 140, holdPointsM: [5000, 1000, 100, 30, 18],
+    approachSpeedMps: .15, clawCaptureS: 1, clawAlignS: 10, clawLockS: 10, transferDurationS: 12, transferStrokeMm: 626,
+    captureTol: { lateralM: .12, axialMinMps: .05, axialMaxMps: .25, lateralSpeedMps: .05, attitudeRad: 3.5 * DEG },
+  },
   ascenderOffsetM: 1.31,
   ascender: {
     dryMassKg: 360, initialPropellantKg: 400,

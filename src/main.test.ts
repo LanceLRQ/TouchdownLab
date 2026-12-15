@@ -1523,6 +1523,19 @@ it('月球域懒加载场景，大厅确认布障后直接运行，退出时交�
   expect(document.querySelector('.lunar-hud')).toBeNull()
 })
 
+it.each(['CE5_FULL_MISSION', 'CE5_ORBITAL_RENDEZVOUS'] as const)('直接打开 %s，返回整备保留剖面', async profile => {
+  history.replaceState(null, '', '#/mission/' + profile)
+  await import('./main')
+  renderFrame()
+  await vi.waitFor(() => expect(lunarScene.render).toHaveBeenCalled(), { timeout: 3_000 })
+  expect(lunarScene.render.mock.lastCall![0]).toMatchObject({ profile, vehicle: 'CHANGE5', t: 0,
+    phase: profile === 'CE5_FULL_MISSION' ? 'ORBIT_COAST' : 'LOR_APPROACH' })
+  get<HTMLButtonElement>('.lunar-top .ui-top__return').click()
+  expect(location.hash).toBe('#/home/' + profile)
+  prepare()
+  expect(get('.lunar-lobby [aria-pressed="true"][data-profile]').dataset.profile).toBe(profile)
+})
+
 it('嫦娥五号起飞直达后可返回整备并切换回着陆剖面', async () => {
   history.replaceState(null, '', '#/mission/CE5_SURFACE_ASCENT')
   await import('./main')

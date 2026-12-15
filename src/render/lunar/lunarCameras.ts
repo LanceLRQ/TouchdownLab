@@ -7,7 +7,7 @@ import type { Change4Model } from './change4Model'
 import { LUNAR_HDA_LAYER, LUNAR_OPTICAL_VOLUME_LAYER } from './hdaVisualizer'
 import { horizonHeight, LUNAR_HORIZON_EDGE_M } from './lunarSurface'
 
-export type LunarCameraMode = 'FOLLOW' | 'LCAM' | 'HEATMAP' | 'SURFACE' | 'ORBIT' | 'PAD_LOOKBACK' | 'SPLIT'
+export type LunarCameraMode = 'FOLLOW' | 'LCAM' | 'HEATMAP' | 'SURFACE' | 'ORBIT' | 'PAD_LOOKBACK' | 'DOCKING_OPTICAL' | 'SPLIT'
 type SingleMode = Exclude<LunarCameraMode, 'SPLIT'>
 type View = { camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; viewport: Viewport; mode: SingleMode }
 
@@ -52,18 +52,39 @@ export function aimPadCamera(camera: THREE.PerspectiveCamera, frame: LunarRender
   camera.updateProjectionMatrix()
 }
 
+export function aimDockingCamera(camera: THREE.PerspectiveCamera, frame: LunarRenderFrame,
+  anchor: THREE.Vector3, yaw: number, pitch: number, zoom: number) {
+  const { orbiterPosition: p, orbiterAttitude: q, rangeM, lateralErrorM } = frame.rendezvous!
+  const orientation = new THREE.Quaternion(q.x, q.z, -q.y, q.w)
+  const axis = new THREE.Vector3(0, -1, 0).applyQuaternion(orientation)
+  camera.position.set(p.x, p.z, -p.y).sub(anchor).addScaledVector(axis, -2.48)
+  camera.up.set(1, 0, 0).applyQuaternion(orientation)
+  camera.lookAt(axis.add(camera.position))
+  camera.rotateY(yaw)
+  camera.rotateX(pitch)
+  const halfHeight = Math.max(1.35, 1 + lateralErrorM, Math.min(5.6, rangeM * .16))
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfHeight * zoom / (rangeM + 1.46)))
+  camera.near = .08
+  camera.far = 6_000_000
+  camera.updateProjectionMatrix()
+}
+
 export class LunarCameraRig {
   private readonly follow = perspective(43)
   private readonly lcam = perspective(56, false)
   private readonly surface = perspective(39, false)
   private readonly orbit = perspective(43)
+  private readonly optical = perspective(45, false)
   private readonly pad = perspective(46, false)
   private readonly heatmap = new THREE.OrthographicCamera(-32, 32, 32, -32, 0.1, 300)
   private readonly listeners = new AbortController()
   private pointer?: { id: number; x: number; y: number }
+  private adjustableLcam = false
   private readonly offsets = {
+    LCAM: { yaw: 0, pitch: 0, zoom: 1 },
     FOLLOW: { yaw: 0, pitch: 0, zoom: 1 },
     SURFACE: { yaw: 0, pitch: 0, zoom: 1 },
+    DOCKING_OPTICAL: { yaw: 0, pitch: 0, zoom: 1 },
     PAD_LOOKBACK: { yaw: 0, pitch: 0, zoom: 1 },
     ORBIT: { yaw: 0, pitch: 0, zoom: 1 },
   }
@@ -72,7 +93,7 @@ export class LunarCameraRig {
   private readonly highFollow = new THREE.Vector3()
   private readonly lcamLook = new THREE.Vector3()
   private readonly cameras = {
-    PAD_LOOKBACK: this.pad, FOLLOW: this.follow, LCAM: this.lcam, HEATMAP: this.heatmap, SURFACE: this.surface, ORBIT: this.orbit,
+    DOCKING_OPTICAL: this.optical, PAD_LOOKBACK: this.pad, FOLLOW: this.follow, LCAM: this.lcam, HEATMAP: this.heatmap, SURFACE: this.surface, ORBIT: this.orbit,
   }
   private readonly full: Viewport = { x: 0, y: 0, width: 1, height: 1 }
   private readonly left: Viewport = { ...this.full }
@@ -118,7 +139,7 @@ export class LunarCameraRig {
   }
 
   private get offset() {
-    if (this.mode === 'LCAM' || this.mode === 'HEATMAP') return
+    if (this.mode === 'LCAM' && !this.adjustableLcam || this.mode === 'HEATMAP') return
     return this.offsets[this.mode === 'SPLIT' ? 'FOLLOW' : this.mode]
   }
 
@@ -170,6 +191,40 @@ export class LunarCameraRig {
   }
 
   update(frame: LunarRenderFrame, terrain: Pick<TerrainField, 'heightAt'>, anchor = new THREE.Vector3(), showingGhosts = false): void {
+    this.adjustableLcam = frame.profile === 'CE5_FULL_MISSION'
+    const rv = frame.rendezvous
+    if (rv && this.mode === 'DOCKING_OPTICAL') {
+      const offset = this.offsets.DOCKING_OPTICAL
+      offset.zoom = THREE.MathUtils.clamp(offset.zoom, .35, 2)
+      aimDockingCamera(this.optical, frame, anchor, offset.yaw, offset.pitch, offset.zoom)
+      return
+    }
+    if (rv && this.mode === 'FOLLOW' && rv.stage !== 'FAR_PHASING') {
+      const offset = this.offsets.FOLLOW
+      offset.pitch = THREE.MathUtils.clamp(offset.pitch, -1.42, 1.1)
+      offset.zoom = THREE.MathUtils.clamp(offset.zoom, .45, 6)
+      const q = rv.orbiterAttitude
+      const orientation = new THREE.Quaternion(q.x, q.z, -q.y, q.w)
+      const approach = THREE.MathUtils.smoothstep(rv.rangeM, 0, 18)
+      const wide = THREE.MathUtils.smoothstep(rv.rangeM, 0, 2)
+      const distance = (3.6 + 9 * wide + 2 * approach) * offset.zoom * Math.max(1, 1.35 / this.follow.aspect)
+      const portrait = 1 - THREE.MathUtils.smoothstep(this.follow.aspect, .45, 1.45)
+      const bearing = offset.yaw - .16 - (.98 + .29 * portrait) * approach
+      // At contact look between claws 0 and 1 to keep the moving canister in view.
+      const elevation = THREE.MathUtils.clamp(offset.pitch + .28 + .73 * (1 - wide), -1.55, 1.55)
+      const p = frame.position
+      this.target.set(0, 1.2 + Math.min(4, .45 * rv.rangeM), 0).applyQuaternion(orientation)
+        .add(new THREE.Vector3(p.x, p.z, -p.y).sub(anchor))
+      this.follow.position.set(Math.sin(elevation), Math.cos(elevation) * Math.sin(bearing), Math.cos(elevation) * Math.cos(bearing))
+        .applyQuaternion(orientation).multiplyScalar(distance).add(this.target)
+      this.follow.up.set(1, 0, 0).applyQuaternion(orientation)
+      this.follow.lookAt(this.target)
+      this.follow.near = .03
+      this.follow.far = 6_000_000
+      this.follow.fov = 45
+      this.follow.updateProjectionMatrix()
+      return
+    }
     if (this.mode === 'PAD_LOOKBACK' && frame.ascent) {
       const offset = this.offsets.PAD_LOOKBACK
       offset.zoom = THREE.MathUtils.clamp(offset.zoom, .35, 2)
@@ -229,7 +284,7 @@ export class LunarCameraRig {
       this.orbit.position.add(this.target)
     }
     const offset = this.offset
-    if (offset) {
+    if (offset && this.mode !== 'LCAM') {
       const camera = this.mode === 'ORBIT' ? this.orbit : this.mode === 'SURFACE' ? this.surface : this.follow
       // 每帧在默认取景的切平面上叠加用户输入，锚点平移不会累积到视角。
       const arm = camera.position.sub(this.target)
@@ -267,6 +322,11 @@ export class LunarCameraRig {
         this.lcam.up.lerp(this.highFollow.set(0, 0, -1), nadir).normalize()
       }
       this.lcam.lookAt(this.lcamLook.add(this.lcam.position))
+      if (this.mode === 'LCAM' && offset) {
+        offset.zoom = THREE.MathUtils.clamp(offset.zoom, .35, 1.6)
+        this.lcam.rotateY(offset.yaw)
+        this.lcam.rotateX(offset.pitch)
+      }
     }
     if (this.mode === 'HEATMAP') {
       const coarse = frame.phase === 'COARSE_AVOIDANCE'
@@ -293,7 +353,7 @@ export class LunarCameraRig {
     for (const { camera } of this.getActiveCameras()) {
       if (!(camera instanceof THREE.PerspectiveCamera)) continue
       const fov = globe ? THREE.MathUtils.radToDeg(2 * Math.atan(.11 / Math.min(1, camera.aspect)))
-        : camera === this.follow ? 43 + 9 * high : camera === this.lcam ? 56 - 12 * high : camera === this.orbit ? 43 : camera.fov
+        : camera === this.follow ? 43 + 9 * high : camera === this.lcam ? (56 - 12 * high) * (this.mode === 'LCAM' ? offset?.zoom ?? 1 : 1) : camera === this.orbit ? 43 : camera.fov
       const clipNear = globe ? 1000 : near
       const clipFar = globe ? this.orbit.position.distanceTo(this.target) + 2_100_000 : far
       if (camera.near === clipNear && camera.far === clipFar && camera.fov === fov) continue

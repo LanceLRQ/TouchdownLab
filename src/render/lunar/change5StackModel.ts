@@ -209,9 +209,17 @@ export class Change5StackModel {
     this.flag.scale.x = Math.max(.001, smoothstep(f, .38, 1))
   }
 
-  update(frame: Pick<LunarRenderFrame, 'position' | 'attitude' | 'legCompression' | 'sampling' | 'ascent'>) {
+  update(frame: Pick<LunarRenderFrame, 'position' | 'attitude' | 'legCompression' | 'sampling' | 'ascent' | 'rendezvous'>) {
     const { position, attitude, ascent } = frame
     const { object, landerGroup, ascenderGroup } = this
+    landerGroup.visible = !frame.rendezvous
+    if (frame.rendezvous) {
+      object.position.set(position.x, position.z, -position.y)
+      object.quaternion.set(attitude.x, attitude.z, -attitude.y, attitude.w)
+      ascenderGroup.position.setScalar(0)
+      ascenderGroup.quaternion.identity()
+      return
+    }
     if (ascent) {
       // The scene applies -anchor once to the common, unrotated root.
       object.position.setScalar(0)

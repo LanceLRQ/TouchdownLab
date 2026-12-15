@@ -90,6 +90,31 @@ describe('月球机位输入', () => {
   }
 
   const plane = createFlatPadTerrain()
+  it('光学靶标镜头支持拖拽、滚轮和独立复位', () => {
+    const { rig, pointer, wheel } = setup()
+    rig.setMode('DOCKING_OPTICAL')
+    const snapshot: LunarRenderFrame = { ...frame, profile: 'CE5_ORBITAL_RENDEZVOUS', rendezvous: {
+      stage: 'APPROACH', sensor: 'OPTICAL', rangeM: 30, closingRateMps: 0, lateralErrorM: 0, attitudeErrorRad: 0,
+      orbiterPosition: V.zero(), orbiterAttitude: Q.identity(), relativePosition: V.create(30), relativeVelocity: V.zero(),
+      clawProgress: 0, transferMm: 0, docked: false,
+    } }
+    rig.update(snapshot, plane)
+    const camera = rig.getActiveCameras()[0].camera as THREE.PerspectiveCamera
+    const first = camera.quaternion.clone(), fov = camera.fov
+    pointer('pointerdown')
+    pointer('pointermove', 120, 95)
+    pointer('pointerup')
+    expect(wheel(-80)).toBe(true)
+    rig.update(snapshot, plane)
+    expect(camera.fov).toBeLessThan(fov)
+    expect(camera.quaternion.angleTo(first)).toBeGreaterThan(.1)
+    rig.reset()
+    rig.update(snapshot, plane)
+    expect(camera.quaternion.angleTo(first)).toBeCloseTo(0)
+    expect(camera.fov).toBe(fov)
+    rig.dispose()
+  })
+
   it('着陆器回望机位在地形上方追踪，上升、旋转和镜头缩放相互独立', () => {
     const { rig, pointer, wheel } = setup()
     rig.setMode('PAD_LOOKBACK')
@@ -692,4 +717,48 @@ it('幽灵俯瞰覆盖完整 200 m 下降和原点 ±35 m 靶区', () => {
   expect(camera.top).toBeGreaterThanOrEqual(35)
   expect(camera.position.y).toBeGreaterThan(200)
   rig.dispose()
+})
+
+it('交会镜头跟踪双体、切换光学相机，离开交会后恢复着上组合体', () => {
+  const scene = new THREE.Scene(), sun = new THREE.DirectionalLight()
+  const controller = new LunarSceneController({
+    scene, sun, shadowRig: new ShadowRig(sun, new THREE.Vector3(1, 1, 0)),
+    renderer: { shadowMap: {} } as THREE.WebGLRenderer,
+    setNightMode: vi.fn(), setLightingProfile: vi.fn(), setQuality: vi.fn(),
+    steelEnvironment: vi.fn(), resize: vi.fn(), dispose: vi.fn(),
+  }, { renderViewport: vi.fn(), releaseSlotsFrom: vi.fn(), setQuality: vi.fn(), dispose: vi.fn() })
+  controller.resize(1100, 700)
+  const attitude = Q.fromAxisAngle(V.create(0, 1, 0), -Math.PI / 2)
+  const rendezvous = {
+    stage: 'APPROACH', sensor: 'LIDAR', rangeM: 100, closingRateMps: 0, lateralErrorM: 0, attitudeErrorRad: 0,
+    orbiterPosition: V.create(0, 0, 200000), orbiterAttitude: attitude, relativePosition: V.create(100), relativeVelocity: V.zero(),
+    clawProgress: 0, transferMm: 0, docked: false,
+  } as const
+  const current = { ...frame, vehicle: 'CHANGE5', phase: 'LOR_APPROACH', profile: 'CE5_ORBITAL_RENDEZVOUS',
+    altitudeM: 200000, position: V.create(100, 0, 200000), attitude, rendezvous } as const
+  controller.render(current)
+  expect(scene.getObjectByName('CE5_LANDER')!.visible).toBe(false)
+  const orbiter = scene.getObjectByName('CE5_ORBITER')!
+  expect(orbiter.position.x).toBe(-100)
+  for (const [w, h] of [[1280, 760], [390, 800]]) {
+    controller.resize(w, h)
+    controller.render(current)
+    const follow = controller.cameras.getActiveCameras()[0].camera
+    follow.updateMatrixWorld()
+    for (const object of [orbiter, scene.getObjectByName('CE5_ASCENDER')!]) {
+      const screen = object.getWorldPosition(new THREE.Vector3()).project(follow)
+      expect(Math.max(Math.abs(screen.x), Math.abs(screen.y))).toBeLessThan(.95)
+    }
+  }
+  expect(controller.plume.object.parent!.name).toBe('CE5_ASCENDER')
+  controller.setCameraMode('DOCKING_OPTICAL')
+  controller.render(current)
+  const camera = controller.cameras.getActiveCameras()[0].camera
+  expect(camera.getWorldDirection(new THREE.Vector3()).x).toBeCloseTo(1, 8)
+  controller.setCameraMode('FOLLOW')
+  controller.render(launchFrame)
+  expect(scene.getObjectByName('CE5_ORBITER')!.visible).toBe(false)
+  expect(scene.getObjectByName('CE5_LANDER')!.visible).toBe(true)
+  controller.dispose()
+  expect(scene.children).toHaveLength(0)
 })

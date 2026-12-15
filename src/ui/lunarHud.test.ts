@@ -29,7 +29,7 @@ function mount(profile: LunarProfileId = 'CE4_HOVER_HDA') {
   const sim = createLunarSimulation(defaultLunarSimConfig(profile))
   const callbacks = {
     onMuted: vi.fn(), onVolume: vi.fn(), onStrategyGhosts: vi.fn(),
-    onSkipParking: vi.fn(), onSkipSampling: vi.fn(),
+    onSkipParking: vi.fn(), onSkipSampling: vi.fn(), onSkipFarPhasing: vi.fn(),
     onHome: vi.fn(), onTogglePause: vi.fn(), onStep: vi.fn(), onRestart: vi.fn(), onRewind: vi.fn(),
     onCameraChange: vi.fn(), onResetView: vi.fn(), onSpeed: vi.fn(), onObstacleEditor: vi.fn(),
     onToggleQuality: vi.fn(), onDisclaimer: vi.fn(), onTrajectoryVisible: vi.fn(), onHdaOverlayVisible: vi.fn(),
@@ -574,4 +574,54 @@ it('月面起飞显示双轨、回望和工程验轨，结局切换制导保留�
   expect(result.textContent).toContain('入轨偏离')
   click('切换制导对比重跑', result)
   expect(callbacks.onRestart).toHaveBeenLastCalledWith({ ...fixed.config, ascentGuidance: 'EXPLICIT_ADAPTIVE' })
+})
+
+it('近程画中画、链路、交会工程读数与顶部结果随阶段及语言同步', () => {
+  const { sim, callbacks, get, click, update, hud } = mount('CE5_ORBITAL_RENDEZVOUS')
+  expect(hud.cameraInset.mode).toBe('DOCKING_OPTICAL')
+  expect(get('.lunar-relay-chip').textContent).toContain('轨返激光雷达锁定')
+  get('[data-camera=DOCKING_OPTICAL]').click()
+  expect(callbacks.onCameraChange).toHaveBeenCalledWith('DOCKING_OPTICAL')
+  const { canvas, angles } = hud.cameraInset
+  canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }))
+  expect(angles.zoom).toBeLessThan(1)
+  sim.stepBy(30)
+  update()
+  expect(get('.lunar-relay-chip').textContent).toContain('轨返光学敏感器锁定')
+  click('工程数据面板')
+  click('交会制导')
+  for (const key of ['RNG', 'V_REL', 'LAT', 'ATT', 'CLAW', 'XFER']) {
+    expect(get('.lunar-pane:not([hidden])').textContent).toContain(key)
+    expect(get('.lunar-broadcast-strip').textContent).toContain(key)
+  }
+  click('关闭工程数据面板')
+  sim.stepBy(300)
+  update()
+  const result = get('.lunar-result')
+  expect(result.dataset.verdict).toBe('DOCKING_COMPLETE')
+  for (const text of ['对接与样品转移完成', '锁紧 21', '626', '1,731 g', '捕获偏差', '接触速度']) expect(result.textContent).toContain(text)
+  setLocale('en')
+  expect(result.textContent).toContain('Docking and sample transfer complete')
+  click('Review approach', result)
+  expect(callbacks.onRewind).toHaveBeenCalledWith(sim.events.find(e => e.code === 'CLAW_CAPTURE')!.t - 15)
+})
+
+it('全流程跨段更新工具和远程导引提示，回退可还原月面仪表', () => {
+  const { sim, callbacks, get, click, update, hud } = mount('CE5_FULL_MISSION')
+  sim.stepBy(4510)
+  update()
+  expect(hud.cameraInset.mode).toBe('PAD_LOOKBACK')
+  sim.stepBy(400)
+  update()
+  expect(get('.lunar-phasing-notice').hidden).toBe(false)
+  expect(get('.lunar-phasing-notice').textContent).toContain('54 小时')
+  click('跳过远程导引')
+  expect(callbacks.onSkipFarPhasing).toHaveBeenCalledOnce()
+  sim.skipFarPhasing()
+  update()
+  expect(hud.cameraInset.mode).toBe('DOCKING_OPTICAL')
+  sim.rewindTo(4479)
+  update()
+  expect(hud.cameraInset.mode).toBe('LCAM')
+  expect(get('.lunar-sampling-notice').hidden).toBe(false)
 })

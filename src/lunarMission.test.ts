@@ -456,3 +456,33 @@ it('起飞 Auto-Warp 完整保护解锁、排焰和调平，巡航不超过 64×
   expect(speed.value).toBe('1')
   mission.dispose()
 })
+
+it.each(['CE5_ORBITAL_RENDEZVOUS', 'CE5_FULL_MISSION'] as const)('%s 开场 15 s 保护，交会装配与跳转保持 64× 上限', profile => {
+  const { root, mission, config, scene } = mountMission(defaultLunarSimConfig(profile))
+  mission.start(config, true)
+  const speed = root.querySelector<HTMLSelectElement>('select[data-speed]')!
+  const latest = () => scene.render.mock.lastCall![0]
+  for (let i = 1; i <= 150; i++) {
+    mission.frame(.1, 10)
+    expect(latest().t).toBeCloseTo(i / 10)
+    expect(speed.value).toBe('1')
+  }
+  if (profile === 'CE5_FULL_MISSION') {
+    for (const [phase, selector] of [['TRANSFER_COAST', '.lunar-parking-notice'], ['SURFACE_SAMPLING', '.lunar-sampling-notice'],
+      ['LOR_FAR_PHASING', '.lunar-phasing-notice']]) {
+      for (let i = 0; i < 3500 && latest().phase !== phase; i++) mission.frame(.1, 10)
+      expect(latest().phase).toBe(phase)
+      root.querySelector<HTMLButtonElement>(selector + ' .lunar-skip')!.click()
+    }
+    expect(latest().rendezvous?.farSkipped).toBe(true)
+  }
+  for (let i = 0; i < 3000 && latest().phase !== 'MISSION_COMPLETE'; i++) {
+    mission.frame(.1, 10)
+    expect(Number(speed.value)).toBeLessThanOrEqual(64)
+  }
+  expect(latest().rendezvous).toMatchObject({ stage: 'COMPLETE', transferMm: 626 })
+  expect(root.querySelector<HTMLElement>('.lunar-result')!.dataset.verdict).toBe('DOCKING_COMPLETE')
+  mission.home()
+  expect(latest().rendezvous).toBeUndefined()
+  mission.dispose()
+}, 20000)

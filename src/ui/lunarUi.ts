@@ -11,6 +11,7 @@ export interface LunarHudCallbacks {
   onTogglePause(): void
   onStep(): void
   onSkipParking(): void
+  onSkipFarPhasing(): void
   onSkipSampling(): void
   onSpeed(rate: number): void
   onRewind(seconds: number): void

@@ -33,8 +33,9 @@ export function lunarBatchTrials(request: LunarBatchRequest): LunarTrial[] {
 }
 
 export function runLunarTrial(trial: LunarTrial): LunarTrialResult {
-  const flight = createLunarSimulation(trial.config)
-  flight.stepBy(flight.estimatedSchedule.pdiIgnitionS === undefined ? 240 : flight.estimatedSchedule.pdiIgnitionS + (trial.config.profile === 'CE5_LUNAR_DESCENT' ? 1400 : 900))
+  const flight = createLunarSimulation(trial.config.profile === 'CE5_FULL_MISSION'
+    ? { ...trial.config, profile: 'CE5_LUNAR_DESCENT' } : trial.config)
+  flight.stepBy(flight.estimatedSchedule.pdiIgnitionS === undefined ? 240 : flight.estimatedSchedule.pdiIgnitionS + (flight.config.profile === 'CE5_LUNAR_DESCENT' ? 1400 : 900))
   return {
     ...trial, outcome: flight.outcome ?? 'TIMEOUT', durationS: flight.state.t,
     fuelUsedKg: trial.config.initialPropellantKg - flight.state.propellantKg,

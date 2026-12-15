@@ -15,7 +15,7 @@ import { bindLocale, el, setText } from './localizedDom'
 import { createLunarCharts } from './lunarCharts'
 import { createLunarExportButtons } from './lunarDecisionLogModal'
 import { createLunarRadar } from './lunarHazardDock'
-import { createAscentReadings, createPadReadings, nozzleSeverity } from './lunarInstruments'
+import { createAscentReadings, createRendezvousReadings, createPadReadings, nozzleSeverity } from './lunarInstruments'
 import { createLunarParamEditor } from './lunarParamEditor'
 import type { LunarHudCallbacks } from './lunarUi'
 import './drawer.css'
@@ -134,7 +134,8 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
   logButton.setAttribute('aria-keyshortcuts', 'L')
   logButton.setAttribute('aria-haspopup', 'dialog')
   const ascent = createAscentReadings('guidance')
-  panes[1]!.append(ascent.element, radar.element, scroll, compare, log, logButton)
+  const docking = createRendezvousReadings('guidance')
+  panes[1]!.append(ascent.element, docking.element, radar.element, scroll, compare, log, logButton)
 
   const charts = createLunarCharts()
   const exportCard = el('section', 'tw2-card tw2-export')
@@ -181,18 +182,23 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
     const flight = getFlight()
     if (!flight || element.hidden) return
     const { state, config, selection, events, telemetry } = flight
-    const ascending = config.profile === 'CE5_SURFACE_ASCENT'
-    if (force || element.dataset.ascent !== String(ascending)) {
+    const current = frame ?? flight.frame
+    const ascending = !!current.ascent
+    const orbiting = !!current.rendezvous
+    const detached = ascending || orbiting
+    if (force || element.dataset.ascent !== String(ascending) || element.dataset.docking !== String(orbiting)) {
       element.dataset.ascent = String(ascending)
-      bindLocale(tabs[1], ascending ? ['起飞制导', 'Ascent guidance'] : TABS[1])
-      radar.element.hidden = scroll.hidden = compare.hidden = obstacle.hidden = clearance.cell.hidden = ascending
-      for (const leg of legs) leg.cell.hidden = ascending
+      element.dataset.docking = String(orbiting)
+      docking.element.hidden = !orbiting
+      throttle.cell.hidden = thrust.cell.hidden = relay.cell.hidden = orbiting
+      bindLocale(tabs[1], orbiting ? ['交会制导', 'Rendezvous'] : ascending ? ['起飞制导', 'Ascent guidance'] : TABS[1])
+      radar.element.hidden = scroll.hidden = compare.hidden = obstacle.hidden = clearance.cell.hidden = detached
+      for (const leg of legs) leg.cell.hidden = detached
       ascent.element.hidden = !ascending
       thrust.bar.max = ascending ? CHANGE5_SPEC.ascender.engine.thrustN : LUNAR_MAIN_ENGINE.maxN
       setText(thrust.unit, '/ ' + thrust.bar.max + ' N')
     }
     if (tab === 0) {
-      const current = frame ?? flight.frame
       const spec = lunarVehicleSpec(current.vehicle ?? 'CHANGE4')
       const link = computeLunarCommLink(spec.id, current, state)
       updatePad(current)
@@ -200,12 +206,12 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
         ? bi('深空网直连', 'Direct DSN') + ' · ' + bi(...link.station) : bi('鹊桥中继', 'Queqiao relay'))
       setText(relay.value, link.status + ' · ' + link.rttS.toFixed(2) + ' s · ' + link.signalDbm.toFixed(0) + ' dBm')
       const percent = state.thrustN * 100 / thrust.bar.max
-      fuel.bar.max = config.initialPropellantKg
+      fuel.bar.max = detached && config.profile === 'CE5_FULL_MISSION' ? CHANGE5_SPEC.ascender.initialPropellantKg : config.initialPropellantKg
       for (const [gauge, value, digits] of [[thrust, state.thrustN, 0], [throttle, percent, 1], [fuel, state.propellantKg, 2]] as const) {
         setText(gauge.value, numberText(value, digits))
         gauge.bar.value = value
       }
-      if (!ascending) legs.forEach((leg, i) => {
+      if (!detached) legs.forEach((leg, i) => {
         leg.bar.max = spec.legStrokeM * 100
         setText(leg.unit, '/ ' + Math.round(leg.bar.max) + ' cm')
         leg.bar.value = state.legs[i].compressionM * 100
@@ -215,14 +221,14 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
       clearance.cell.dataset.severity = nozzleSeverity(state.nozzleClearanceM)
       for (const { arrow, value, axis } of vectors) {
         const { x, [axis]: y } = state.rcsTorqueNm
-        const length = Math.hypot(x, y) / (ascending ? CHANGE5_SPEC.ascender.rcs.maxTorqueNm : spec.rcs.maxTorqueNm) * 46
+        const length = Math.hypot(x, y) / (detached ? CHANGE5_SPEC.ascender.rcs.maxTorqueNm : spec.rcs.maxTorqueNm) * 46
         arrow.setAttribute('transform', `translate(152 67) rotate(${Math.atan2(-y, x) * RAD})`)
         arrow.setAttribute('d', length < .1 ? '' : `M0 0H${length}l-5 -3m5 3l-5 3`)
         setText(value, `X ${numberText(x, 1)} · ${axis.toUpperCase()} ${numberText(y, 1)} N·m`)
       }
     } else if (tab === 1) {
-      const current = frame ?? flight.frame
-      if (current.ascent) ascent.update(state, current.ascent)
+      if (current.rendezvous) docking.update(state, current.rendezvous)
+      else if (current.ascent) ascent.update(state, current.ascent)
       else radar.update(flight, current, force)
       if (force || lastSelection !== selection) {
         lastSelection = selection

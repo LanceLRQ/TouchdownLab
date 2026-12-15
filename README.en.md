@@ -46,7 +46,7 @@
   </tr>
 </table>
 
-TouchdownLab simulates rocket recovery on Earth, asteroid sampling and lunar soft landing in the browser. Its **10 vehicles and 20 mission profiles** cover 13 recovery profiles for 8 Earth vehicles (Falcon 9, Falcon Heavy, Super Heavy, Starship, New Glenn, New Shepard, Zhuque-3 and Long March 10B), 3 Tianwen-2 profiles at asteroid 2016 HO3 (469219 Kamoʻoalewa) and 4 Chang'e-4 profiles from lunar orbit to touchdown on the far side.
+TouchdownLab simulates rocket recovery, asteroid sampling, lunar landing and sample return in the browser. Its **11 vehicles and 24 mission profiles** include 13 recovery profiles for 8 Earth vehicles, 3 Tianwen-2 profiles at asteroid 2016 HO3 (469219 Kamoʻoalewa), 4 Chang'e-4 far-side landing profiles and 4 Chang'e-5 profiles covering lunar descent through orbital sample transfer.
 
 **It is about closed-loop guidance, not scripted animation.** Every trajectory is integrated in real time with 6-DOF variable-mass rigid-body dynamics, multi-phase closed-loop guidance and attitude control, actuator rate/saturation limits, and a live decision log that exposes *why* the guidance computer commands every maneuver at every cycle—zero scripts, zero keyframes.
 
@@ -80,16 +80,17 @@ pnpm preview      # Preview production build
 
 <table>
   <tr>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/falcon9.svg" alt="Falcon 9 Block 5" height="86" /><br /><sub><strong>Falcon 9</strong><br />Kerolox · RTLS/ASDS</sub></td>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/falcon-heavy.svg" alt="Falcon Heavy" height="86" /><br /><sub><strong>Falcon Heavy</strong><br />27-Engine · 4 Profiles</sub></td>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/super-heavy.svg" alt="Super Heavy" height="86" /><br /><sub><strong>Super Heavy</strong><br />Methalox · Tower</sub></td>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/starship.svg" alt="Starship" height="86" /><br /><sub><strong>Starship</strong><br />Methalox · Entry</sub></td>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/new-glenn.svg" alt="New Glenn" height="86" /><br /><sub><strong>New Glenn</strong><br />Methalox · Hover ASDS</sub></td>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/new-shepard.svg" alt="New Shepard" height="86" /><br /><sub><strong>New Shepard</strong><br />Hydrolox · Dual VTVL</sub></td>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/zhuque3.svg" alt="Zhuque-3" height="86" /><br /><sub><strong>Zhuque-3</strong><br />Methalox · Land</sub></td>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/cz10b.svg" alt="Long March 10B" height="86" /><br /><sub><strong>Long March 10B</strong><br />Kerolox · Net Catch</sub></td>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/tianwen2.svg" alt="Tianwen-2" height="86" /><br /><sub><strong>Tianwen-2</strong><br />Asteroid 2016 HO3</sub></td>
-    <td align="center" width="10%"><img src="./src/assets/vehicles/change4.svg" alt="Chang'e-4" height="86" /><br /><sub><strong>Chang'e-4</strong><br />Moon · HDA</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/falcon9.svg" alt="Falcon 9 Block 5" height="86" /><br /><sub><strong>Falcon 9</strong><br />Kerolox · RTLS/ASDS</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/falcon-heavy.svg" alt="Falcon Heavy" height="86" /><br /><sub><strong>Falcon Heavy</strong><br />27-Engine · 4 Profiles</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/super-heavy.svg" alt="Super Heavy" height="86" /><br /><sub><strong>Super Heavy</strong><br />Methalox · Tower</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/starship.svg" alt="Starship" height="86" /><br /><sub><strong>Starship</strong><br />Methalox · Entry</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/new-glenn.svg" alt="New Glenn" height="86" /><br /><sub><strong>New Glenn</strong><br />Methalox · Hover ASDS</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/new-shepard.svg" alt="New Shepard" height="86" /><br /><sub><strong>New Shepard</strong><br />Hydrolox · Dual VTVL</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/zhuque3.svg" alt="Zhuque-3" height="86" /><br /><sub><strong>Zhuque-3</strong><br />Methalox · Land</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/cz10b.svg" alt="Long March 10B" height="86" /><br /><sub><strong>Long March 10B</strong><br />Kerolox · Net Catch</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/tianwen2.svg" alt="Tianwen-2" height="86" /><br /><sub><strong>Tianwen-2</strong><br />Asteroid 2016 HO3</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/change4.svg" alt="Chang'e-4" height="86" /><br /><sub><strong>Chang'e-4</strong><br />Moon · HDA</sub></td>
+    <td align="center" width="9%"><img src="./src/assets/vehicles/change5.svg" alt="Chang'e-5" height="86" /><br /><sub><strong>Chang'e-5</strong><br />Sample return</sub></td>
   </tr>
 </table>
 
@@ -115,10 +116,16 @@ pnpm preview      # Preview production build
 | **Chang'e-4** | `CE4_ELLIPTICAL_APPROACH` | 240 s before perilune | Final elliptical approach | Nadir pointing, reorientation and braking ignition at 15 km |
 | **Chang'e-4** | `CE4_FULL_DESCENT` | 15 km perilune | Powered descent and soft landing | 7,500 N variable-thrust engine, optical avoidance at 2 km and fine lidar scanning at 100 m |
 | **Chang'e-4** | `CE4_HOVER_HDA` | 200 m above the surface | Hover, divert and touch down | Four site selectors, gamma cutoff at 4 m and four-leg impact absorption |
+| **Chang'e-5** | `CE5_FULL_MISSION` | 200 km circular lunar orbit | Full sample return | Land, collect samples, ascend, phase through four burns, dock and transfer |
+| **Chang'e-5** | `CE5_LUNAR_DESCENT` | 200 km circular lunar orbit | Mons Rümker landing | Two-stage hazard avoidance, 8° launch limit, sampling and flag deployment |
+| **Chang'e-5** | `CE5_SURFACE_ASCENT` | Lander deck | Lunar surface ascent | 3,000 N engine, tilt and thrust bias experiments, adaptive or open-loop guidance |
+| **Chang'e-5** | `CE5_ORBITAL_RENDEZVOUS` | 100 m or 5 km | Lunar orbit rendezvous | LVLH approach, sensor handovers, 21 s claw sequence and 626 mm transfer |
 
 ---
 
 ## Key Features
+
+- **Chang'e-5 lunar sample return** starts in a 200 km circular orbit. After drilling, scooping and flag deployment at Mons Rümker, the ascender inherits the lander's position and tilt. Adaptive explicit guidance targets a 15 × 180 km orbit before four phasing burns. Start at 100 m or 5 km to experiment with lateral and attitude offsets. The optical inset shows three claws capturing, aligning and locking in 21 seconds. The mission ends when the canister travels 626 mm to deliver 1,731 g of regolith to the return capsule.
 
 - **Lunar soft landing and autonomous hazard avoidance (Chang'e-4)** begins with a deorbit burn from a 100 km circular orbit and a nadir-pointing cruise in a 100 × 15 km parking orbit. Optical screening at 2 km hands off to 3D lidar at 100 m. Place obstacles manually or scatter them by seed, then compare four HDA strategies on the same terrain with one click. Overlay their ghost trails and touchdown sites in 3D. Orbit, LCAM / 3D Moon and hazard insets follow the descent through elastoplastic compression of the four legs. Queqiao telemetry and synthesized structure-borne sound can be toggled independently.
 
@@ -148,7 +155,7 @@ pnpm preview      # Preview production build
 
 ### 3. Aerospace Broadcast UI (Bilingual ZH / EN)
 
-- **Full-Width Broadcast Footer & MechJeb-Style Auto-Warp** includes playback controls (Start / Pause / Single-Step +0.5 s / Reset / `0.25×–16×` Earth speeds and up to `512×` deep-space speeds), mission event arc (or 4h replay chart), post-flight quick actions, and camera selection. Enabling **Auto-Warp** automatically accelerates across long coasts, smoothly steps down before upcoming alarm milestones into a timed observation window (with countdown toast, one-click `Skip wait`, and terminal-phase hold protection), and immediately yields control on any manual speed change.
+- **Full-Width Broadcast Footer & MechJeb-Style Auto-Warp** includes playback controls (Start / Pause / Single-Step +0.5 s / Reset / `0.25×–16×` Earth speeds, up to `64×` for lunar missions and up to `512×` for Tianwen-2 replay), mission event arc (or 4h replay chart), post-flight quick actions, and camera selection. Enabling **Auto-Warp** automatically accelerates across long coasts, smoothly steps down before upcoming alarm milestones into a timed observation window (with countdown toast, one-click `Skip wait`, and terminal-phase hold protection), and immediately yields control on any manual speed change.
 - **Right Engineering Panel (4 Tabs)**:
   - **Propulsion**: Live engine cluster diagram, thrust/TWR, throttle, propellant & RCS status
   - **Guidance**: Impact/ZEM radar, `t_go`, ZEM/ZEV, ignition margin, side-by-side pitch/AoA gauges, dynamic pressure `q`, Mach number, and control surfaces, with a header shortcut to the full decision log
@@ -177,7 +184,7 @@ src/
 └── app/        Application bootstrap, routing & state coordination
 ```
 
-`src/` contains **293 TypeScript source files (72,141 lines) and 177 test files (38,933 lines), with 2,254 Vitest tests (2,225 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid and lunar physics and scenes, along with asteroid replay data, load on demand.
+`src/` contains **302 TypeScript source files (74,470 lines) and 184 test files (40,045 lines), with 2,309 Vitest tests (2,280 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid and lunar physics and scenes, along with asteroid replay data, load on demand.
 
 ---
 
@@ -196,6 +203,7 @@ src/
   - [docs/18-change4-lunar-hda.md](./docs/18-change4-lunar-hda.md) · Lunar terrain, lidar and site selection
   - [docs/19-change4-full-descent.md](./docs/19-change4-full-descent.md) · Powered descent from 15 km and optical hazard avoidance
   - [docs/20-change4-orbital-descent-and-ui.md](./docs/20-change4-orbital-descent-and-ui.md) · Lunar orbits, HUD, Queqiao, lander audio and HDA comparison
+  - [docs/21-change5-sample-return.md](./docs/21-change5-sample-return.md) · Chang'e-5 sampling, ascent, orbital rendezvous and sample transfer
 
 ---
 

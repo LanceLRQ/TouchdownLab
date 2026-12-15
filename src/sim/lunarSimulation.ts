@@ -7,7 +7,9 @@ import type {
   CoarseHazardMap, LidarScanObservation, LunarCommand, LunarDecision, LunarNavigation, LunarOutcome, LunarPhase, LunarRenderFrame,
   LunarSimConfig, LunarState, LunarTelemetrySample, OpticalCoarseObservation,
 } from '@/core/lunar/types'
-import { clamp, DEG, RAD, V } from '@/core/math'
+import { beginEncounter, encounterEvents, encounterStep, type Encounter } from './lunarRendezvous'
+import { inertialPose, orbitalPose } from '@/physics/lunar/rendezvousDynamics'
+import { clamp, DEG, Q, RAD, V } from '@/core/math'
 import { MAX_DIVERT_M, selectCoarseTarget } from '@/guidance/lunar/coarseAvoidance'
 import { createFullDescentPlan, guideFullDescent, type CoarseDivert } from '@/guidance/lunar/fullDescentGuidance'
 import { createLunarGuidanceState, updateLunarGuidance } from '@/guidance/lunar/hdaGuidance'
@@ -27,6 +29,12 @@ const COAST_TICKS = ORBIT_COAST_DT / LUNAR_PHYSICS_DT
 const GUIDANCE_INTERVAL = 20
 const OPTICAL_EXPOSURE_S = 0.25
 export const LUNAR_PHASE_LABELS: Record<LunarPhase, LunarDecision['reason']> = {
+  LOR_FAR_PHASING: ['远程导引', 'Orbital phasing'],
+  LOR_APPROACH: ['自主交会', 'Autonomous approach'],
+  LOR_FINAL_CAPTURE: ['最终逼近', 'Final approach'],
+  LOR_CLAW_LOCK: ['三抱爪捕获', 'Claw capture'],
+  LOR_SAMPLE_TRANSFER: ['样品转移', 'Sample transfer'],
+  MISSION_COMPLETE: ['任务完成', 'Mission complete'],
   ASCENT_PREFLIGHT: ['起飞准备', 'Preflight'],
   ASCENT_VERTICAL: ['垂直上升调平', 'Vertical ascent'],
   ASCENT_PITCH_TURN: ['姿态程序转弯', 'Pitch turn'],
@@ -48,6 +56,9 @@ export const LUNAR_PHASE_LABELS: Record<LunarPhase, LunarDecision['reason']> = {
   FAILED: ['着陆失败', 'Landing failed'],
 }
 export const LUNAR_OUTCOME_LABELS: Record<LunarOutcome, LunarDecision['reason']> = {
+  DOCKING_COMPLETE: ['对接与样品转移完成', 'Docking and sample transfer complete'],
+  CAPTURE_MISSED: ['超出抱爪捕获容差', 'Capture missed'],
+  RENDEZVOUS_COLLISION: ['交会碰撞', 'Rendezvous collision'],
   ASCENT_INSERTION_OK: ['入轨成功', 'Orbit achieved'],
   ASCENT_INSERTION_FAILED: ['入轨偏离', 'Insertion missed'],
   SAFE_TOUCHDOWN: ['安全着陆', 'Safe touchdown'],
@@ -96,6 +107,10 @@ interface OpticalScan {
   readonly divert?: CoarseDivert
 }
 interface FlightSnapshot {
+  readonly pad?: ReturnType<typeof createAscentPad>
+  readonly launchTick?: number
+  readonly encounter?: Encounter
+  readonly farSkipped?: boolean
   readonly tick: number
   readonly state: LunarState
   readonly phaseEnteredAt: number
@@ -131,7 +146,9 @@ export function lunarMotion(state: LunarState, spherical: boolean) {
 export function createLunarSimulation(input: LunarSimConfig, terminalOnly = false) {
   const spec = lunarVehicleSpec(lunarVehicleOfProfile(input.profile))
   const scanTicks = Math.round(spec.lidar.durationS / LUNAR_PHYSICS_DT)
-  const circular = !terminalOnly && input.profile === spec.profile
+  const full = !terminalOnly && input.profile === 'CE5_FULL_MISSION'
+  const docking = input.profile === 'CE5_ORBITAL_RENDEZVOUS'
+  const circular = !terminalOnly && (input.profile === spec.profile || input.profile === 'CE5_LUNAR_DESCENT')
   const maxRate = LUNAR_RATES[input.profile].at(-1)!
   const ascending = input.profile === 'CE5_SURFACE_ASCENT'
   const launch = ascending ? {
@@ -139,23 +156,34 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     ascentThrustBiasPct: clamp(input.ascentThrustBiasPct ?? 0, -5, 5), launchAzimuthDeg: input.launchAzimuthDeg ?? 90,
   } : undefined
   const config: LunarSimConfig = { ...input, ...launch,
+    ...(docking && {
+      rendezvousStartM: input.rendezvousStartM ?? 100,
+      rendezvousAttitudeOffsetDeg: clamp(input.rendezvousAttitudeOffsetDeg ?? 4, 0, 15),
+      rendezvousLateralOffsetM: clamp(input.rendezvousLateralOffsetM ?? 1.5, 0, 15),
+    }),
     timeScale: Math.min(input.timeScale, maxRate),
     customObstacles: input.customObstacles.map(obstacle => ({ ...obstacle })) }
   const terrain = new LunarTerrainField(config)
   const spherical = ascending || !terminalOnly && isOrbitalLunarProfile(config.profile)
-  const ascent = launch && {
+  const ascent = full || docking ? { ...ascentPlan(90), mode: 'EXPLICIT_ADAPTIVE' as const, scale: 1 } : launch && {
     ...ascentPlan(launch.launchAzimuthDeg), mode: launch.ascentGuidance, scale: 1 + launch.ascentThrustBiasPct / 100,
   }
-  const pad = ascent && createAscentPad(terrain, ascent.heading, launch.padTiltDeg * DEG, config.initialPropellantKg)
-  const orbit = spherical && !ascending ? createOrbitalPlan(config) : undefined
+  const pad = launch && ascent && createAscentPad(terrain, ascent.heading, launch.padTiltDeg * DEG, config.initialPropellantKg)
+  const encounter = docking ? beginEncounter(config, 0) : undefined
+  const orbit = spherical && !ascending && !docking ? createOrbitalPlan(config) : undefined
   const descent = config.profile === 'CE4_FULL_DESCENT' ? orbit?.descent : undefined
-  const initial: LunarState = pad ? pad.initial : descent ? createInitialFullDescentState(config.initialPropellantKg, descent.entry, spec)
+  const initial: LunarState = encounter ? {
+    ...createInitialFullDescentState(config.initialPropellantKg, {
+      ...inertialPose(orbitalPose(0), encounter.relative.position, encounter.relative.velocity),
+      attitude: Q.multiply(encounter.frame.orbiterAttitude, encounter.relative.attitude), thrustN: 0,
+    }, spec), phase: 'LOR_APPROACH', legs: [],
+  } : pad ? pad.initial : descent ? createInitialFullDescentState(config.initialPropellantKg, descent.entry, spec)
     : orbit ? { ...createInitialFullDescentState(config.initialPropellantKg, orbit.entry, spec),
       phase: circular ? 'ORBIT_COAST' : 'TRANSFER_COAST' }
     : createInitialLunarState(terrain, config.initialPropellantKg, LUNAR_HOVER.initialAltitudeM, spec)
   const range = (position: Vec3) => spherical ? fullDescentAltitudeM(position, terrain) : lunarNadirRange(position, terrain)
   let flight: FlightSnapshot = {
-    tick: 0, state: initial, phaseEnteredAt: 0, guidance: createLunarGuidanceState(),
+    pad, encounter, tick: 0, state: initial, phaseEnteredAt: 0, guidance: createLunarGuidanceState(),
     descent, pdiAtS: descent ? 0 : orbit?.pdiAtS,
     command: { thrustN: initial.thrustN, attitude: initial.attitude, cutoff: false },
   }
@@ -164,6 +192,7 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
   let stepCredit = 0
   const telemetry: LunarTelemetrySample[] = []
   const events: LunarDecision[] = [{ t: 0, code: 'PHASE', reason: lunarPhaseLabel(initial.phase, config.profile), position: initial.position }]
+  if (encounter) encounterEvents(events, initial, encounter.frame)
   const checkpoints: { flight: FlightSnapshot; telemetryLength: number; eventsLength: number }[] = []
 
   function ascentTelemetry(normal: Vec3) {
@@ -178,7 +207,7 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
   function sample() {
     const state = flight.state
     telemetry.push({
-      ...(ascent ? { ascent: ascentTelemetry(ascent.normal) } : {}),
+      ...(flight.encounter ? { rendezvous: flight.encounter.frame } : flight.pad && ascent ? { ascent: ascentTelemetry(ascent.normal) } : {}),
       t: state.t, phase: state.phase, position: state.position,
       altitudeM: range(state.position), ...lunarMotion(state, spherical),
       propellantKg: state.propellantKg, thrustN: state.thrustN,
@@ -265,7 +294,8 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
         reason: ['主发动机关机，滑行验轨 20 s', 'MECO · 20 s orbit check'] })
       state = integrateAscentDynamics({ ...state, thrustN: 0 }, command, launchPad, plan.scale, t, dt - high)
     }
-    const phase = ascentPhase(t, cutoff)
+    const localTick = tick - (flight.launchTick ?? 0)
+    const phase = ascentPhase(localTick * dt, cutoff)
     const changed = phase !== before.phase
     const position = state.position
     if (changed) {
@@ -285,8 +315,8 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
         ? { t, position, code: 'EXPLICIT_GUIDANCE_ENGAGED', reason: ['自适应显式制导接管', 'Adaptive explicit guidance engaged'] }
         : { t, position, code: 'OPEN_LOOP_ENGAGED', reason: ['按标称俯仰程序入轨', 'Nominal pitch program engaged'] })
     }
-    if (tick % GUIDANCE_INTERVAL === 0 || changed) {
-      const guided = guideLunarAscent(state, plan.normal, plan.mode, command)
+    if (localTick % GUIDANCE_INTERVAL === 0 || changed) {
+      const guided = guideLunarAscent({ ...state, t: localTick * dt }, plan.normal, plan.mode, command)
       command = guided
       cutoffEstimateS = guided.tGoS === undefined ? undefined : t + guided.tGoS
     }
@@ -296,6 +326,16 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     else if (cutoff && t - phaseEnteredAt >= LUNAR_ASCENT.coastS - 1e-9) {
       const { periluneM, apoluneM } = osculatingOrbit(state)
       outcome = insertionOutcome(periluneM, apoluneM, inclinationError(state, plan.normal))
+    }
+    if (full && outcome === 'ASCENT_INSERTION_OK') {
+      const encounter = beginEncounter(config, tick, state)
+      state = { ...state, phase: 'LOR_FAR_PHASING', rcsTorqueNm: V.zero() }
+      events.push({ t, position, code: 'PHASE', reason: LUNAR_PHASE_LABELS[state.phase] })
+      encounterEvents(events, state, encounter.frame)
+      flight = { ...flight, tick, state, phaseEnteredAt: t, encounter }
+      sample()
+      checkpoint()
+      return
     }
     if (outcome) {
       state = { ...state, outcome, thrustN: 0 }
@@ -417,6 +457,17 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     const event = samplingEvents[elapsed]
     if (event) events.push({ ...event, t, position: state.position })
     if (elapsed === SAMPLING_S) {
+      if (full && ascent) {
+        const pad = createAscentPad(terrain, ascent.heading, lunarTiltRad(state), CHANGE5_SPEC.ascender.initialPropellantKg, state)
+        const launch = { ...pad.initial, t }
+        events.push({ t, code: 'PHASE', reason: LUNAR_PHASE_LABELS[launch.phase], position: launch.position })
+        flight = { tick, state: launch, pad, launchTick: tick, phaseEnteredAt: t,
+          guidance: createLunarGuidanceState(), command: { thrustN: 0, attitude: launch.attitude, cutoff: false },
+          descent: flight.descent, pdiAtS: flight.pdiAtS }
+        sample()
+        checkpoint()
+        return
+      }
       state.phase = 'TOUCHDOWN'
       state.outcome = 'SAFE_TOUCHDOWN'
       events.push({ t, code: 'OUTCOME', reason: LUNAR_OUTCOME_LABELS[state.outcome], position: state.position })
@@ -426,12 +477,27 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     if (event) checkpoint()
   }
 
+  function rendezvousStep(previous: Encounter) {
+    const tick = flight.tick + 1
+    const { state, encounter } = encounterStep(flight.state, previous, tick, LUNAR_PHYSICS_DT, config.seed)
+    const { t, phase, position, outcome } = state
+    const changed = phase !== flight.state.phase
+    if (changed) events.push({ t, position, code: 'PHASE', reason: LUNAR_PHASE_LABELS[phase] })
+    const count = events.length
+    encounterEvents(events, state, encounter.frame, previous.frame)
+    if (outcome) events.push({ t, position, code: 'OUTCOME', reason: LUNAR_OUTCOME_LABELS[outcome] })
+    flight = { ...flight, tick, state, encounter, phaseEnteredAt: changed ? t : flight.phaseEnteredAt }
+    if (changed || count !== events.length || tick % GUIDANCE_INTERVAL === 0) sample()
+    if (changed || count !== events.length || tick % 200 === 0) checkpoint()
+  }
+
   function runSteps(steps: number) {
     if (steps <= 0) return
     const target = flight.tick + steps
     if (coastBase) { flight = coastBase; coastBase = undefined }
     while (flight.tick < target && !flight.state.outcome) {
-      if (ascent && pad) ascentStep(ascent, pad)
+      if (flight.encounter) rendezvousStep(flight.encounter)
+      else if (ascent && flight.pad) ascentStep(ascent, flight.pad)
       else if (orbit && !flight.descent) orbitalStep(target, orbit)
       else if (flight.state.phase === 'SURFACE_SAMPLING') samplingStep()
       else physicsStep()
@@ -472,6 +538,12 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
   checkpoint()
   return {
     config, terrain, stepBy, advance, rewindTo,
+    skipFarPhasing() {
+      if (flight.state.phase !== 'LOR_FAR_PHASING' || !flight.encounter) return
+      runSteps(flight.encounter.startTick + CHANGE5_SPEC.rendezvous.farDurationS / LUNAR_PHYSICS_DT - flight.tick)
+      flight = { ...flight, farSkipped: true }
+      checkpoint()
+    },
     skipSampling() {
       if (flight.state.phase === 'SURFACE_SAMPLING') runSteps(SAMPLING_S / LUNAR_PHYSICS_DT - samplingTicks())
     },
@@ -486,15 +558,16 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     setTimeScale(next: number) { if (Number.isFinite(next) && next > 0) timeScale = Math.min(next, maxRate) },
     get pitchUpAtS() { return flight.descent?.pitchUpAtS },
     get brakingStartedAt() { return flight.descent?.brakingStartedAt },
-    get referenceOrbits() { return ascent?.referenceOrbits ?? orbit?.referenceOrbits },
+    get referenceOrbits() { return flight.pad || flight.encounter ? ascent?.referenceOrbits : orbit?.referenceOrbits },
     get orbitalElements() {
-      if (ascent) return osculatingOrbit(flight.state)
+      if (flight.pad || flight.encounter) return osculatingOrbit(flight.state)
       if (flight.descent || flight.pdiAtS === undefined) return
       // A circular orbit has no unique perilune. Count down to the scheduled PDI until cutoff fixes it.
       return { ...osculatingOrbit(flight.state), timeToPeriluneS: Math.max(0, flight.pdiAtS - flight.state.t) } as const
     },
     get estimatedSchedule(): LunarSchedule {
-      if (ascent) {
+      if (docking) return { approachStartS: 0, startM: config.rendezvousStartM ?? 100 }
+      if (ascending && ascent) {
         const { dryMassKg, initialPropellantKg } = CHANGE5_SPEC.ascender
         const ratio = (dryMassKg + config.initialPropellantKg) / (dryMassKg + initialPropellantKg)
         const ascentCutoffS = flight.state.phase === 'ASCENT_COAST' ? flight.phaseEnteredAt
@@ -504,11 +577,17 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
       const pdiIgnitionS = flight.pdiAtS
       const pitchUpS = flight.descent?.pitchUpAtS ?? (orbit && pdiIgnitionS !== undefined ? pdiIgnitionS + orbit.descent.pitchUpAtS : undefined)
       // Nominal optical, LiDAR and cutoff delays from the pitch-up gate (seed 42).
+      const gammaCutoffS = pitchUpS === undefined ? 59 : pitchUpS + (spec.id === 'CHANGE5' ? 187 : pdiIgnitionS ? 180 : 177)
+      const launchS = flight.launchTick !== undefined ? flight.launchTick * LUNAR_PHYSICS_DT
+        : (flight.state.phase === 'SURFACE_SAMPLING' ? flight.phaseEnteredAt : gammaCutoffS + 5) + SAMPLING_S
+      const farStartS = flight.encounter ? flight.encounter.startTick * LUNAR_PHYSICS_DT
+        : (flight.cutoffEstimateS ?? launchS + NOMINAL_MECO_S) + LUNAR_ASCENT.coastS
       return {
+        ...(full && { launchS, farStartS, approachStartS: farStartS + CHANGE5_SPEC.rendezvous.farDurationS, startM: 100 as const }),
         deorbitIgnitionS: circular ? spec.orbit.deorbitAtS : undefined,
         pdiIgnitionS, pitchUpS, coarseScanS: pitchUpS === undefined ? undefined : pitchUpS + 82,
         hoverScanS: pitchUpS === undefined ? 13 : pitchUpS + (spec.id === 'CHANGE5' ? 139 : 135),
-        gammaCutoffS: pitchUpS === undefined ? 59 : pitchUpS + (spec.id === 'CHANGE5' ? 187 : pdiIgnitionS ? 180 : 177),
+        gammaCutoffS,
       }
     },
     get selection() { return flight.guidance.selection },
@@ -521,12 +600,12 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
       if (cell >= 0) return { slopeRad: map.slopeRad[cell], roughnessM: map.roughnessM[cell] }
     },
     get frame(): LunarRenderFrame {
-      const { state, guidance, scan, scanStartedAt, optical } = flight
+      const { state, guidance, scan, scanStartedAt, optical, pad, encounter } = flight
       const settled = state.phase === 'SURFACE_SAMPLING' || state.outcome
       const padTiltRad = spec.id === 'CHANGE5' && state.touchdown && settled ? lunarTiltRad(state) : undefined
       return {
         vehicle: spec.id,
-        ...(pad && ascent ? { ascent: {
+        ...(encounter ? { rendezvous: flight.farSkipped ? { ...encounter.frame, farSkipped: true } : encounter.frame } : pad && ascent ? { ascent: {
           padPosition: pad.padPosition, padAttitude: pad.padAttitude, padTiltRad: pad.padTiltRad,
           separated: state.phase !== 'ASCENT_PREFLIGHT', clearanceM: state.nozzleClearanceM,
           deflectorPlume: clamp(state.thrustN / CHANGE5_SPEC.ascender.engine.thrustN, 0, 1) * clamp(1 - state.nozzleClearanceM / 12, 0, 1),
@@ -539,11 +618,12 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
         } : {}),
         t: state.t, phase: state.phase, position: state.position, attitude: state.attitude,
         altitudeM: range(state.position),
-        ...(spherical ? { profile: config.profile, referenceOrbits: ascent?.referenceOrbits ?? orbit?.referenceOrbits, sphericalAltitudeM: moonSphericalAltitudeM(state.position),
+        ...(spherical ? { profile: config.profile, referenceOrbits: pad || encounter ? ascent?.referenceOrbits : orbit?.referenceOrbits, sphericalAltitudeM: moonSphericalAltitudeM(state.position),
           opticalScanStartedAt: optical?.nav.t, opticalScan: optical?.observation,
           coarseHazardMap: optical?.map, coarseTarget: optical?.divert?.to } : {}),
-        gammaCutoff: flight.gammaCutoff, mainThrottle: state.thrustN / (ascent ? CHANGE5_SPEC.ascender.engine.thrustN : spec.mainEngine.maxN),
-        rcsThrottle: V.scale(state.rcsTorqueNm, 1 / (ascent ? CHANGE5_SPEC.ascender.rcs.maxTorqueNm : spec.rcs.maxTorqueNm)),
+        gammaCutoff: flight.gammaCutoff, mainThrottle: state.thrustN / (pad || encounter ? CHANGE5_SPEC.ascender.engine.thrustN : spec.mainEngine.maxN),
+        rcsThrottle: encounter ? V.clampMagnitude(V.add(V.scale(encounter.acceleration, 2), V.scale(encounter.torque, .01)), 1)
+          : V.scale(state.rcsTorqueNm, 1 / (pad ? CHANGE5_SPEC.ascender.rcs.maxTorqueNm : spec.rcs.maxTorqueNm)),
         legCompression: pad?.legOffsets ?? state.legs.map(leg => leg.compressionM),
         scan, scanStartedAt, hazardMap: guidance.map, target: guidance.target, plannedPath: guidance.plannedPath,
         plannedPathBreaks: guidance.plannedPathBreaks,

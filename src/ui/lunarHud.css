@@ -190,7 +190,7 @@
   padding: 5px 9px;
   white-space: nowrap;
 }
-.lunar-sampling-notice { padding-right: 12px; border-left-color: var(--ok); }
+.lunar-sampling-notice, .lunar-phasing-notice { padding-right: 12px; border-left-color: var(--ok); }
 .lunar-sampling-notice strong { color: var(--ink); }
 
 .lunar-side-panels {
@@ -220,6 +220,9 @@
 .lunar-camera-inset[open] > summary { width: calc(100% - 158px); white-space: nowrap; }
 .lunar-camera-inset__modes { position: absolute; top: 3px; right: 5px; display: flex; gap: 4px; }
 .lunar-hud .lunar-camera-inset__modes .ui-button { padding: 3px 7px; border-radius: 12px; min-height: 23px; font-size: 10px; letter-spacing: 0; }
+.lunar-camera-inset__image { position: relative; }
+.lunar-camera-inset__image canvas { display: block; width: 100%; }
+.lunar-camera-inset .lunar-optical-overlay { position: absolute; inset: 0; pointer-events: none; background: transparent; }
 .lunar-camera-inset canvas { aspect-ratio: 16 / 10; background: #000; }
 .lunar-camera-inset canvas[tabindex='0'] { cursor: grab; touch-action: none; outline-offset: -2px; }
 .lunar-camera-inset canvas[tabindex='0']:active { cursor: grabbing; }
@@ -296,7 +299,7 @@
   pointer-events: auto;
 }
 .lunar-result h2 { margin: 0; color: var(--ok); font: 700 19px/1.15 var(--font-display); }
-.lunar-result:not([data-verdict='SAFE_TOUCHDOWN'], [data-verdict='ASCENT_INSERTION_OK']) h2 { color: var(--danger); }
+.lunar-result:not([data-verdict='SAFE_TOUCHDOWN'], [data-verdict='ASCENT_INSERTION_OK'], [data-verdict='DOCKING_COMPLETE']) h2 { color: var(--danger); }
 .lunar-result-values { flex-basis: 100%; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
 @container (min-width: 740px) {
   .lunar-result-values:has(.tw2-reading[hidden]) { grid-template-columns: repeat(10, minmax(0, 1fr)); }

@@ -1,4 +1,5 @@
 export { Change4Model, CHANGE4_GLB_NODES, CHANGE4_MAIN_NOZZLE_Y, CHANGE4_RCS_NOZZLES } from './change4Model'
+export { Change5OrbiterModel } from './change5OrbiterModel'
 export { Change5StackModel } from './change5StackModel'
 export { HdaVisualizer } from './hdaVisualizer'
 export { LunarCameraRig, type LunarCameraMode } from './lunarCameras'

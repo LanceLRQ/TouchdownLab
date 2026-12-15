@@ -114,6 +114,13 @@ export function createLunarMission(
       alert = undefined
       draw(true)
     },
+    onSkipFarPhasing() {
+      simulation.skipFarPhasing()
+      clock.seekTo(simulation.state.t)
+      warp.reset()
+      alert = undefined
+      draw(true)
+    },
     onSkipSampling() {
       simulation.skipSampling()
       clock.seekTo(simulation.state.t)
@@ -167,7 +174,7 @@ export function createLunarMission(
       if (simulation.paused) audio.silence(true)
       else audio.update({
         t: frame.t, paused: simulation.paused, timeScale: simulation.timeScale, outcome: simulation.outcome,
-        ascent: frame.ascent, sampling: frame.sampling, mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle, legCompression: frame.legCompression,
+        ascent: frame.ascent, rendezvous: frame.rendezvous, sampling: frame.sampling, mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle, legCompression: frame.legCompression,
         verticalSpeed: simulation.state.touchdown?.verticalSpeed ?? simulation.state.velocity.z,
       })
       scene.render({ ...frame, trajectory: simulation.telemetry })
@@ -182,7 +189,7 @@ export function createLunarMission(
       if (inset.visible) scene.renderCameraInset(inset.canvas, inset.mode, inset.angles)
     } else {
       const x = -3, y = 5, height = 1.28
-      scene.render({ ...frame, ascent: undefined, position: { x, y, z: simulation.terrain.heightAt(x, y) + height },
+      scene.render({ ...frame, ascent: undefined, rendezvous: undefined, position: { x, y, z: simulation.terrain.heightAt(x, y) + height },
         ...(isOrbitalLunarProfile(frame.profile) ? { profile: undefined, referenceOrbits: undefined, attitude: Q.identity(), sphericalAltitudeM: height,
           opticalScan: undefined, opticalScanStartedAt: undefined, coarseHazardMap: undefined, coarseTarget: undefined } : {}),
         altitudeM: height, sampling: undefined, mainThrottle: 0, gammaCutoff: undefined, scan: undefined, scanStartedAt: undefined, hazardMap: undefined,
@@ -195,6 +202,7 @@ export function createLunarMission(
     alert = undefined
     const sameRun = flying && config.profile === simulation.config.profile &&
       config.initialPropellantKg === simulation.config.initialPropellantKg &&
+      config.rendezvousStartM === simulation.config.rendezvousStartM &&
       config.ascentGuidance === simulation.config.ascentGuidance && config.ascentThrustBiasPct === simulation.config.ascentThrustBiasPct
     simulation = createLunarSimulation(config)
     warp.reset(LUNAR_RATES[config.profile])

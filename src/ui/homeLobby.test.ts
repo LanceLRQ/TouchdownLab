@@ -699,14 +699,14 @@ it('两款月球载具分别展示对应剖面、技术参数和默认地形', a
   const { root, lobby, callbacks } = mount()
   await lobby.setLunarConfig(defaultLunarSimConfig())
   click(root, '[data-vehicle="CHANGE5"]')
-  expect(callbacks.onLunarProfileChange).toHaveBeenLastCalledWith('CE5_LUNAR_DESCENT')
-  await lobby.setLunarConfig(defaultLunarSimConfig('CE5_LUNAR_DESCENT'))
+  expect(callbacks.onLunarProfileChange).toHaveBeenLastCalledWith('CE5_FULL_MISSION')
+  await lobby.setLunarConfig(defaultLunarSimConfig('CE5_FULL_MISSION'))
   expect(currentVehicle(root)?.dataset.vehicle).toBe('CHANGE5')
   click(root, '.lobby-select')
   const panel = root.querySelector<HTMLElement>('.lunar-lobby')!
   expect(panel.textContent).toContain('43.058°N · 51.916°W')
   expect(panel.textContent).toContain('1,780 kg')
-  expect(panel.querySelectorAll('[data-profile]')).toHaveLength(2)
+  expect(panel.querySelectorAll('[data-profile]')).toHaveLength(4)
   expect(panel.querySelector('[data-profile="CE5_LUNAR_DESCENT"]')).toBeTruthy()
   click(panel, '[data-profile="CE5_SURFACE_ASCENT"]')
   expect(callbacks.onLunarProfileChange).toHaveBeenLastCalledWith('CE5_SURFACE_ASCENT')
@@ -722,6 +722,15 @@ it('两款月球载具分别展示对应剖面、技术参数和默认地形', a
   mode.value = 'OPEN_LOOP_PITCH'
   mode.dispatchEvent(new Event('change'))
   expect(callbacks.onLunarConfigChange).toHaveBeenCalledWith({ ascentGuidance: 'OPEN_LOOP_PITCH' })
+  await lobby.setLunarConfig(defaultLunarSimConfig('CE5_ORBITAL_RENDEZVOUS'))
+  expect(hidden('strategy') && hidden('lidarNoiseSigmaM') && hidden('initialPropellantKg')).toBe(true)
+  const range = panel.querySelector<HTMLSelectElement>('[name="rendezvousStartM"]')!
+  expect(range.value).toBe('100')
+  range.value = '5000'
+  range.dispatchEvent(new Event('change'))
+  expect(callbacks.onLunarConfigChange).toHaveBeenCalledWith({ rendezvousStartM: 5000 })
+  expect(panel.querySelector('[name="rendezvousLateralOffsetM"]')).toMatchObject({ min: '0', max: '15', value: '1.5' })
+  expect(panel.querySelector('[name="rendezvousAttitudeOffsetDeg"]')).toMatchObject({ min: '0', max: '15', value: '4' })
   await lobby.setLunarConfig(defaultLunarSimConfig('CE5_LUNAR_DESCENT'))
   expect(hidden('strategy') || hidden('lidarNoiseSigmaM')).toBe(false)
   expect(hidden('padTiltDeg')).toBe(true)

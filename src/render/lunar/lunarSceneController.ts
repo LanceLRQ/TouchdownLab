@@ -7,9 +7,10 @@ import { PostProcessingPipeline } from '../postprocessing'
 import type { RenderQuality } from '../quality'
 import { createSceneContext, setSunShadowForAltitude, type SceneContext, type SceneOptions } from '../scene'
 import { Change4Model } from './change4Model'
+import { Change5OrbiterModel } from './change5OrbiterModel'
 import { Change5StackModel } from './change5StackModel'
 import { HdaVisualizer } from './hdaVisualizer'
-import { aimPadCamera, lunarCameraRange, LunarCameraRig, type LunarCameraMode } from './lunarCameras'
+import { aimDockingCamera, aimPadCamera, lunarCameraRange, LunarCameraRig, type LunarCameraMode } from './lunarCameras'
 import { LunarPlume } from './lunarPlume'
 import { LunarWorld } from './lunarWorld'
 
@@ -25,11 +26,14 @@ export interface LunarSceneOptions extends SceneOptions {
   modelUrl?: string
 }
 
-export type LunarInsetCameraMode = 'LCAM' | 'ORBIT_3D' | 'PAD_LOOKBACK'
+export type LunarInsetCameraMode = 'LCAM' | 'ORBIT_3D' | 'PAD_LOOKBACK' | 'DOCKING_OPTICAL'
 export interface LunarOrbitInsetAngles { azimuth: number; elevation: number; zoom?: number }
 
 export class LunarSceneController {
   readonly lander = new Change4Model()
+  private orbiter?: Change5OrbiterModel
+  private readonly orbiterMarker = new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]),
+    new THREE.PointsMaterial({ color: 0x62c9ff, size: 8, sizeAttenuation: false, toneMapped: false }))
   private stack?: Change5StackModel
   model: Change4Model | Change5StackModel = this.lander
   readonly world = new LunarWorld()
@@ -93,7 +97,9 @@ export class LunarSceneController {
     this.transfer.name = 'lunar-transfer-orbit'
     this.marker.name = 'lunar-lander-marker'
     this.circular.frustumCulled = this.transfer.frustumCulled = false
-    context.scene.add(this.circular, this.transfer, this.marker)
+    this.orbiterMarker.visible = false
+    this.orbiterMarker.name = 'CE5_ORBITER_MARKER'
+    context.scene.add(this.orbiterMarker, this.circular, this.transfer, this.marker)
     this.trail.name = 'lunar-descent-trail'
     this.trail.renderOrder = 1
     this.trail.frustumCulled = false
@@ -131,9 +137,19 @@ export class LunarSceneController {
     this.world.object.position.copy(anchor).negate()
     this.hda.object.position.copy(this.world.object.position)
     this.plume.dust.position.copy(this.world.object.position)
+    if (frame.rendezvous) {
+      if (!this.orbiter) {
+        this.orbiter = new Change5OrbiterModel()
+        this.context.scene.add(this.orbiter.object)
+      }
+      this.orbiter.update(frame.rendezvous)
+      this.orbiter.object.position.sub(anchor)
+      this.orbiterMarker.position.copy(this.orbiter.object.position)
+    }
+    if (this.orbiter) this.orbiter.object.visible = !!frame.rendezvous
     this.model.update(frame)
     this.model.object.position.sub(anchor)
-    const plumeMount = frame.ascent && model instanceof Change5StackModel ? model.ascenderGroup : model.object
+    const plumeMount = (frame.ascent || frame.rendezvous) && model instanceof Change5StackModel ? model.ascenderGroup : model.object
     if (this.plume.object.parent !== plumeMount) plumeMount.add(this.plume.object)
     this.marker.position.set(x, z, -y).sub(anchor)
     this.plume.update(frame, this.terrain)
@@ -145,9 +161,11 @@ export class LunarSceneController {
     const views = this.cameras.getActiveCameras()
     for (const [slot, view] of views.entries()) {
       const { camera, viewport, mode } = view
-      this.trail.visible = fullDescent && this.trajectoryVisible && (mode === 'FOLLOW' || mode === 'SURFACE' || mode === 'ORBIT')
+      this.trail.visible = (!frame.rendezvous || mode === 'ORBIT') && fullDescent && this.trajectoryVisible && (mode === 'FOLLOW' || mode === 'SURFACE' || mode === 'ORBIT')
       this.circular.visible = this.transfer.visible = this.trail.visible && !!frame.referenceOrbits
       this.marker.visible = this.trail.visible && mode === 'ORBIT' && camera.near >= 1000
+      this.orbiterMarker.visible = this.marker.visible && !!frame.rendezvous
+      if (this.orbiter) this.orbiter.bus.visible = mode !== 'DOCKING_OPTICAL'
       this.world.update(camera)
       this.model.object.visible = mode !== 'HEATMAP'
       this.hda.setGroundOpacity(mode === 'HEATMAP' ? 0.53 : 0.085 + 0.39 * THREE.MathUtils.smoothstep(frame.altitudeM, 4, 32))
@@ -185,6 +203,8 @@ export class LunarSceneController {
       camera.fov = 40
       camera.near = 1000
       camera.far = 10_000_000
+    } else if (mode === 'DOCKING_OPTICAL' && frame.rendezvous) {
+      aimDockingCamera(camera, frame, this.anchor, angles.azimuth + .48, angles.elevation - .28, angles.zoom ?? 1)
     } else if (mode === 'PAD_LOOKBACK' && frame.ascent) {
       aimPadCamera(camera, frame, this.terrain, this.anchor, angles.azimuth + .48, angles.elevation - .28, angles.zoom ?? 1)
     } else {
@@ -194,6 +214,11 @@ export class LunarSceneController {
       camera.up.copy(up)
       camera.lookAt(new THREE.Vector3().addVectors(position, direction))
       camera.fov = 56 - 12 * high
+      if (frame.profile === 'CE5_FULL_MISSION') {
+        camera.rotateY(angles.azimuth + .48)
+        camera.rotateX(angles.elevation - .28)
+        camera.fov *= angles.zoom ?? 1
+      }
       camera.near = near
       camera.far = far
     }
@@ -203,7 +228,9 @@ export class LunarSceneController {
     const previous = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel()
     const autoClear = renderer.autoClear, shadows = renderer.shadowMap.enabled
     const tracks = [this.circular, this.transfer, this.trail, this.marker]
+    if (frame.rendezvous) tracks.push(this.orbiterMarker)
     const objects = [...tracks, this.model.object, this.hda.object]
+    if (this.orbiter) objects.push(this.orbiter.bus)
     const visible = objects.map(object => object.visible)
     const depthTest = tracks.map(track => track.material.depthTest)
     const markerOrder = this.marker.renderOrder
@@ -214,7 +241,8 @@ export class LunarSceneController {
         track.material.depthTest = false
       }
       this.marker.renderOrder = 2
-      this.model.object.visible = mode === 'PAD_LOOKBACK'
+      this.model.object.visible = mode === 'PAD_LOOKBACK' || mode === 'DOCKING_OPTICAL'
+      if (this.orbiter) this.orbiter.bus.visible = mode !== 'DOCKING_OPTICAL'
       this.hda.object.visible = false
       renderer.autoClear = true
       renderer.shadowMap.enabled = false
@@ -316,7 +344,7 @@ export class LunarSceneController {
 
   dispose(): void {
     this.inset?.target.dispose()
-    for (const line of [this.trail, this.circular, this.transfer, this.marker]) {
+    for (const line of [this.trail, this.circular, this.transfer, this.marker, this.orbiterMarker]) {
       line.geometry.dispose()
       line.material.dispose()
       line.removeFromParent()
@@ -326,6 +354,7 @@ export class LunarSceneController {
     this.plume.dispose()
     this.lander.dispose()
     this.stack?.dispose()
+    this.orbiter?.dispose()
     this.world.dispose()
     this.hda.dispose()
     this.context.scene.environment = null

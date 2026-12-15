@@ -1,8 +1,19 @@
 import { CHANGE4_SPEC, CHANGE5_SPEC, type LunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import { LUNAR_ASCENT, LUNAR_FULL_DESCENT, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
-import type { LunarNavigation, LunarOutcome, LunarPhase, LunarState } from '@/core/lunar/types'
+import type { LunarRendezvous, LunarNavigation, LunarOutcome, LunarPhase, LunarState } from '@/core/lunar/types'
 import { DEG } from '@/core/math'
 import { lunarTiltRad } from '@/physics/lunar/lunarDynamics'
+
+export function rendezvousPhase(stage: LunarRendezvous['stage']): LunarPhase {
+  switch (stage) {
+    case 'FAR_PHASING': return 'LOR_FAR_PHASING'
+    case 'APPROACH': return 'LOR_APPROACH'
+    case 'FINAL_CAPTURE': return 'LOR_FINAL_CAPTURE'
+    case 'CAPTURE': case 'ALIGN': case 'LOCK': return 'LOR_CLAW_LOCK'
+    case 'SAMPLE_TRANSFER': return 'LOR_SAMPLE_TRANSFER'
+    case 'COMPLETE': return 'MISSION_COMPLETE'
+  }
+}
 
 export function ascentPhase(t: number, cutoff: boolean): LunarPhase {
   if (cutoff) return 'ASCENT_COAST'

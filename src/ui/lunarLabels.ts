@@ -1,4 +1,4 @@
-import type { LunarAscentGuidanceMode, LunarHdaStrategy, LunarTerrainPreset } from '@/core/lunar/types'
+import type { LunarRendezvous, LunarAscentGuidanceMode, LunarHdaStrategy, LunarTerrainPreset } from '@/core/lunar/types'
 import type { BilingualText } from '@/i18n'
 
 export const LUNAR_ASCENT_LABELS: Record<LunarAscentGuidanceMode, BilingualText> = {
@@ -20,3 +20,16 @@ export const LUNAR_STRATEGY_LABELS: Record<LunarHdaStrategy, BilingualText> = {
   DUAL_SCAN_DIVERT: ['双扫在线改道', 'Dual-scan divert'],
   FOOTPAD_AWARE: ['四足与偏航联合选点', 'Footpad-aware'],
 }
+
+export const LUNAR_SENSOR_LABELS: Record<LunarRendezvous['sensor'], BilingualText> = {
+  MICROWAVE: ['轨返微波雷达锁定', 'Orbiter · Microwave lock'],
+  LIDAR: ['轨返激光雷达锁定', 'Orbiter · LiDAR lock'],
+  OPTICAL: ['轨返光学敏感器锁定', 'Orbiter · Optical lock'],
+  MECHANICAL: ['轨返机械连接', 'Orbiter · Mechanical contact'],
+} as const
+
+export const LUNAR_CLAW_LABELS: Record<LunarRendezvous['stage'], BilingualText> = {
+  FAR_PHASING: ['远程导引', 'Phasing'], APPROACH: ['自主交会', 'Approach'], FINAL_CAPTURE: ['最终逼近', 'Final approach'],
+  CAPTURE: ['捕获', 'Capture'], ALIGN: ['校正', 'Alignment'], LOCK: ['锁紧', 'Locking'],
+  SAMPLE_TRANSFER: ['样品转移', 'Transfer'], COMPLETE: ['转移完成', 'Complete'],
+} as const

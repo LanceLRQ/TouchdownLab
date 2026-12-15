@@ -22,9 +22,9 @@ import { createLunarDecisionLogModal, createLunarExportButtons } from './lunarDe
 import { createLunarEngineering } from './lunarEngineering'
 import { createLunarEventArc, lunarTimeline } from './lunarEventArc'
 import { createLunarHazardDock } from './lunarHazardDock'
-import { createAscentReadings, createLunarInstruments, createLunarReadings, createPadReadings } from './lunarInstruments'
+import { createAscentReadings, createRendezvousReadings, createLunarInstruments, createLunarReadings, createPadReadings } from './lunarInstruments'
 import { createLunarOrbitInset } from './lunarOrbitInset'
-import { LUNAR_ASCENT_LABELS, LUNAR_STRATEGY_LABELS } from './lunarLabels'
+import { LUNAR_ASCENT_LABELS, LUNAR_CLAW_LABELS, LUNAR_SENSOR_LABELS, LUNAR_STRATEGY_LABELS } from './lunarLabels'
 import { createLunarStrategyCompareModal } from './lunarStrategyCompareModal'
 import { createLunarSpecModal } from './lunarSpecModal'
 import type { LunarHudCallbacks } from './lunarUi'
@@ -39,6 +39,7 @@ const CAMERAS = [
   ['SURFACE', ['月面仰拍', 'Surface']], ['ORBIT', ['环绕', 'Orbit']], ['SPLIT', ['分屏', 'Split']],
 ] as const
 const ASCENT_CAMERAS = [CAMERAS[0], ['PAD_LOOKBACK', ['着陆器回望', 'Pad lookback']], CAMERAS[3], CAMERAS[4]] as const
+const DOCKING_CAMERAS = [CAMERAS[0], ['DOCKING_OPTICAL', ['光学靶标', 'Optical target']], CAMERAS[4]] as const
 const PINNED_SPEEDS = [1, 2, 4, 16, 64]
 const CAM_ACTIONS: readonly KeyboardAction[] = ['cameraChase', 'cameraOnboard', 'cameraPad', 'cameraOrbit', 'cameraSplit', 'cameraTower']
 let nextId = 0
@@ -60,12 +61,19 @@ function createGuidanceOverlay(onClose: () => void) {
   const fuel = reading(rows, ['剩余推进剂', 'Propellant'], 'kg')
   const sparks = createLunarSparklines()
   const ascent = createAscentReadings('guidance')
-  body.append(rows, ascent.element, sparks.element)
+  const docking = createRendezvousReadings('guidance')
+  body.append(rows, ascent.element, docking.element, sparks.element)
   element.append(header, body)
   return { element, update(flight: LunarSimulation, frame: LunarRenderFrame, horizontalSpeed: number, force: boolean) {
     const { config, state, selection, telemetry, surfaceBelow } = flight
-    rows.hidden = !!frame.ascent
+    rows.hidden = !!frame.ascent || !!frame.rendezvous
+    docking.element.hidden = !frame.rendezvous
     ascent.element.hidden = !frame.ascent
+    if (frame.rendezvous) {
+      docking.update(state, frame.rendezvous)
+      sparks.update(telemetry, force)
+      return
+    }
     if (frame.ascent) {
       ascent.update(state, frame.ascent)
       sparks.update(telemetry, force)
@@ -267,6 +275,13 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   sampling.append(el('strong', undefined, ['月面表钻双采样与展旗 · 真实任务耗时约 48 小时',
     'Surface sampling and flag deployment · ~48 hours in flight']), samplingStatus, skipSampling)
 
+  const phasing = el('aside', 'lunar-parking-notice lunar-phasing-notice')
+  const skipFar = button(['跳过远程导引', 'Skip phasing'], callbacks.onSkipFarPhasing)
+  skipFar.classList.add('lunar-skip')
+  phasing.hidden = true
+  phasing.append(el('strong', undefined, ['4 次远程导引变轨追赶 · 真实耗时约 54 小时',
+    'Four phasing burns · ~54 hours in flight']), skipFar)
+
   function updateVehicle(stack: boolean) {
     spec.update(stack ? 'CHANGE5' : 'CHANGE4')
     setText(missionName, stack ? "CHANG'E-5 · MONS RÜMKER" : "CHANG'E-4 · VON KÁRMÁN")
@@ -313,7 +328,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
 
   const cameras = el('div', 'tw2-cameras tw2-actions lunar-cameras')
   const cameraGrid = el('div', 'ui-controlhud__cameras')
-  let modes: typeof CAMERAS | typeof ASCENT_CAMERAS = CAMERAS
+  let modes: typeof CAMERAS | typeof ASCENT_CAMERAS | typeof DOCKING_CAMERAS = CAMERAS
   const cameraButtons = [cameras, cameraGrid].map(group => CAMERAS.map((_, index) => {
     const b = el('button', 'ui-button')
     b.type = 'button'
@@ -412,6 +427,8 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   const fuel = reading(results, ['剩余推进剂', 'Propellant'], 'kg')
   const divert = reading(results, ['避障平移量', 'Divert'], 'm')
   const duration = reading(results, ['总历时', 'Duration'], 's')
+  const dockingResult = createRendezvousReadings('result')
+  dockingResult.element.classList.add('lunar-result-values', 'tw2-result-values')
   const ascentResult = createAscentReadings('result')
   ascentResult.element.classList.add('lunar-result-values', 'tw2-result-values')
   const alternate = button(['切换制导对比重跑', 'Rerun with alternate guidance'], () => {
@@ -426,6 +443,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   for (const item of [resultLog, retry, obstacles]) item.setAttribute('aria-haspopup', 'dialog')
   resultActions.append(alternate, retry, button(['回退复盘', 'Review approach'], () => {
     if (!flight?.outcome) return
+    if (frame.rendezvous) return callbacks.onRewind(Math.max(0, (flight.events.find(e => e.code === 'CLAW_CAPTURE')?.t ?? frame.t) - 15))
     if (frame.ascent) return callbacks.onRewind(Math.max(0, (flight.estimatedSchedule.ascentCutoffS ?? frame.t) - 15))
     const contact = flight.state.touchdown?.t
     callbacks.onRewind(Math.max(0, contact === undefined ? frame.scanStartedAt ?? frame.opticalScanStartedAt ?? frame.t - 15 : contact - 15))
@@ -493,7 +511,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     for (const menu of menus) if (!menu.contains(event.target)) menu.open = false
   }, { signal })
 
-  element.append(header, parking, sampling, sidePanels, footer, guidance.element, control.element, drawer.element, result, cleanControls,
+  element.append(header, parking, sampling, phasing, sidePanels, footer, guidance.element, control.element, drawer.element, result, cleanControls,
     visibility.hint, ...dialogs.map(dialog => dialog.element))
   // 结算时让主画面和分屏都落在卡片与底栏之间，沿用主程序的视口尺寸监听。
   function fitResultViewport() {
@@ -534,15 +552,15 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     orbitCheck.disabled = !orbital
     orbitInset.element.hidden = hidden || !orbital || !orbitCheck.checked
     cameraInset.element.hidden = hidden || !cameraCheck.checked
-    dock.element.hidden = hidden || !!frame?.ascent || !dockCheck.checked
+    dock.element.hidden = hidden || !!frame?.ascent || !!frame?.rendezvous || !dockCheck.checked
     sidePanels.hidden = orbitInset.element.hidden && cameraInset.element.hidden && dock.element.hidden
     if (flight) {
-      const high = !!frame.ascent || orbital && ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER_COAST', 'MAIN_BRAKING', 'PITCH_UP'].includes(frame.phase)
+      const high = !!frame.rendezvous || !!frame.ascent || orbital && ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER_COAST', 'MAIN_BRAKING', 'PITCH_UP'].includes(frame.phase)
       for (const [panel, open] of [[orbitInset.element, high], [cameraInset.element, true], [dock.element, !high]] as const) {
         const expand = !narrow?.matches && open
         if (!userTouched.has(panel) && panel.open !== expand) panel.open = expand
       }
-      cameraInset.update(orbital, frame.sphericalAltitudeM ?? frame.altitudeM, frame.ascent ? frame.phase : undefined)
+      cameraInset.update(orbital, frame.sphericalAltitudeM ?? frame.altitudeM, frame.ascent ? frame.phase : undefined, frame.rendezvous, frame.profile === 'CE5_FULL_MISSION')
     }
     const expanded = String(!dock.element.hidden && dock.element.open)
     dockToggle.setAttribute('aria-pressed', expanded)
@@ -613,7 +631,11 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     const { t } = state
     const timeline = lunarTimeline(flight)
     const stack = frame.vehicle === 'CHANGE5'
-    const phaseCopy = bi(...lunarPhaseLabel(state.phase, config.profile))
+    const rv = frame.rendezvous
+    const phaseCopy = rv && !outcome ? bi(...LUNAR_CLAW_LABELS[rv.stage]) +
+      (rv.stage === 'FAR_PHASING' && rv.burnIndex ? ' · B' + rv.burnIndex + '/4' : rv.holdPointM ? ' · ' + rv.holdPointM + ' m' : '')
+      : bi(...lunarPhaseLabel(state.phase, config.profile))
+    phasing.hidden = state.phase !== 'LOR_FAR_PHASING' || visibility.clean || !visibility.isVisible('notifications')
     sampling.hidden = state.phase !== 'SURFACE_SAMPLING' || visibility.clean || !visibility.isVisible('notifications')
     if (!sampling.hidden && frame.sampling) {
       const { stage, drillDepthM, sampleGrams, flagProgress } = frame.sampling
@@ -627,9 +649,9 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     setText(count, `PHASE ${timeline.findIndex(node => node.phase === state.phase) + 1}/${timeline.length}`)
     const link = computeLunarCommLink(frame.vehicle ?? 'CHANGE4', frame, state)
     const network = stack ? bi('深空网直连 · 喀什/佳木斯', 'Direct DSN · Kashgar/Jiamusi') : bi('鹊桥', 'QUEQIAO')
-    setText(relay, network + ' · RTT ' + link.rttS.toFixed(2) + 's')
+    setText(relay, rv ? bi(...LUNAR_SENSOR_LABELS[rv.sensor]) : network + ' · RTT ' + link.rttS.toFixed(2) + 's')
     relay.dataset.status = link.status
-    relay.title = bi(link.station[0], link.station[1]) + ' · ' + link.band + ' · ' + bi('单向', 'One way') + ' ' + link.oneWayS.toFixed(3) + ' s · ' + link.signalDbm.toFixed(1) + ' dBm'
+    relay.title = rv ? bi(...LUNAR_SENSOR_LABELS[rv.sensor]) : bi(link.station[0], link.station[1]) + ' · ' + link.band + ' · ' + bi('单向', 'One way') + ' ' + link.oneWayS.toFixed(3) + ' s · ' + link.signalDbm.toFixed(1) + ' dBm'
     setText(fpsLabel, Math.round(fps) + ' FPS')
     live.dataset.paused = String(paused || !!outcome)
     const nextPlay = outcome ? 'stop' : paused ? 'play' : 'pause'
@@ -641,16 +663,22 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       bindLocale(play, copy, 'title')
     }
     play.disabled = Boolean(outcome)
-    if (config.profile !== lastProfile) {
+    const nextModes = rv ? DOCKING_CAMERAS : frame.ascent ? ASCENT_CAMERAS : CAMERAS
+    if (config.profile !== lastProfile || modes !== nextModes) {
       lastProfile = config.profile
       updateVehicle(stack)
       const ascending = !!frame.ascent
-      for (const tool of descentTools) tool.hidden = ascending
-      alternate.hidden = !ascending
-      const readings = ascending ? ascentResult.element : results
+      if (rv) {
+        setText(missionName, "CHANG'E-5 · LOR")
+        bindLocale(relayCheck.nextElementSibling!, ['交会测量链路', 'Rendezvous link'])
+      }
+      for (const tool of descentTools) tool.hidden = ascending || !!rv
+      alternate.hidden = config.profile !== 'CE5_SURFACE_ASCENT'
+      const readings = rv ? dockingResult.element : ascending ? ascentResult.element : results
       result.lastElementChild!.replaceWith(readings)
       refreshLocalized(readings)
-      modes = ascending ? ASCENT_CAMERAS : CAMERAS
+      modes = nextModes
+      if (camera !== 0) selectCamera(0)
       cameraButtons.forEach((buttons, group) => buttons.forEach((b, index) => {
         const entry = modes[index]
         b.hidden = !entry
@@ -705,8 +733,9 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     if (outcome) {
       result.dataset.verdict = outcome
       const label = bi(...LUNAR_OUTCOME_LABELS[outcome])
-      setText(verdict, frame.ascent ? label + ' · ' + bi(...LUNAR_ASCENT_LABELS[frame.ascent.guidanceMode]) : label)
-      if (frame.ascent) ascentResult.update(state, frame.ascent)
+      setText(verdict, rv ? label + ' · ' + outcome : frame.ascent ? label + ' · ' + bi(...LUNAR_ASCENT_LABELS[frame.ascent.guidanceMode]) : label)
+      if (rv) dockingResult.update(state, rv)
+      else if (frame.ascent) ascentResult.update(state, frame.ascent)
       else {
         tilt.cell.hidden = stack
         updatePad(frame)
@@ -724,7 +753,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     if (changed || outcome && force) fitResultViewport()
     syncPanels()
     if (!orbitInset.element.hidden && orbitInset.element.open) orbitInset.update(flight, frame)
-    if (!frame.ascent && (force || !dock.element.hidden && dock.element.open)) dock.update(flight, frame, force)
+    if (!frame.ascent && !rv && (force || !dock.element.hidden && dock.element.open)) dock.update(flight, frame, force)
     autoWarp.update(latestAutoWarp)
     autoWarp.element.disabled = !!outcome
     alarmToast.update(latestAlarmToast, outcome ? undefined : latestAutoWarp)

@@ -1,3 +1,4 @@
+import { MOON_BODY } from '@/core/bodies'
 import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import { LUNAR_COARSE_CAMERA } from '@/core/lunar/lunarConstants'
 import { moonRadialUp, moonSphericalAltitudeM } from '@/core/lunar/moonGeometry'
@@ -25,6 +26,7 @@ function drawOrbit(canvas: HTMLCanvasElement, flight: LunarSimulation, frame: Lu
   // The reference circle starts at PDI. Stretch only altitude, keeping angles and attitude in the same plane.
   const circular = orbits.orbiterWait ?? orbits.circular
   const transfer = orbits.ascentTarget ?? orbits.transfer
+  const rv = frame.rendezvous
   const p = moonRadialUp(circular[0]), q = moonRadialUp(circular[circular.length / 4])
   const radius = 47, blue = '#91caff', gold = '#ffbf64', aqua = '#65f3da'
   function project(position: Vec3) {
@@ -67,13 +69,53 @@ function drawOrbit(canvas: HTMLCanvasElement, flight: LunarSimulation, frame: Lu
   ctx.strokeStyle = gold
   ctx.lineWidth = 1.6
   ctx.beginPath()
-  for (let i = 0; i < transfer.length; i += 4) {
+  const elements = rv && flight.orbitalElements
+  if (rv && elements) {
+    const r = V.create(frame.position.x, frame.position.y, frame.position.z + MOON_BODY.equatorialRadius)
+    const v = flight.state.velocity
+    const eccentricity = V.sub(V.scale(V.cross(v, V.cross(r, v)), 1 / MOON_BODY.mu), V.normalize(r))
+    const peri = Math.atan2(V.dot(eccentricity, q), V.dot(eccentricity, p))
+    const a = MOON_BODY.equatorialRadius + (elements.periluneM + elements.apoluneM) / 2, e = V.length(eccentricity)
+    for (let i = 0; i < 180; i++) {
+      const theta = i * Math.PI / 90
+      const h = a * (1 - e * e) / (1 + e * Math.cos(theta - peri)) - MOON_BODY.equatorialRadius
+      const r = radius + 28 * h / altitudeM
+      ctx.lineTo(r * Math.cos(theta), r * Math.sin(theta))
+    }
+  } else for (let i = 0; i < transfer.length; i += 4) {
     const point = project(transfer[i])
     ctx.lineTo(point.x, point.y)
   }
   ctx.closePath()
   ctx.stroke()
   const craft = project(frame.position)
+  if (rv) {
+    const target = project(rv.orbiterPosition)
+    ctx.font = 'bold 11px "JetBrains Mono", monospace'
+    ctx.textAlign = 'center'
+    for (const [i, point] of (rv.burnPositions ?? []).entries()) {
+      const b = project(point)
+      const color = i < (rv.burnIndex ?? 0) ? gold : '#aab3c0'
+      const x = Math.sign(b.x) * (97 + (i === 3 ? 26 : 0))
+      const y = i === 0 ? -30 : i === 2 ? 9 : 30
+      ctx.beginPath()
+      ctx.moveTo(b.x, b.y)
+      ctx.lineTo(x, y)
+      ctx.strokeStyle = color
+      ctx.stroke()
+      disc(b.x, b.y, 2.5, color)
+      ctx.fillText('B' + (i + 1), x, y - 4)
+    }
+    disc(target.x, target.y, 6, blue)
+    disc(craft.x, craft.y, 3.8, '#0b1728')
+    disc(craft.x, craft.y, 2.7, gold)
+    ctx.fillStyle = blue
+    ctx.fillText(bi('轨返', 'ORBITER'), -111, -61)
+    ctx.fillText('200 km', -111, -47)
+    ctx.fillStyle = gold
+    ctx.fillText(bi('上升器', 'ASCENDER'), 109, 67)
+    return
+  }
   ctx.beginPath()
   const stride = Math.max(1, Math.ceil(flight.telemetry.length / 360))
   for (let i = 0; i < flight.telemetry.length; i += stride) {
@@ -152,14 +194,18 @@ export function createLunarOrbitInset() {
     setText(ap, orbit ? km(orbit.apoluneM) : '—')
     setText(pe, orbit ? km(orbit.periluneM) : '—')
     setText(alt, altitude < 1000 ? numberText(altitude, 0) + ' m' : km(altitude))
-    setText(pdi.previousElementSibling!, frame.ascent ? 'T-GO' : 'T-PDI')
-    setText(pdi, frame.ascent ? frame.ascent.tGoS === undefined ? '—' : numberText(frame.ascent.tGoS, 1) + ' s'
+    setText(pdi.previousElementSibling!, frame.rendezvous ? 'RNG' : frame.ascent ? 'T-GO' : 'T-PDI')
+    setText(pdi, frame.rendezvous ? frame.rendezvous.rangeM > 1000 ? km(frame.rendezvous.rangeM) : numberText(frame.rendezvous.rangeM, 1) + ' m'
+      : frame.ascent ? frame.ascent.tGoS === undefined ? '—' : numberText(frame.ascent.tGoS, 1) + ' s'
       : orbit ? formatClock(Math.ceil(orbit.timeToPeriluneS)).slice(3) : bi('PDI 已点火', 'PDI active'))
     note.dataset.parking = String(parking)
     const spec = lunarVehicleSpec(frame.vehicle ?? 'CHANGE4')
     const apKm = spec.orbit.altitudeM / 1000
     const site = spec.id === 'CHANGE5' ? bi('吕姆克山北', 'Mons Rümker') : bi('冯·卡门着陆区', 'Von Kármán')
-    setText(note, frame.ascent ? bi('目标 15 × 180 km · 轨返等待轨 200 km', 'Target 15 × 180 km · Orbiter 200 km')
+    setText(note, frame.rendezvous ? frame.phase === 'LOR_FAR_PHASING'
+      ? bi('双星追赶 · 变轨 ', 'Phasing · Burn ') + frame.rendezvous.burnIndex + '/4'
+      : bi('轨返组合体 · 200 km 圆轨', 'Orbiter · 200 km circular orbit')
+      : frame.ascent ? bi('目标 15 × 180 km · 轨返等待轨 200 km', 'Target 15 × 180 km · Orbiter 200 km')
       : parking
       ? spec.id === 'CHANGE5' ? bi('15×200 km 停泊轨道 · 直达落月圈', '15×200 km parking orbit · landing pass')
         : bi('停泊准备轨道 · 实况停泊约 4 天（~48 圈），仿真直落落月圈', 'Parking orbit · ~4 days (~48 orbits) in reality; sim jumps to landing pass')

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { expect, it } from 'vitest'
 import { MOON_BODY } from '@/core/bodies'
 import { computeDirectDsnLink, computeLunarCommLink, computeQueqiaoLink } from '@/core/lunar/lunarRelay'
@@ -13,7 +14,7 @@ import { defaultChange5Config } from './change5'
 import { lunarTerminalOutcome } from './lunarStateMachine'
 
 const ascent = defaultChange5Config('CE5_SURFACE_ASCENT')
-const config = defaultChange5Config()
+const config = defaultChange5Config('CE5_LUNAR_DESCENT')
 const { mu, equatorialRadius: radius } = MOON_BODY
 const rp = radius + 15_000
 const a = (rp + radius + 200_000) / 2
@@ -226,3 +227,84 @@ it('倾角和推力偏差限制在实验范围内，非正东射向和提前耗�
   expect(empty.outcome).toBe('PROPELLANT_EXHAUSTED')
   expect(empty.state.propellantKg).toBe(0)
 })
+
+it.each([100, 5000] as const)('%i m 交会切片在最大偏心、姿差下完成停泊、捕获和转移', rendezvousStartM => {
+  const input = defaultChange5Config('CE5_ORBITAL_RENDEZVOUS')
+  expect(input).toMatchObject({ rendezvousStartM: 100, rendezvousLateralOffsetM: 1.5, rendezvousAttitudeOffsetDeg: 4 })
+  const sim = createLunarSimulation({ ...input, rendezvousStartM, rendezvousLateralOffsetM: 18, rendezvousAttitudeOffsetDeg: 15 })
+  expect(sim.frame.rendezvous!.lateralErrorM).toBe(15)
+  expect(sim.frame.rendezvous!.attitudeErrorRad).toBeCloseTo(15 * DEG)
+  expect(lunarAlarms(sim.estimatedSchedule)[0]).toMatchObject({ timeS: 0, holdS: 15 })
+  sim.stepBy(800)
+  expect(sim.outcome).toBe('DOCKING_COMPLETE')
+  const positions = sim.events.filter(e => e.code === 'HOLD_POINT').map(e => parseInt(e.reason[0]))
+  expect(positions).toEqual(rendezvousStartM === 100 ? [100, 30, 18] : [5000, 1000, 100, 30, 18])
+  const sensors = [...new Set(sim.telemetry.map(t => t.rendezvous!.sensor))]
+  expect(sensors).toEqual([...(rendezvousStartM === 5000 ? ['MICROWAVE'] : []), 'LIDAR', 'OPTICAL', 'MECHANICAL'])
+  expect(sim.frame.rendezvous).toMatchObject({ stage: 'COMPLETE', docked: true, transferMm: 626 })
+  expect(sim.frame.rendezvous!.contact!.axialMps).toBeCloseTo(.15, 3)
+  expect(sim.frame.rendezvous!.contact!.lateralM).toBeLessThan(.001)
+  expect(sim.state.propellantKg).toBeGreaterThan(0)
+  expect(sim.state.propellantKg).toBeLessThan(input.initialPropellantKg)
+})
+
+it('全流程继承落点和倾角，双跑、跨段回退和两次跳过保持动力学与日志逐位一致', () => {
+  const config = defaultChange5Config()
+  expect(config.profile).toBe('CE5_FULL_MISSION')
+  const sim = createLunarSimulation(config)
+  expect(sim.state.phase).toBe('ORBIT_COAST')
+  expect(sim.frame.altitudeM).toBeCloseTo(200000, 5)
+  const alarms = lunarAlarms(sim.estimatedSchedule)
+  expect(alarms[0]).toMatchObject({ timeS: 0, holdS: 15 })
+  expect(alarms.filter(e => e.label.startsWith('远程导引'))).toHaveLength(4)
+  sim.stepBy(6000)
+  expect(sim.outcome).toBe('DOCKING_COMPLETE')
+  expect(sim.state.phase).toBe('MISSION_COMPLETE')
+  const time = (code: string) => sim.events.find(e => e.code === code)!.t
+  const phases = [...new Set(sim.telemetry.map(t => t.phase))]
+  expect(phases.slice(-12)).toEqual(['SURFACE_SAMPLING', 'ASCENT_PREFLIGHT', 'ASCENT_VERTICAL', 'ASCENT_PITCH_TURN',
+    'ASCENT_ORBIT_INSERT', 'ASCENT_COAST', 'LOR_FAR_PHASING', 'LOR_APPROACH', 'LOR_FINAL_CAPTURE', 'LOR_CLAW_LOCK',
+    'LOR_SAMPLE_TRANSFER', 'MISSION_COMPLETE'])
+  const order = ['DEORBIT_IGNITION', 'PDI_IGNITION', 'COARSE_SCAN', 'SCAN_100', 'FIRST_CONTACT', 'SAMPLING_START',
+    'DRILL_DONE', 'SCOOP_DONE', 'FLAG_DEPLOYED', 'SAMPLING_COMPLETE', 'UNLOCK_IGNITION', 'EXPLICIT_GUIDANCE_ENGAGED',
+    'MECO_ORBIT_INSERT', 'LOR_BURN', 'HOLD_POINT', 'CLAW_CAPTURE', 'CLAW_ALIGNED', 'CLAW_LOCKED', 'SAMPLE_TRANSFERRED']
+  expect(order.map(time)).toEqual(order.map(time).sort((a, b) => a - b))
+  expect(sim.events.filter(e => e.code === 'LOR_BURN')).toHaveLength(4)
+  expect(time('CLAW_ALIGNED') - time('CLAW_CAPTURE')).toBeCloseTo(11, 8)
+  expect(time('CLAW_LOCKED') - time('CLAW_CAPTURE')).toBeCloseTo(21, 8)
+  expect(time('SAMPLE_TRANSFERRED') - time('CLAW_LOCKED')).toBeCloseTo(12, 8)
+  expect(sim.frame.rendezvous!.transferMm).toBe(626)
+  expect(sim.events.filter(e => e.code === 'SENSOR_HANDOVER').map(e => e.reason[1]))
+    .toEqual(['Orbiter · MICROWAVE', 'Orbiter · LIDAR', 'Orbiter · OPTICAL', 'Orbiter · MECHANICAL'])
+  const replay = createLunarSimulation(config)
+  replay.setTimeScale(100)
+  expect(replay.timeScale).toBe(64)
+  replay.setPaused(false)
+  while (!replay.outcome && replay.state.t < 6000) replay.advance(1 / 30)
+  const check = () => {
+    expect(replay.state).toEqual(sim.state)
+    expect(replay.events).toEqual(sim.events)
+    expect(isDeepStrictEqual(replay.telemetry, sim.telemetry)).toBe(true)
+  }
+  check()
+  replay.rewindTo(time('CLAW_CAPTURE') + 6)
+  expect(replay.frame.rendezvous!.stage).toBe('ALIGN')
+  replay.stepBy(30)
+  check()
+  replay.rewindTo(time('SAMPLING_START') + 2)
+  const pad = replay.frame
+  expect(pad.padTiltOk).toBe(true)
+  replay.skipSampling()
+  expect(replay.frame.ascent).toMatchObject({ padPosition: pad.position, padAttitude: pad.attitude,
+    guidanceMode: 'EXPLICIT_ADAPTIVE', padTiltRad: pad.padTiltRad })
+  expect(replay.state.propellantKg).toBe(400)
+  replay.stepBy(time('LOR_BURN') - replay.state.t + 1)
+  expect(replay.state.phase).toBe('LOR_FAR_PHASING')
+  replay.skipFarPhasing()
+  expect(replay.frame.rendezvous).toMatchObject({ holdPointM: 100, farSkipped: true })
+  replay.stepBy(300)
+  check()
+  replay.rewindTo(time('FIRST_CONTACT') - 10)
+  replay.stepBy(1000)
+  check()
+}, 20000)

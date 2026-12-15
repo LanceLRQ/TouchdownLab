@@ -112,3 +112,20 @@ it('钻取、表取和展旗只在阶段变化时发出机械脉冲', () => {
   expect(start).toHaveBeenCalledTimes(3)
   audio.dispose()
 })
+
+it('握杆、伺服、锁紧和转移到位音效仅在对应边沿触发', () => {
+  const { audio, start, frequency } = setup()
+  for (const [i, stage] of (['CAPTURE', 'ALIGN', 'LOCK', 'SAMPLE_TRANSFER', 'COMPLETE'] as const).entries()) {
+    const zero = frame.rcsThrottle
+    const input: LunarAudioFrame = { ...frame, t: i, mainThrottle: 0, rendezvous: {
+      stage, sensor: 'MECHANICAL', rangeM: 0, closingRateMps: 0, lateralErrorM: 0, attitudeErrorRad: 0,
+      orbiterPosition: zero, orbiterAttitude: { w: 1, ...zero }, relativePosition: zero, relativeVelocity: zero,
+      clawProgress: i / 4, transferMm: i === 4 ? 626 : 0, docked: i >= 3,
+    }, outcome: i === 4 ? 'DOCKING_COMPLETE' : undefined }
+    audio.update(input)
+    audio.update(input)
+    if (stage === 'ALIGN') expect(frequency).toHaveBeenCalledWith(103 + 8 * Math.sin(3), 1, .08)
+    expect(start).toHaveBeenCalledTimes([0, 1, 1, 2, 3][i])
+  }
+  audio.dispose()
+})

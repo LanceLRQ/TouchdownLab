@@ -27,7 +27,7 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
     input.addEventListener('change', () => onChange(input.value as T))
     return input
   }
-  function numeric(name: keyof Pick<LunarSimConfig, 'seed' | 'initialPropellantKg' | 'lidarNoiseSigmaM' | 'padTiltDeg' | 'ascentThrustBiasPct'>, copy: BilingualText,
+  function numeric(name: keyof Pick<LunarSimConfig, 'seed' | 'initialPropellantKg' | 'lidarNoiseSigmaM' | 'padTiltDeg' | 'ascentThrustBiasPct' | 'rendezvousLateralOffsetM' | 'rendezvousAttitudeOffsetDeg'>, copy: BilingualText,
     min: number, max: number, step: number) {
     const input = field(copy, el('input', 'ui-field__number'))
     Object.assign(input, { name, type: 'number', min: String(min), max: String(max), step: String(step), required: true })
@@ -57,16 +57,24 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
   const noise = numeric('lidarNoiseSigmaM', ['激光测距噪声 σ (m)', 'LiDAR range noise σ (m)'], 0, 0.3, 0.005)
 
   const rows = (fields: HTMLElement[]) => fields.map(field => field.closest<HTMLElement>('.ui-field')!)
+  const distance = select('rendezvousStartM', ['起始距离', 'Initial range'], ['100', '5000'] as const,
+    { '100': ['100 m', '100 m'], '5000': ['5 km', '5 km'] }, value => onChange({ rendezvousStartM: value === '100' ? 100 : 5000 }))
+  const lateral = numeric('rendezvousLateralOffsetM', ['初始横向偏移 (m)', 'Lateral offset (m)'], 0, 15, .1)
+  const attitude = numeric('rendezvousAttitudeOffsetDeg', ['初始姿角偏差 (°)', 'Attitude error (°)'], 0, 15, .1)
+  const dockingRows = rows([distance, lateral, attitude])
   const ascentRows = rows([mode, tilt, bias, fuel])
   const descentRows = rows([terrain, seed, strategy, fuel, noise])
   function update(next: LunarSimConfig) {
     const details = LUNAR_PROFILE_DETAILS[next.profile]
     const ascent = next.profile === 'CE5_SURFACE_ASCENT'
     if (config?.profile !== next.profile) {
-      controls.replaceChildren(...(ascent ? ascentRows : descentRows))
+      controls.replaceChildren(...(next.profile === 'CE5_ORBITAL_RENDEZVOUS' ? dockingRows : ascent ? ascentRows : descentRows))
       refreshLocalized(controls)
     }
     config = next
+    distance.value = String(next.rendezvousStartM ?? 100)
+    lateral.value = String(next.rendezvousLateralOffsetM ?? 1.5)
+    attitude.value = String(next.rendezvousAttitudeOffsetDeg ?? 4)
     mode.value = next.ascentGuidance ?? 'EXPLICIT_ADAPTIVE'
     tilt.value = String(next.padTiltDeg ?? 2)
     bias.value = String(next.ascentThrustBiasPct ?? 0)
@@ -77,7 +85,7 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
     fuel.max = String(details.propellantRangeKg[1])
     fuel.value = String(next.initialPropellantKg)
     Object.assign(fuelSlider, { min: fuel.min, max: fuel.max, value: fuel.value })
-    if (ascent || next.profile === 'CE5_LUNAR_DESCENT') fuel.closest('.ui-field')!.append(fuelSlider)
+    if (next.profile.startsWith('CE5_')) fuel.closest('.ui-field')!.append(fuelSlider)
     else fuelSlider.remove()
     noise.value = String(next.lidarNoiseSigmaM)
   }

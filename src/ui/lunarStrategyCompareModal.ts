@@ -93,7 +93,7 @@ export function createLunarStrategyCompareModal(run: (config: LunarSimConfig) =>
 
   function populate(result: LunarStrategyComparison) {
     comparison = result
-    bindLocale(header.cells[4], flight.config.profile === 'CE5_LUNAR_DESCENT' ? ['发射台倾角 °', 'Pad Tilt °'] : ['倾角 °', 'Tilt °'])
+    bindLocale(header.cells[4], flight.config.profile.startsWith('CE5_') ? ['发射台倾角 °', 'Pad Tilt °'] : ['倾角 °', 'Tilt °'])
     loading.hidden = true
     map.hidden = scroll.hidden = false
     note.hidden = !result.profileNote
