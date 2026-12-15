@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { MOON_BODY } from '@/core/bodies'
 import { LUNAR_COARSE_CAMERA } from '@/core/lunar/lunarConstants'
-import { isOrbitalLunarProfile, type LunarRenderFrame, type LunarTelemetrySample } from '@/core/lunar/types'
+import { isOrbitalLunarProfile, type LunarRenderFrame, type LunarStrategyGhost, type LunarTelemetrySample } from '@/core/lunar/types'
 import { createFlatPadTerrain, type TerrainField } from '@/core/terrain'
 import { PostProcessingPipeline } from '../postprocessing'
 import type { RenderQuality } from '../quality'
@@ -125,7 +125,7 @@ export class LunarSceneController {
     this.marker.position.copy(this.model.object.position)
     this.plume.update(frame, this.terrain)
     this.hda.update(frame, this.terrain)
-    this.cameras.update(frame, this.terrain, anchor)
+    this.cameras.update(frame, this.terrain, anchor, this.hda.showingGhosts)
     if (fullDescent) this.updateTrajectory(frame, telemetry)
     const shadowAltitude = fullDescent ? frame.sphericalAltitudeM ?? frame.altitudeM : frame.altitudeM
     setSunShadowForAltitude(this.context.sun, fullDescent ? shadowAltitude : 0)
@@ -266,6 +266,10 @@ export class LunarSceneController {
   setTrajectoryVisible(visible: boolean): void {
     this.trajectoryVisible = visible
     if (!visible) this.trail.visible = this.circular.visible = this.transfer.visible = this.marker.visible = false
+  }
+
+  setStrategyGhosts(ghosts: readonly LunarStrategyGhost[]): void {
+    this.hda.setStrategyGhosts(ghosts, this.terrain)
   }
 
   setHdaOverlayVisible(visible: boolean): void { this.hda.object.visible = visible }

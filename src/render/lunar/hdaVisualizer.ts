@@ -1,6 +1,6 @@
 import * as THREE from 'three'
-import { LUNAR_COARSE_CAMERA, LUNAR_FOOT_ANGLES, LUNAR_FULL_DESCENT, LUNAR_LANDER, LUNAR_LIDAR, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
-import type { HazardMapGrid, LidarScanObservation, LunarCandidate, LunarRenderFrame } from '@/core/lunar/types'
+import { LUNAR_COARSE_CAMERA, LUNAR_FOOT_ANGLES, LUNAR_FULL_DESCENT, LUNAR_LANDER, LUNAR_LIDAR, LUNAR_LIMITS, LUNAR_STRATEGY_COLORS } from '@/core/lunar/lunarConstants'
+import type { HazardMapGrid, LidarScanObservation, LunarCandidate, LunarRenderFrame, LunarStrategyGhost } from '@/core/lunar/types'
 import type { TerrainField } from '@/core/terrain'
 import type { Vec3 } from '@/types'
 
@@ -107,6 +107,7 @@ export class HdaVisualizer {
   private readonly opticalFootprint = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffcf78 }))
   private readonly opticalAim = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xff5047 }))
   private readonly coarseTarget = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x64ffd5 }))
+  private readonly ghosts = new THREE.Group()
   private readonly path = new THREE.Group()
   private readonly initialPathMaterial = new THREE.LineDashedMaterial({
     color: 0xffb35b, dashSize: 1.1, gapSize: 0.44,
@@ -201,7 +202,7 @@ export class HdaVisualizer {
       item.renderOrder = 2
       item.position.y = 1.2
     }
-    this.object.add(this.sheet, this.gridLines, this.origin, this.target, this.margin, this.feet, this.oldTarget,
+    this.object.add(this.ghosts, this.sheet, this.gridLines, this.origin, this.target, this.margin, this.feet, this.oldTarget,
       this.path, this.fan, this.fanEdge, this.cone, this.sweepBand, this.echoes,
       this.opticalFootprint, this.opticalAim, this.coarseTarget, this.coarseArc, this.opticalCone)
     for (const item of this.object.children) item.layers.set(LUNAR_HDA_LAYER)
@@ -516,7 +517,45 @@ export class HdaVisualizer {
     this.path.clear()
   }
 
+  get showingGhosts(): boolean { return this.object.visible && this.ghosts.visible }
+
+  setStrategyGhosts(ghosts: readonly LunarStrategyGhost[], terrain: TerrainField): void {
+    this.clearGhosts()
+    ghosts.forEach(({ path, strategy, active, landingPosition, outcome }, i) => {
+      const color = LUNAR_STRATEGY_COLORS[strategy]
+      const points = path.map(({ x, y, z }) => new THREE.Vector3(x, z, -y))
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity: active ? .96 : .58, depthWrite: false }))
+      line.name = 'ghost-' + strategy
+      const marker = new THREE.LineSegments(new THREE.BufferGeometry(),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity: active ? 1 : .82, depthWrite: false }))
+      const { x, y } = landingPosition
+      // Concentric rings keep coincident solutions readable without shifting the sites.
+      const failed = outcome !== 'SAFE_TOUCHDOWN'
+      const footprint = ring(x, y, 1 + i * .32, 36, failed)
+      if (failed) footprint.push([x - .6, y - .6], [x + .6, y + .6], [x - .6, y + .6], [x + .6, y - .6])
+      this.setLine(marker, footprint, terrain)
+      for (const item of [line, marker]) {
+        item.layers.set(LUNAR_HDA_LAYER)
+        item.renderOrder = active ? 5 : 4
+        this.ghosts.add(item)
+      }
+    })
+    this.ghosts.visible = ghosts.length > 0
+  }
+
+  private clearGhosts(): void {
+    for (const item of this.ghosts.children) {
+      if (item instanceof THREE.Line) {
+        item.geometry.dispose()
+        item.material.dispose()
+      }
+    }
+    this.ghosts.clear()
+  }
+
   reset(): void {
+    this.clearGhosts()
     this.previousMap = this.previousTarget = this.previousPath = this.previousScan = undefined
     this.previousOptical = this.previousCoarseTarget = this.previousCoarseMap = undefined
     this.previousBreaks = undefined
@@ -525,6 +564,7 @@ export class HdaVisualizer {
   }
 
   dispose(): void {
+    this.clearGhosts()
     this.projection.uniforms.hazard.value?.dispose()
     this.projection.dispose()
     this.coarseProjection.uniforms.hazard.value?.dispose()

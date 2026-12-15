@@ -34,9 +34,19 @@
       <sub>Super Heavy · 33-Raptor methalox liftoff</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/images/ce4-15km-follow.webp" alt="Chang'e-4 · 15 km powered descent in follow view" width="100%" /><br />
+      <sub>Chang'e-4 · 15 km powered descent in follow view</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/images/ce4-2km-hazard.webp" alt="Chang'e-4 · Optical hazard avoidance at 2 km" width="100%" /><br />
+      <sub>Chang'e-4 · Optical hazard avoidance at 2 km</sub>
+    </td>
+  </tr>
 </table>
 
-TouchdownLab simulates reusable rocket recovery on Earth and touch-and-go sampling at asteroid 2016 HO3 (469219 Kamoʻoalewa). Its **9 vehicles and 16 profiles** cover 13 Earth recovery missions across Falcon 9, Falcon Heavy, Super Heavy, Starship, New Glenn, New Shepard, Zhuque-3, and Long March 10B, plus 3 deep-space missions for Tianwen-2 (34 m touch-and-go sampling, 300 m descent rehearsal, and a 4-hour 548-frame pose reconstruction replay).
+TouchdownLab simulates rocket recovery on Earth, asteroid sampling and lunar soft landing in the browser. Its **10 vehicles and 20 mission profiles** cover 13 recovery profiles for 8 Earth vehicles (Falcon 9, Falcon Heavy, Super Heavy, Starship, New Glenn, New Shepard, Zhuque-3 and Long March 10B), 3 Tianwen-2 profiles at asteroid 2016 HO3 (469219 Kamoʻoalewa) and 4 Chang'e-4 profiles from lunar orbit to touchdown on the far side.
 
 **It is about closed-loop guidance, not scripted animation.** Every trajectory is integrated in real time with 6-DOF variable-mass rigid-body dynamics, multi-phase closed-loop guidance and attitude control, actuator rate/saturation limits, and a live decision log that exposes *why* the guidance computer commands every maneuver at every cycle—zero scripts, zero keyframes.
 
@@ -70,15 +80,16 @@ pnpm preview      # Preview production build
 
 <table>
   <tr>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/falcon9.svg" alt="Falcon 9 Block 5" height="86" /><br /><sub><strong>Falcon 9</strong><br />Kerolox · RTLS/ASDS</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/falcon-heavy.svg" alt="Falcon Heavy" height="86" /><br /><sub><strong>Falcon Heavy</strong><br />27-Engine · 4 Profiles</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/super-heavy.svg" alt="Super Heavy" height="86" /><br /><sub><strong>Super Heavy</strong><br />Methalox · Tower</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/starship.svg" alt="Starship" height="86" /><br /><sub><strong>Starship</strong><br />Methalox · Entry</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/new-glenn.svg" alt="New Glenn" height="86" /><br /><sub><strong>New Glenn</strong><br />Methalox · Hover ASDS</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/new-shepard.svg" alt="New Shepard" height="86" /><br /><sub><strong>New Shepard</strong><br />Hydrolox · Dual VTVL</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/zhuque3.svg" alt="Zhuque-3" height="86" /><br /><sub><strong>Zhuque-3</strong><br />Methalox · Land</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/cz10b.svg" alt="Long March 10B" height="86" /><br /><sub><strong>Long March 10B</strong><br />Kerolox · Net Catch</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/tianwen2.svg" alt="Tianwen-2" height="86" /><br /><sub><strong>Tianwen-2</strong><br />Asteroid 2016 HO3</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/falcon9.svg" alt="Falcon 9 Block 5" height="86" /><br /><sub><strong>Falcon 9</strong><br />Kerolox · RTLS/ASDS</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/falcon-heavy.svg" alt="Falcon Heavy" height="86" /><br /><sub><strong>Falcon Heavy</strong><br />27-Engine · 4 Profiles</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/super-heavy.svg" alt="Super Heavy" height="86" /><br /><sub><strong>Super Heavy</strong><br />Methalox · Tower</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/starship.svg" alt="Starship" height="86" /><br /><sub><strong>Starship</strong><br />Methalox · Entry</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/new-glenn.svg" alt="New Glenn" height="86" /><br /><sub><strong>New Glenn</strong><br />Methalox · Hover ASDS</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/new-shepard.svg" alt="New Shepard" height="86" /><br /><sub><strong>New Shepard</strong><br />Hydrolox · Dual VTVL</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/zhuque3.svg" alt="Zhuque-3" height="86" /><br /><sub><strong>Zhuque-3</strong><br />Methalox · Land</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/cz10b.svg" alt="Long March 10B" height="86" /><br /><sub><strong>Long March 10B</strong><br />Kerolox · Net Catch</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/tianwen2.svg" alt="Tianwen-2" height="86" /><br /><sub><strong>Tianwen-2</strong><br />Asteroid 2016 HO3</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/change4.svg" alt="Chang'e-4" height="86" /><br /><sub><strong>Chang'e-4</strong><br />Moon · HDA</sub></td>
   </tr>
 </table>
 
@@ -100,10 +111,16 @@ pnpm preview      # Preview production build
 | **Tianwen-2** | `TW2_SAMPLING` | 34 m above 2016 HO3 | Co-rotating descent, contact sampling, and ascent | 6-DOF tumbling-site guidance, boom compression, sample mass, and solar-array clearance monitoring |
 | **Tianwen-2** | `TW2_REHEARSAL_300M` | 300 m above 2016 HO3 | Descend via 100 m and 34 m, turn back at 3.6 m | Full non-contact descent rehearsal (up to `256×` warp with timeline alarms) |
 | **Tianwen-2** | `TW2_REHEARSAL_REPLAY` | 2026-11-20 Rehearsal (4h) | 548-frame reconstructed pose 4-hour replay | Scrubbable 4h timeline, attitude-matched 3D Model View, tumble inset, up to `512×`, local MP4 / optional external R2 comparison |
+| **Chang'e-4** | `CE4_ORBITAL_DESCENT` | 100 km circular lunar orbit | Deorbit and land on the far side | Apolune burn and nadir-pointing cruise in a 100 × 15 km ellipse |
+| **Chang'e-4** | `CE4_ELLIPTICAL_APPROACH` | 240 s before perilune | Final elliptical approach | Nadir pointing, reorientation and braking ignition at 15 km |
+| **Chang'e-4** | `CE4_FULL_DESCENT` | 15 km perilune | Powered descent and soft landing | 7,500 N variable-thrust engine, optical avoidance at 2 km and fine lidar scanning at 100 m |
+| **Chang'e-4** | `CE4_HOVER_HDA` | 200 m above the surface | Hover, divert and touch down | Four site selectors, gamma cutoff at 4 m and four-leg impact absorption |
 
 ---
 
 ## Key Features
+
+- **Lunar soft landing and autonomous hazard avoidance (Chang'e-4)** begins with a deorbit burn from a 100 km circular orbit and a nadir-pointing cruise in a 100 × 15 km parking orbit. Optical screening at 2 km hands off to 3D lidar at 100 m. Place obstacles manually or scatter them by seed, then compare four HDA strategies on the same terrain with one click. Overlay their ghost trails and touchdown sites in 3D. Orbit, LCAM / 3D Moon and hazard insets follow the descent through elastoplastic compression of the four legs. Queqiao telemetry and synthesized structure-borne sound can be toggled independently.
 
 - **Asteroid Sampling & 4h Pose-Reconstructed Replay** builds on Zhuoxiao's MIT-licensed 2016 HO3 polyhedral shape, non-principal-axis tumbling reference, and 548-frame pose index. Six-degree-of-freedom guidance tracks a moving surface target, paired with single-WebGL-context offscreen **3D Model View**, **Tumble Inset**, granular **Mechanics Guides Legend** (inertial/body-fixed trajectory, LOS, Sun vector, angular momentum `L`, body axes, and target zone), scrubbable 4h timeline, and local MP4 drag-and-drop or optional external comparison media (`VITE_HO3_MEDIA_BASE_URL`). Switch among chase, body-fixed, navigation, sampler, selfie, and split views with keys `1–6`.
 
@@ -155,11 +172,12 @@ src/
 ├── control/    Attitude control · control allocation (TVC / grid fins / flaps / RCS) · throttle
 ├── sim/        Simulation runner · Web Worker · telemetry · Monte Carlo · tower and net catch · export
 ├── render/     Three.js scene · procedural vehicle models & liveries · plumes/particles/world · cameras
+├── audio/      Web Audio synthesis · rocket acoustics · structure-borne lander sound
 ├── ui/         Broadcast HUD · event arc · engineering panel · engine diagram · charts · standalone modals
 └── app/        Application bootstrap, routing & state coordination
 ```
 
-`src/` contains **218 TypeScript source files (~58.2k lines) and 142 test files (~32.6k lines, 1,953+ automated tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid physics, 3D scene, and rehearsal data are strictly lazy-loaded with zero impact on the Earth entry bundle.
+`src/` contains **293 TypeScript source files (72,141 lines) and 177 test files (38,933 lines), with 2,254 Vitest tests (2,225 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid and lunar physics and scenes, along with asteroid replay data, load on demand.
 
 ---
 
@@ -167,6 +185,7 @@ src/
 
 - All physical, propulsion, and aerodynamic parameters are simplified engineering approximations from public sources; payload margins and extreme crosswind landing attitudes differ from real operational vehicles.
 - High-detail terrain surrounds the launch and recovery sites. The distant globe uses satellite imagery with a procedural fallback.
+- The Queqiao link and structure-borne sounds are illustrative models. The four-strategy comparison uses the same 200 m terminal profile for each run and excludes orbital fuel use.
 - Detailed design specs, engineering notes, and verification reports live in [`docs/`](./docs/README.md) (primarily in Chinese):
   - [docs/01–05](./docs/README.md): Vehicle parameters, flight profiles, GNC algorithms, and system architecture
   - [docs/06-open-issues.md](./docs/06-open-issues.md): Engineering lessons learned and known boundaries
@@ -174,6 +193,9 @@ src/
   - [docs/13-starship-tower-catch.md](./docs/13-starship-tower-catch.md): Super Heavy & Starship tower catch modeling and verification
   - [docs/15-falcon-heavy-multi-booster.md](./docs/15-falcon-heavy-multi-booster.md): Falcon Heavy multi-booster recovery, multi-barge solver & broadcast director design
   - [docs/16-new-glenn-recovery.md](./docs/16-new-glenn-recovery.md): New Glenn 7×2 parameter calibration, off-barge hover-translate guidance, LPV1 *Jacklyn* & LC-36 modeling
+  - [docs/18-change4-lunar-hda.md](./docs/18-change4-lunar-hda.md) · Lunar terrain, lidar and site selection
+  - [docs/19-change4-full-descent.md](./docs/19-change4-full-descent.md) · Powered descent from 15 km and optical hazard avoidance
+  - [docs/20-change4-orbital-descent-and-ui.md](./docs/20-change4-orbital-descent-and-ui.md) · Lunar orbits, HUD, Queqiao, lander audio and HDA comparison
 
 ---
 
@@ -208,8 +230,8 @@ Contributions, issues, and technical discussions are welcome! Whether you want t
 - **Embedding Exception & Free Special Licensing** (see Section 2 of [NOTICE.md](./NOTICE.md)):
   - **Unmodified Embedding & Display Exception (GPL-3.0 Section 7)**: Spaceflight creators, classrooms, science museums, and organizations are welcome to record, livestream, self-host, or embed the unmodified build via `iframe` / WebView—provided all copyright, attribution, and disclaimer notices remain visible—without triggering GPL copyleft on the host system.
   - **Free Non-GPL Special Licensing**: Universities, non-profit exhibitions, and aerospace or commercial spaceflight organizations wishing to deeply integrate or customize modules inside closed-source systems may contact the author via GitHub to request a **free written non-GPL license**.
-- **AI Assistance Disclosure**: This project was designed and built with AI assistance throughout (including Gemini 4 Neon, GPT 6.2 Astra, GPT 6.2 Sol, Claude Fable, and Claude Opus; special thanks to [@cycsics](https://github.com/cycsics/) for AI subscription support).
+- **AI Assistance Disclosure**: This project was designed and built with AI assistance throughout (including Gemini 4 Neon, GPT 6.2 Astra, GPT 6.3 Astra, GPT 6.2 Sol, Claude Fable, and Claude Opus; special thanks to [@cycsics](https://github.com/cycsics/) for AI subscription support).
 - **Engineering Safety Disclaimer**: Intended for spaceflight education, algorithm demonstrations, and technical discussion. **All models are simplified approximations with no guarantee of accuracy or engineering suitability, and are not suitable for real aerospace engineering design, safety assessment, or operational decisions; the software is provided "AS IS" without warranty of any kind.**
-- **Trademarks & Liveries** belong to their respective owners. These include SpaceX and its vehicles, Blue Origin and New Glenn / LPV1 *Jacklyn*, LandSpace and Zhuque-3, CASC, CALT, CHINAROCKET, Long March 10B, Linghangzhe, Hainan Commercial Space Launch Site, Tianwen-2, and CNSA. The project has no official affiliation, authorization, sponsorship, or endorsement from those organizations. See [NOTICE.md](./NOTICE.md) and [THIRD-PARTY-LICENSES.txt](./public/THIRD-PARTY-LICENSES.txt).
-- **Public Sources & Third-Party Open-Source Credits** include `exoplanet5/tianwen-2` (MIT License, 2016 HO3 shape and pose reconstruction), `three-globe` (MIT License), NASA Blue Marble, LandSpace, Xinhua, People’s Daily, CCTV News, China Pictorial, Wikipedia, HuijiWiki’s Satellite Wiki, Weibo contributors @空天逐梦 and @卡尔达瓦里希, and Bilibili creator @云上天镜SpaceLens. See [NOTICE.md](./NOTICE.md) for source links.
+- **Trademarks & Liveries** belong to their respective owners. These include SpaceX and its vehicles, Blue Origin and New Glenn / LPV1 *Jacklyn*, LandSpace and Zhuque-3, CASC, CALT, CHINAROCKET, Long March 10B, Linghangzhe, Hainan Commercial Space Launch Site, Tianwen-2, Chang'e-4, and CNSA. The project has no official affiliation, authorization, sponsorship, or endorsement from those organizations. See [NOTICE.md](./NOTICE.md) and [THIRD-PARTY-LICENSES.txt](./public/THIRD-PARTY-LICENSES.txt).
+- **Public Sources & Third-Party Open-Source Credits** include `exoplanet5/tianwen-2` (MIT License, 2016 HO3 shape and pose reconstruction), `three-globe` (MIT License), NASA Blue Marble, public Chang'e-4 imagery from the Chinese Lunar Exploration Program, LandSpace, Xinhua, People’s Daily, CCTV News, China Pictorial, Wikipedia, HuijiWiki’s Satellite Wiki, Weibo contributors @空天逐梦 and @卡尔达瓦里希, and Bilibili creator @云上天镜SpaceLens. See [NOTICE.md](./NOTICE.md) for source links.
 - **Hosting**: The primary live demo is hosted and accelerated by [Tencent EdgeOne Makers](https://edgeone.ai), with a fallback mirror on GitHub Pages.

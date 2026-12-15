@@ -146,7 +146,7 @@ export class LunarCameraRig {
     return this.mode === 'SPLIT' && this.left.width > 0 && this.right.height > 0 ? this.split : this.single
   }
 
-  update(frame: LunarRenderFrame, terrain: Pick<TerrainField, 'heightAt'>, anchor = new THREE.Vector3()): void {
+  update(frame: LunarRenderFrame, terrain: Pick<TerrainField, 'heightAt'>, anchor = new THREE.Vector3(), showingGhosts = false): void {
     const { x, y, z } = frame.position
     const radius = MOON_BODY.equatorialRadius
     const { fullDescent, altitude, high, orbital, near, far } = lunarCameraRange(frame)
@@ -234,7 +234,8 @@ export class LunarCameraRig {
       const coarse = frame.phase === 'COARSE_AVOIDANCE'
       const optical = coarse ? frame.opticalScan : undefined
       const grid = coarse ? frame.coarseHazardMap : frame.hazardMap
-      const source = grid ?? optical
+      // A 45 m rescan centers on one strategy. Keep all four sites in the comparison view.
+      const source = showingGhosts && !coarse ? undefined : grid ?? optical
       const spacing = source?.spacingM ?? 1
       const width = grid?.width ?? optical?.resolution ?? 59
       const height = grid?.height ?? optical?.resolution ?? 59
@@ -244,10 +245,10 @@ export class LunarCameraRig {
       const spanY = (height - (source && coarse ? 0 : 1)) * spacing
       const ground = terrain.heightAt(east, north)
       const aspect = this.full.width / this.full.height
-      const halfH = Math.max(spanX / aspect, spanY) * 0.59
+      const halfH = showingGhosts && !coarse ? 35 * Math.max(1, 1 / aspect) : Math.max(spanX / aspect, spanY) * 0.59
       this.heatmap.left = -(this.heatmap.right = aspect * halfH)
       this.heatmap.bottom = -(this.heatmap.top = halfH)
-      this.heatmap.position.set(east, ground + 150, -north).sub(anchor)
+      this.heatmap.position.set(east, ground + (showingGhosts ? 225 : 150), -north).sub(anchor)
       this.heatmap.lookAt(east - anchor.x, ground - anchor.y, -north - anchor.z)
       this.heatmap.updateProjectionMatrix()
     }

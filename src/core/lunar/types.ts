@@ -223,3 +223,11 @@ export interface LunarRenderFrame {
   /** Indices at which a new independently planned divert segment starts. */
   readonly plannedPathBreaks?: readonly number[]
 }
+
+export interface LunarStrategyGhost {
+  readonly strategy: LunarHdaStrategy
+  readonly path: readonly Vec3[]
+  readonly landingPosition: Vec3
+  readonly outcome?: LunarOutcome
+  readonly active: boolean
+}

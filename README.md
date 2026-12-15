@@ -36,9 +36,19 @@
       <sub>超重助推器 · 33 发猛禽液氧甲烷蓝焰升空</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/images/ce4-15km-follow.webp" alt="嫦娥四号 · 15 km 动力下降追踪视角" width="100%" /><br />
+      <sub>嫦娥四号 · 15 km 动力下降追踪视角</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/images/ce4-2km-hazard.webp" alt="嫦娥四号 · 2 km 光学粗避障" width="100%" /><br />
+      <sub>嫦娥四号 · 2 km 光学粗避障</sub>
+    </td>
+  </tr>
 </table>
 
-TouchdownLab 在浏览器中模拟地球火箭回收和小行星接触采样。**9 款载具、16 个任务剖面**包括猎鹰 9 号、重型猎鹰、超重助推器、星舰、新格伦、新谢泼德、朱雀三号、长征十号乙的 13 个地球回收任务，以及天问二号在小行星 2016 HO3（469219 Kamoʻoalewa）的 3 个深空任务（34 m 接触采样、300 m 完整下降演练与 11·20 4h 实拍姿态复盘）。
+TouchdownLab 在浏览器中模拟地球火箭回收、小行星接触采样与月球软着陆。**10 款载具、20 个任务剖面**涵盖猎鹰 9 号、重型猎鹰、超重助推器、星舰、新格伦、新谢泼德、朱雀三号、长征十号乙 8 款载具的 13 个地球回收剖面，天问二号在小行星 2016 HO3（469219 Kamoʻoalewa）的 3 个任务剖面，以及嫦娥四号从环月轨道到月背着陆的 4 个任务剖面。
 
 **核心不是动画，是闭环算法**——完整六自由度变质量刚体动力学、多段闭环制导与姿态控制、真实执行机构延迟与饱和约束，以及**把制导每个周期的在线决策过程实时摊开给你看**。全程无脚本、无预设关键帧：箭体在哪里、姿态是多少、何时点火、烧多少推进剂，全部由物理积分与闭环制导实时求解。
 
@@ -72,15 +82,16 @@ pnpm preview      # 预览生产构建产物
 
 <table>
   <tr>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/falcon9.svg" alt="猎鹰 9 号" height="86" /><br /><sub><strong>猎鹰 9 号</strong><br />液氧煤油 · 陆/海</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/falcon-heavy.svg" alt="重型猎鹰" height="86" /><br /><sub><strong>重型猎鹰</strong><br />27 机三芯 · 4 剖面</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/super-heavy.svg" alt="超重助推器" height="86" /><br /><sub><strong>超重助推器</strong><br />液氧甲烷 · 塔臂</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/starship.svg" alt="星舰飞船" height="86" /><br /><sub><strong>星舰飞船</strong><br />液氧甲烷 · 再入</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/new-glenn.svg" alt="新格伦" height="86" /><br /><sub><strong>新格伦</strong><br />液氧甲烷 · 悬停海收</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/new-shepard.svg" alt="新谢泼德" height="86" /><br /><sub><strong>新谢泼德</strong><br />液氧液氢 · 双体回收</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/zhuque3.svg" alt="朱雀三号" height="86" /><br /><sub><strong>朱雀三号</strong><br />液氧甲烷 · 返/下</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/cz10b.svg" alt="长征十号乙" height="86" /><br /><sub><strong>长征十号乙</strong><br />液氧煤油 · 网捕</sub></td>
-    <td align="center" width="11.1%"><img src="./src/assets/vehicles/tianwen2.svg" alt="天问二号" height="86" /><br /><sub><strong>天问二号</strong><br />小行星 2016 HO3</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/falcon9.svg" alt="猎鹰 9 号" height="86" /><br /><sub><strong>猎鹰 9 号</strong><br />液氧煤油 · 陆/海</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/falcon-heavy.svg" alt="重型猎鹰" height="86" /><br /><sub><strong>重型猎鹰</strong><br />27 机三芯 · 4 剖面</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/super-heavy.svg" alt="超重助推器" height="86" /><br /><sub><strong>超重助推器</strong><br />液氧甲烷 · 塔臂</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/starship.svg" alt="星舰飞船" height="86" /><br /><sub><strong>星舰飞船</strong><br />液氧甲烷 · 再入</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/new-glenn.svg" alt="新格伦" height="86" /><br /><sub><strong>新格伦</strong><br />液氧甲烷 · 悬停海收</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/new-shepard.svg" alt="新谢泼德" height="86" /><br /><sub><strong>新谢泼德</strong><br />液氧液氢 · 双体回收</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/zhuque3.svg" alt="朱雀三号" height="86" /><br /><sub><strong>朱雀三号</strong><br />液氧甲烷 · 返/下</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/cz10b.svg" alt="长征十号乙" height="86" /><br /><sub><strong>长征十号乙</strong><br />液氧煤油 · 网捕</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/tianwen2.svg" alt="天问二号" height="86" /><br /><sub><strong>天问二号</strong><br />小行星 2016 HO3</sub></td>
+    <td align="center" width="10%"><img src="./src/assets/vehicles/change4.svg" alt="嫦娥四号" height="86" /><br /><sub><strong>嫦娥四号</strong><br />环月 · 避障</sub></td>
   </tr>
 </table>
 
@@ -102,10 +113,16 @@ pnpm preview      # 预览生产构建产物
 | **天问二号** | `TW2_SAMPLING` | 2016 HO3 上方 34 m | 随动垂降、接触采样、复飞 | 6-DOF 非主轴翻滚随动制导、采样臂缓冲、采样量与太阳翼净空监测 |
 | **天问二号** | `TW2_REHEARSAL_300M` | 2016 HO3 上方 300 m | 经 100 m、34 m 下降至 3.6 m 后复飞 | 完整非接触下降演练（支持最高 `256×` 快进与时间线闹钟） |
 | **天问二号** | `TW2_REHEARSAL_REPLAY` | 2026-11-20 演练全程（4h） | 548 帧重建位姿 4 小时精准复盘 | 4h 可拖拽时间轴、同姿态 3D 模型对照、翻滚状态小窗、支持最高 `512×` 与本地 MP4 / 外部 R2 对照 |
+| **嫦娥四号** | `CE4_ORBITAL_DESCENT` | 100 km 环月圆轨 | 降轨至月背软着陆 | 远月点点火、100×15 km 椭圆轨对月定向巡航 |
+| **嫦娥四号** | `CE4_ELLIPTICAL_APPROACH` | 近月点前 240 s | 椭圆轨末段进近 | 对月定向、调姿、15 km 主减速点火 |
+| **嫦娥四号** | `CE4_FULL_DESCENT` | 15 km 近月点 | 动力下降与软着陆 | 7500 N 变推力主发、2 km 光学粗避障与 100 m 激光精避障 |
+| **嫦娥四号** | `CE4_HOVER_HDA` | 月面上方 200 m | 悬停避障与触地 | 四策略选点、4 m γ 关机、四腿缓冲 |
 
 ---
 
 ## 核心特性
+
+- **月球软着陆与自主避障（嫦娥四号）**从 100 km 环月圆轨降轨开始，经 100×15 km 停泊轨道对月定向巡航，依次执行 2 km 光学粗避障和 100 m 激光三维精避障。可手工布障或按种子自动随机布障，一键对比同地形下 4 种 HDA 算法，在三维视口叠加幽灵轨迹与落点。轨道态势、LCAM / 3D 环月相机和避障监视小窗跟随下降过程，直至四腿弹塑性缓冲触地。鹊桥中继遥测与着陆器结构传声可独立开关。
 
 - **小行星随动采样与 4h 实拍姿态复盘**采用 Zhuoxiao 的 MIT 许可 2016 HO3 形状重建、非主轴翻滚参数与 548 帧姿态反演数据。六自由度制导跟踪星体表面靶点，支持单 WebGL 上下文离屏驱动的**同姿态三维模型对照**、**非主轴翻滚状态小窗**、细粒度**力学辅助线图例**（惯性/固连轨迹、视线 LOS、太阳方向、角动量 L、体轴与采样靶区）、4h 拖拽复盘时间轴，以及本地 MP4 拖入 / 可选外置对照影像（`VITE_HO3_MEDIA_BASE_URL`）。追踪、固连、导航、采样、自拍和分屏六种深空机位可用数字键 `1–6` 切换。
 
@@ -158,11 +175,12 @@ src/
 ├── control/    姿态控制 · 执行机构控制分配（TVC / 栅格舵 / 襟翼 / RCS）· 节流控制
 ├── sim/        仿真主循环与分频 · Web Worker · 遥测采样 · 蒙特卡洛 · 塔臂与网系捕获 · 数据导出
 ├── render/     Three.js 场景 · 箭体程序化建模与涂装 · 尾焰/粒子/云海/场站 · 多机位与后期
+├── audio/      Web Audio 合成 · 火箭声学 · 着陆器结构传声
 ├── ui/         直播风 HUD · 事件弧 · 工程抽屉 · 发动机图 · 图表 · 独立打靶/决策日志/规格/声明弹层
 └── app/        应用装配、路由与状态协调
 ```
 
-`src/` 下有 **218 个 TypeScript 源文件（约 58.2k 行）和 142 个测试文件（约 32.6k 行，1,953+ 项自动化测试）**，启用 `strict` 模式，零前端框架依赖。小行星物理、场景与复盘数据全部按需懒加载，不增加地球主入口体积。
+`src/` 下有 **293 个 TypeScript 源文件（72,141 行）和 177 个测试文件（38,933 行），Vitest 共 2,254 项测试，默认运行 2,225 项，另有 29 项可选基准与矩阵测试**。项目启用 `strict` 模式，零前端框架依赖。小行星与月球域的物理、场景以及小行星复盘数据均按需懒加载。
 
 ---
 
@@ -170,6 +188,7 @@ src/
 
 - 全部物理与气动参数均基于公开资料工程简化，部分工况的运力边界与极端高风末段姿态角仍与真实任务存在差异。
 - 高精度地景集中在发射与回收场站周边，地球远景采用卫星底图，并提供程序化底图回退。
+- 鹊桥链路与着陆器结构传声采用演示模型。四策略对比统一从 200 m 末段开始，耗油量不含轨道段。
 - 更多设计推导、实验记录与验收数据见 [`docs/`](./docs/README.md)：
   - [docs/01 ~ 05](./docs/README.md)：参数调研、飞行剖面、制导控制算法与架构设计
   - [docs/06-open-issues.md](./docs/06-open-issues.md)：工程踩坑记录与已知边界追踪
@@ -177,6 +196,9 @@ src/
   - [docs/13-starship-tower-catch.md](./docs/13-starship-tower-catch.md)：超重助推器与星舰塔臂捕获建模与验收
   - [docs/15-falcon-heavy-multi-booster.md](./docs/15-falcon-heavy-multi-booster.md)：重型猎鹰三箭协同回收、多船解算与多视口导播方案
   - [docs/16-new-glenn-recovery.md](./docs/16-new-glenn-recovery.md)：新格伦 7×2 参数标定、船旁偏移 → 单机悬停平移制导、LPV1 *Jacklyn* 与 LC-36 建模验收
+  - [docs/18-change4-lunar-hda.md](./docs/18-change4-lunar-hda.md) · 月面地形、激光扫描与避障选点
+  - [docs/19-change4-full-descent.md](./docs/19-change4-full-descent.md) · 15 km 动力下降与光学粗避障
+  - [docs/20-change4-orbital-descent-and-ui.md](./docs/20-change4-orbital-descent-and-ui.md) · 环月轨道、飞行界面、鹊桥中继、着陆器声学与算法对比
 
 ---
 
@@ -211,8 +233,8 @@ src/
 - **科普展示、嵌入例外与免费专项授权**（详见 [NOTICE.md](./NOTICE.md) 第二节）：
   - **未修改嵌入与展示例外（GPL-3.0 第 7 条）**：欢迎航天自媒体、高校课堂、科技馆展厅及机构在不修改源码且完整保留页面来源与免责声明的前提下，直接录屏直播、离线部署或通过 `iframe` / WebView 嵌入原版应用，不触发对宿主系统的 GPL 传染；
   - **公益、教学与航天机构免费专项授权**：高校科研团队、公益科普展厅以及商业航天/航天研发机构，如需深度集成或定制子模块到闭源系统中且不便适用 GPL-3.0，可通过 GitHub 联系作者说明用途，核实后可获授**免费的书面非 GPL 专项授权**。
-- **AI 参与说明**：本项目在架构实现、动力学建模、算法调优、三维程序化建模与界面设计全流程中由 AI 辅助生成（包括 Gemini 4 Neon、GPT 6.2 Astra、GPT 6.2 Sol、Claude Fable、Claude Opus；特别感谢 [@cycsics](https://github.com/cycsics/) 提供 AI 订阅支持）。
+- **AI 参与说明**：本项目在架构实现、动力学建模、算法调优、三维程序化建模与界面设计全流程中由 AI 辅助生成（包括 Gemini 4 Neon、GPT 6.2 Astra、GPT 6.3 Astra、GPT 6.2 Sol、Claude Fable、Claude Opus；特别感谢 [@cycsics](https://github.com/cycsics/) 提供 AI 订阅支持）。
 - **工程安全免责声明**：本项目定位为航天科普、算法演示与技术交流，**模型经大幅简化，不保证精度与工程适用性，不适用于任何真实航天工程设计、安全评估或决策；软件按“现状（AS IS）”提供，不附带任何担保**。
-- **商标与外观权属**归各自权利人，包括 SpaceX 及其载具、Blue Origin 与新格伦 / LPV1 *Jacklyn*、蓝箭航天及朱雀三号、CASC、CALT、中国火箭（CHINAROCKET）、长征十号乙、“领航者”号、海南商业航天发射场、天问二号探测器（Tianwen-2）及中国国家航天局（CNSA）。项目与上述机构不存在官方隶属、授权、赞助或背书关系。详见 [NOTICE.md](./NOTICE.md) 与 [THIRD-PARTY-LICENSES.txt](./public/THIRD-PARTY-LICENSES.txt)。
-- **公开资料与第三方开源致谢**包括 `exoplanet5/tianwen-2`（MIT License，2016 HO3 形状与姿态反演数据）、`three-globe`（MIT License）、NASA Blue Marble、蓝箭航天、新华社、人民日报、央视新闻、人民画报、维基百科、灰机卫星百科，以及微博 @空天逐梦、@卡尔达瓦里希 与 B站 @云上天镜SpaceLens。完整链接见 [NOTICE.md](./NOTICE.md)。
+- **商标与外观权属**归各自权利人，包括 SpaceX 及其载具、Blue Origin 与新格伦 / LPV1 *Jacklyn*、蓝箭航天及朱雀三号、CASC、CALT、中国火箭（CHINAROCKET）、长征十号乙、“领航者”号、海南商业航天发射场、天问二号探测器（Tianwen-2）、嫦娥四号着陆器及中国国家航天局（CNSA）。项目与上述机构不存在官方隶属、授权、赞助或背书关系。详见 [NOTICE.md](./NOTICE.md) 与 [THIRD-PARTY-LICENSES.txt](./public/THIRD-PARTY-LICENSES.txt)。
+- **公开资料与第三方开源致谢**包括 `exoplanet5/tianwen-2`（MIT License，2016 HO3 形状与姿态反演数据）、`three-globe`（MIT License）、NASA Blue Marble、中国探月工程公开的嫦娥四号影像、蓝箭航天、新华社、人民日报、央视新闻、人民画报、维基百科、灰机卫星百科，以及微博 @空天逐梦、@卡尔达瓦里希 与 B站 @云上天镜SpaceLens。完整链接见 [NOTICE.md](./NOTICE.md)。
 - **在线托管致谢**：在线演示主站由 [Tencent EdgeOne Makers](https://edgeone.ai) 提供静态托管与全球边缘加速，备用镜像托管于 GitHub Pages。

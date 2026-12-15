@@ -28,6 +28,7 @@ afterEach(() => {
 function mount(profile: LunarProfileId = 'CE4_HOVER_HDA') {
   const sim = createLunarSimulation(defaultLunarSimConfig(profile))
   const callbacks = {
+    onMuted: vi.fn(), onVolume: vi.fn(), onStrategyGhosts: vi.fn(),
     onHome: vi.fn(), onTogglePause: vi.fn(), onStep: vi.fn(), onRestart: vi.fn(), onRewind: vi.fn(),
     onCameraChange: vi.fn(), onResetView: vi.fn(), onSpeed: vi.fn(), onObstacleEditor: vi.fn(),
     onToggleQuality: vi.fn(), onDisclaimer: vi.fn(), onTrajectoryVisible: vi.fn(), onHdaOverlayVisible: vi.fn(),
@@ -426,4 +427,71 @@ it('结算展示真实触地与缓冲指标，支持复盘、日志、重跑、�
   update()
   expect(result.hidden).toBe(true)
   expect(get('.lunar-hazard-dock').hidden).toBe(false)
+})
+
+it('鹊桥徽章独立显隐，工具和工程抽屉同步静音与音量', () => {
+  const { click, get, element, callbacks } = mount()
+  const relay = get('.lunar-relay-chip')
+  expect(relay.textContent).toContain('鹊桥 · RTT')
+  expect(relay.title).toMatch(/X\/S.*单向.*-94.0 dBm/)
+  get<HTMLInputElement>('[name=relay]').click()
+  expect(relay.hidden).toBe(true)
+  click('工程数据面板')
+  expect(get('.lunar-relay-reading').textContent).toContain('LOCKED')
+  const sliders = element.querySelectorAll<HTMLInputElement>('.lunar-sound input')
+  expect(sliders[0].valueAsNumber).toBe(.7)
+  sliders[1].value = '.32'
+  sliders[1].dispatchEvent(new Event('input'))
+  expect(sliders[0].valueAsNumber).toBe(.32)
+  expect(callbacks.onVolume).toHaveBeenCalledWith(.32)
+  click('静音')
+  expect(element.querySelectorAll('.lunar-sound [aria-pressed=true]')).toHaveLength(2)
+  expect(callbacks.onMuted).toHaveBeenCalledWith(true)
+  setLocale('en')
+  expect(relay.textContent).toContain('QUEQIAO')
+  expect(sliders[1].getAttribute('aria-label')).toBe('Lander volume')
+})
+
+it('无 Canvas2D 仍可从三个入口对比、切换幽灵并按当前剖面重跑', () => {
+  const { click, get, callbacks, hud } = mount('CE4_FULL_DESCENT')
+  click('算法对比', get('.ui-top__tools'))
+  const modal = get<HTMLDialogElement>('.lunar-compare')
+  expect(modal.open).toBe(true)
+  expect(modal.textContent).toContain('200 m')
+  const rows = modal.querySelectorAll('tbody tr')
+  expect(rows).toHaveLength(4)
+  get<HTMLInputElement>('.lunar-compare input').click()
+  expect(hud.ghosts).toHaveLength(4)
+  expect(hud.ghosts[0].active).toBe(true)
+  hud.closeTransient()
+  get<HTMLInputElement>('.ui-top__tools .lunar-ghost-toggle input').click()
+  expect(callbacks.onStrategyGhosts).toHaveBeenLastCalledWith([])
+  click('对比 4 种避障算法')
+  expect(modal.querySelector('tbody tr')).toBe(rows[0])
+  hud.closeTransient()
+  click('算法对比', get('.lunar-result'))
+  setLocale('en')
+  click('Run', rows[2])
+  expect(callbacks.onRestart).toHaveBeenCalledWith(expect.objectContaining({ strategy: 'DUAL_SCAN_DIVERT', profile: 'CE4_FULL_DESCENT' }))
+})
+
+it('对比 Worker 在同一配置只运行一次，切换噪声后取消旧任务，回大厅时停止计算', () => {
+  const post = vi.fn(), terminate = vi.fn()
+  vi.stubGlobal('Worker', class {
+    postMessage = post
+    terminate = terminate
+  })
+  const { hud, click, sim, get } = mount()
+  click('算法对比')
+  hud.closeTransient()
+  click('算法对比')
+  expect(post).toHaveBeenCalledTimes(1)
+  hud.closeTransient()
+  const next = createLunarSimulation({ ...sim.config, lidarNoiseSigmaM: .1 })
+  hud.update(next, next.frame, 60)
+  expect(terminate).toHaveBeenCalledOnce()
+  get<HTMLInputElement>('.ui-top__tools .lunar-ghost-toggle input').click()
+  expect(post).toHaveBeenLastCalledWith(next.config)
+  hud.setFlightVisible(false)
+  expect(terminate).toHaveBeenCalledTimes(2)
 })

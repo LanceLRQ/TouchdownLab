@@ -1,3 +1,4 @@
+import { createLunarAudio } from '@/audio/lunarAudio'
 import { matchKeyboard, usesNativeActivation, type KeybindingStore } from '@/app/keybindings'
 import { TIMING } from '@/core/constants'
 import { Q } from '@/core/math'
@@ -22,6 +23,7 @@ export function createLunarMission(
   onToggleQuality: () => void, onDisclaimer: (trigger: HTMLElement) => void, bindings: KeybindingStore,
 ) {
   let simulation = createLunarSimulation(initial)
+  const audio = createLunarAudio()
   const clock = new AlarmClock()
   const warp = new AutoWarp(LUNAR_RATES[initial.profile], {}, {
     leadInSeconds: 1, rampStepWallSeconds: 0.15, brakeStepWallSeconds: 0.15,
@@ -86,6 +88,8 @@ export function createLunarMission(
   })
   const hud = createLunarHud({
     onHome, onToggleQuality, onDisclaimer,
+    onMuted: audio.setMuted, onVolume: audio.setVolume,
+    onStrategyGhosts: ghosts => scene.setStrategyGhosts(ghosts),
     onResetView: () => scene.resetView(),
     onTrajectoryVisible: visible => scene.setTrajectoryVisible(visible),
     onHdaOverlayVisible: visible => scene.setHdaOverlayVisible(visible),
@@ -118,11 +122,13 @@ export function createLunarMission(
     },
     onRewind(t) {
       alert = undefined
+      audio.silence(true)
       simulation.rewindTo(t)
       warp.reset()
       syncAlarms()
       if (warp.enabled) simulation.setTimeScale(warp.snapshot.config.watchRate)
       scene.reset()
+      if (hud.ghosts.length) scene.setStrategyGhosts(hud.ghosts)
       draw(true)
     },
     onRestart(config) {
@@ -139,6 +145,12 @@ export function createLunarMission(
   function draw(force = false) {
     const frame = simulation.frame
     if (flying) {
+      if (simulation.paused) audio.silence(true)
+      else audio.update({
+        t: frame.t, paused: simulation.paused, timeScale: simulation.timeScale, outcome: simulation.outcome,
+        mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle, legCompression: frame.legCompression,
+        verticalSpeed: simulation.state.touchdown?.verticalSpeed ?? simulation.state.velocity.z,
+      })
       scene.render(frame, simulation.telemetry)
       if (force || frame.t - lastHudTime >= 0.095 || simulation.outcome && frame.t !== lastHudTime) {
         const snapshot = warp.snapshot
@@ -160,6 +172,7 @@ export function createLunarMission(
   }
 
   function prepare(config: LunarSimConfig) {
+    audio.silence(true)
     alert = undefined
     const sameRun = flying && config.profile === simulation.config.profile &&
       config.initialPropellantKg === simulation.config.initialPropellantKg
@@ -180,6 +193,7 @@ export function createLunarMission(
     editor.dismiss()
     hud.clearTransient()
     prepare(config)
+    if (playing) audio.unlock()
     flying = true
     hud.setFlightVisible(true)
     hud.selectCamera(0)
@@ -189,6 +203,7 @@ export function createLunarMission(
   }
 
   function home() {
+    audio.silence(true)
     editor.dismiss()
     batch.dismiss()
     simulation.setPaused(true)
@@ -226,6 +241,9 @@ export function createLunarMission(
   function resetView(event: MouseEvent) {
     if (flying && event.target instanceof HTMLCanvasElement) scene.resetView()
   }
+  function unlockAudio() { if (flying) audio.unlock() }
+  window.addEventListener('click', unlockAudio, true)
+  window.addEventListener('keydown', unlockAudio, true)
   window.addEventListener('keydown', keyDown)
   viewport.addEventListener('dblclick', resetView)
 
@@ -258,6 +276,9 @@ export function createLunarMission(
       draw(refresh)
     },
     dispose() {
+      window.removeEventListener('click', unlockAudio, true)
+      window.removeEventListener('keydown', unlockAudio, true)
+      audio.dispose()
       window.removeEventListener('keydown', keyDown)
       viewport.removeEventListener('dblclick', resetView)
       hud.dispose()

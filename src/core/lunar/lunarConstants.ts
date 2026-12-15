@@ -1,5 +1,6 @@
 import { MOON_BODY } from '@/core/bodies'
 import { DEG } from '@/core/math'
+import type { LunarHdaStrategy } from './types'
 
 export const VON_KARMAN_SITE = { latitudeDeg: -45.444, longitudeDeg: 177.599 } as const
 export const LUNAR_GRAVITY = MOON_BODY.mu / MOON_BODY.equatorialRadius ** 2
@@ -37,3 +38,7 @@ export const LUNAR_LIMITS = {
   slopeRad: 8 * DEG, roughnessM: 0.20, tiltRad: 16 * DEG, staticTiltRad: 12 * DEG,
   touchdownVerticalMps: 3.8, touchdownHorizontalMps: 1, gammaCutoffM: 4, settlingS: 3,
 } as const
+
+export const LUNAR_STRATEGY_COLORS: Record<LunarHdaStrategy, string> = {
+  BASELINE_COST: '#f5a623', FUEL_REACHABLE: '#4cc9f0', DUAL_SCAN_DIVERT: '#e066ff', FOOTPAD_AWARE: '#38e6aa',
+}

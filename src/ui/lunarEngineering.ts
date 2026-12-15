@@ -1,3 +1,4 @@
+import { computeQueqiaoLink } from '@/core/lunar/lunarRelay'
 import { LUNAR_LANDER, LUNAR_MAIN_ENGINE, LUNAR_RCS } from '@/core/lunar/lunarConstants'
 import type { LunarDecision, LunarRenderFrame, LunarSimConfig } from '@/core/lunar/types'
 import { RAD } from '@/core/math'
@@ -22,7 +23,8 @@ const TABS = [['动力与机构', 'Propulsion'], ['避障与制导', 'Guidance']
 
 export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
   getFlight: () => LunarSimulation | undefined, onClose: () => void, openLog: (trigger: HTMLElement) => void,
-  requestRestart: (trigger: HTMLElement, config: LunarSimConfig, defaults?: boolean) => void, view: HTMLElement) {
+  requestRestart: (trigger: HTMLElement, config: LunarSimConfig, defaults?: boolean) => void, view: HTMLElement,
+  sound: HTMLElement, compare: HTMLButtonElement) {
   const element = el('aside', 'ui-drawer lunar-drawer')
   element.id = id
   element.hidden = true
@@ -87,6 +89,8 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
   const fuel = gauge(['推进剂余量', 'Propellant'], 'kg', 1)
   const legs = [1, 2, 3, 4].map(i => gauge([`着陆腿 ${i}`, `Leg ${i}`], '/ 25 cm', LUNAR_LANDER.legStrokeM * 100))
   const clearance = reading(power, ['喷管净空', 'Nozzle clearance'], 'm')
+  const relay = reading(power, ['鹊桥中继', 'Queqiao relay'], '')
+  relay.cell.classList.add('lunar-relay-reading')
   const layout = el('div', 'tw2-nozzle-diagram lunar-rcs')
   const vectors = (['y', 'z'] as const).map(axis => {
     const side = axis === 'z'
@@ -127,7 +131,7 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
   const logButton = broadcastButton(['展开完整决策日志', 'Open full decision log'], () => openLog(logButton))
   logButton.setAttribute('aria-keyshortcuts', 'L')
   logButton.setAttribute('aria-haspopup', 'dialog')
-  panes[1]!.append(radar.element, scroll, log, logButton)
+  panes[1]!.append(radar.element, scroll, compare, log, logButton)
 
   const charts = createLunarCharts()
   const exportCard = el('section', 'tw2-card tw2-export')
@@ -148,7 +152,7 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
   const actions = el('div', 'tw2-actions')
   actions.append(apply, reset, obstacle)
   panes[3].append(alarmsPanel.element, el('h3', undefined, ['关键参数', 'Mission parameters']), editor.element, actions,
-    el('h3', undefined, ['视图设置', 'View settings']), view)
+    el('h3', undefined, ['视图与音效', 'View and sound']), view, sound)
   let lastEvent: LunarDecision | undefined
   let lastSelection: LunarSimulation['selection']
   let latestAlarms: readonly TimelineAlarm[] = []
@@ -175,6 +179,8 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
     if (!flight || element.hidden) return
     const { state, config, selection, events, telemetry } = flight
     if (tab === 0) {
+      const link = computeQueqiaoLink(frame ?? flight.frame, state)
+      setText(relay.value, link.status + ' · ' + link.rttS.toFixed(2) + ' s · ' + link.signalDbm.toFixed(0) + ' dBm')
       const percent = state.thrustN * 100 / LUNAR_MAIN_ENGINE.maxN
       fuel.bar.max = config.initialPropellantKg
       for (const [gauge, value, digits] of [[thrust, state.thrustN, 0], [throttle, percent, 1], [fuel, state.propellantKg, 2]] as const) {

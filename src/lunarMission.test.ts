@@ -15,7 +15,7 @@ function mountMission(config = defaultLunarSimConfig('CE4_HOVER_HDA')) {
   root.append(viewport)
   document.body.append(root)
   const scene = {
-    render: vi.fn<LunarSceneController['render']>(), renderCameraInset: vi.fn(), setTerrain: vi.fn(), reset: vi.fn(),
+    render: vi.fn<LunarSceneController['render']>(), renderCameraInset: vi.fn(), setTerrain: vi.fn(), setStrategyGhosts: vi.fn(), reset: vi.fn(),
     setCameraMode: vi.fn(), resetView: vi.fn(), setTrajectoryVisible: vi.fn(), setHdaOverlayVisible: vi.fn(), dispose: vi.fn(),
   }
   const onFlight = vi.fn(), applied = vi.fn()
@@ -385,5 +385,21 @@ it('调参重跑同步大厅配置、地形和飞行，普通重跑保留参数�
   expect(applied).toHaveBeenLastCalledWith(config)
   expect(seed.value).toBe('42')
   expect(onFlight).toHaveBeenCalledTimes(4)
+  mission.dispose()
+})
+
+it('对比轨迹关闭弹层后保留，切策略重跑更新高亮，换地形清除', () => {
+  const { mission, root, scene, config, applied } = mountMission()
+  mission.start(config, true)
+  const toggle = root.querySelector<HTMLInputElement>('.ui-top__tools .lunar-ghost-toggle input')!
+  toggle.click()
+  expect(scene.setStrategyGhosts.mock.lastCall![0]).toHaveLength(4)
+  const compare = [...root.querySelectorAll('button')].find(node => node.textContent === '算法对比')!
+  compare.click()
+  root.querySelectorAll<HTMLButtonElement>('.lunar-compare tbody button')[1].click()
+  expect(applied).toHaveBeenCalledWith({ ...config, strategy: 'FUEL_REACHABLE' })
+  expect(scene.setStrategyGhosts.mock.lastCall![0][1].active).toBe(true)
+  mission.start({ ...config, seed: 7 }, true)
+  expect(toggle.checked).toBe(false)
   mission.dispose()
 })

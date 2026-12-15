@@ -574,3 +574,36 @@ describe('月球域基础场景', () => {
     expect(pipeline.dispose).toHaveBeenCalledOnce()
   })
 })
+
+it('幽灵轨迹沿用 HDA 坐标和图层，重置、关闭和销毁释放几何体和材质', () => {
+  const hda = new HdaVisualizer()
+  const terrain = createFlatPadTerrain()
+  const ghost = { strategy: 'BASELINE_COST', active: true, outcome: 'TIP_OVER',
+    landingPosition: V.zero(), path: [frame.position, V.zero()] } as const
+  for (const clear of [() => hda.reset(), () => hda.setStrategyGhosts([], terrain), () => hda.dispose()]) {
+    hda.setStrategyGhosts([ghost], terrain)
+    const line = hda.object.getObjectByName('ghost-BASELINE_COST') as THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>
+    expect(line.layers.mask).toBe(2)
+    expect(Array.from(line.geometry.attributes.position.array)).toEqual([1, 20, -2, 0, 0, 0])
+    const release = line.parent!.children.flatMap(item => {
+      const child = item as typeof line
+      return [vi.spyOn(child.geometry, 'dispose'), vi.spyOn(child.material, 'dispose')]
+    })
+    clear()
+    expect(release.every(spy => spy.mock.calls.length === 1)).toBe(true)
+    expect(line.parent).toBeNull()
+  }
+})
+
+it('幽灵俯瞰覆盖完整 200 m 下降和原点 ±35 m 靶区', () => {
+  const rig = new LunarCameraRig({ getLandingCameraPose: () => ({
+    position: new THREE.Vector3(), direction: new THREE.Vector3(0, -1, 0), up: new THREE.Vector3(0, 0, -1),
+  }) })
+  rig.resize(800, 450)
+  rig.setMode('HEATMAP')
+  rig.update(frame, createFlatPadTerrain(), new THREE.Vector3(), true)
+  const camera = rig.getActiveCameras()[0].camera as THREE.OrthographicCamera
+  expect(camera.top).toBeGreaterThanOrEqual(35)
+  expect(camera.position.y).toBeGreaterThan(200)
+  rig.dispose()
+})

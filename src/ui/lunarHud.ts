@@ -1,4 +1,5 @@
 import { createKeybindings, type KeybindingStore, type KeyboardAction } from '@/app/keybindings'
+import { computeQueqiaoLink } from '@/core/lunar/lunarRelay'
 import { LUNAR_FULL_DESCENT } from '@/core/lunar/lunarConstants'
 import { isOrbitalLunarProfile, type LunarProfileId, type LunarRenderFrame, type LunarSimConfig } from '@/core/lunar/types'
 import { RAD } from '@/core/math'
@@ -24,6 +25,7 @@ import { createLunarHazardDock } from './lunarHazardDock'
 import { createLunarInstruments, createLunarReadings } from './lunarInstruments'
 import { createLunarOrbitInset } from './lunarOrbitInset'
 import { LUNAR_STRATEGY_LABELS } from './lunarLabels'
+import { createLunarStrategyCompareModal } from './lunarStrategyCompareModal'
 import { createLunarSpecModal } from './lunarSpecModal'
 import type { LunarHudCallbacks } from './lunarUi'
 import { attachTooltip } from './tooltip'
@@ -105,6 +107,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   }
   const dockLabel = ['避障监视小窗', 'Hazard monitor'] as const
   const hdaLabel = ['避障 3D 辅助层', '3D hazard overlay'] as const
+  const relayCheck = option('relay', ['鹊桥中继链路', 'Queqiao relay'])
   const orbitCheck = option('orbitInset', ['轨道态势小窗', 'Orbit inset'])
   const cameraCheck = option('cameraInset', ['画中画相机', 'PiP camera'])
   const dockCheck = option('hazardDock', dockLabel)
@@ -147,7 +150,20 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       : ['当前飞行进度将丢失。', 'Your current flight progress will be lost.'])
     restart.open(trigger)
   }
-  const dialogs = [log, spec, restart]
+  const compare = createLunarStrategyCompareModal(callbacks.onRestart, ghosts => {
+    if (ghosts.length && !hdaCheck.checked) hdaCheck.click()
+    callbacks.onStrategyGhosts(ghosts)
+  })
+  function compareButton(label: BilingualText = ['算法对比', 'Compare HDA']) {
+    const trigger = button(label, () => {
+      const fromTools = tools.open
+      tools.open = false
+      compare.open(fromTools ? toolsTrigger : trigger)
+    })
+    trigger.setAttribute('aria-haspopup', 'dialog')
+    return trigger
+  }
+  const dialogs = [log, spec, restart, compare]
 
   const header = el('header', 'ui-top ui-topbar lunar-top tw2-top')
   const left = el('div', 'ui-top__left tw2-top__mission')
@@ -161,7 +177,8 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   const count = el('span', 'tw2-phase-count')
   const fpsLabel = el('small', 'tw2-fps')
   const status = el('div', 'tw2-top__status lunar-status')
-  status.append(phase, count, fpsLabel)
+  const relay = el('small', 'lunar-relay-chip')
+  status.append(phase, count, fpsLabel, relay)
   left.append(back, live, missionName, status)
   const topActions = el('div', 'ui-top__actions')
   const drawerToggle = button(['工程数据面板', 'Engineering panel'], () => toggle('drawer'), PanelRight, true)
@@ -187,7 +204,26 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   logTool.setAttribute('aria-haspopup', 'dialog')
   const toolsExports = createLunarExportButtons(() => flight)
   toolsExports.classList.add('ui-top__export-options')
-  toolsOptions.append(place, batch, logTool, button(['切换画质', 'Toggle quality'], callbacks.onToggleQuality, Sparkles), toolsExports)
+  const sound = [0, 1].map(() => {
+    const group = el('div', 'lunar-sound')
+    const mute = button(['静音', 'Mute'], () => {
+      const muted = mute.getAttribute('aria-pressed') !== 'true'
+      for (const item of sound) item.mute.setAttribute('aria-pressed', String(muted))
+      callbacks.onMuted(muted)
+    })
+    bindLocale(mute, ['静音', 'Mute'], 'aria-label')
+    mute.setAttribute('aria-pressed', 'false')
+    const volume = el('input')
+    Object.assign(volume, { type: 'range', min: '0', max: '1', step: '0.01', value: '0.7' })
+    bindLocale(volume, ['着陆器音量', 'Lander volume'], 'aria-label')
+    volume.oninput = () => {
+      for (const item of sound) item.volume.value = volume.value
+      callbacks.onVolume(volume.valueAsNumber)
+    }
+    group.append(mute, volume)
+    return { group, mute, volume }
+  })
+  toolsOptions.append(place, batch, compareButton(), compare.tools, sound[0].group, logTool, button(['切换画质', 'Toggle quality'], callbacks.onToggleQuality, Sparkles), toolsExports)
   tools.append(toolsTrigger, toolsOptions)
   const specTrigger = button(['参数说明书', 'Technical dossier'], () => spec.open(specTrigger), FileText, true)
   const disclaimerTrigger = button(['免责声明', 'Disclaimer'], () => callbacks.onDisclaimer(disclaimerTrigger), Info, true)
@@ -327,7 +363,8 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   const control = createLunarControlHud(id + '-flight-control', callbacks, requestRestart,
     () => visibility.setVisible('controlHud', false), cameraGrid, createViewOptions(false))
   const drawer = createLunarEngineering(id + '-drawer', callbacks, () => flight,
-    () => { visibility.setVisible('drawer', false); drawerToggle.focus() }, log.open, requestRestart, createViewOptions(true))
+    () => { visibility.setVisible('drawer', false); drawerToggle.focus() }, log.open, requestRestart, createViewOptions(true),
+    sound[1].group, compareButton(['对比 4 种避障算法', 'Compare HDA strategies']))
 
   const result = el('section', 'lunar-result')
   result.dataset.result = ''
@@ -351,7 +388,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     if (!flight?.outcome) return
     const contact = flight.state.touchdown?.t
     callbacks.onRewind(Math.max(0, contact === undefined ? frame.scanStartedAt ?? frame.opticalScanStartedAt ?? frame.t - 15 : contact - 15))
-  }), obstacles, button(['返回大厅', 'Lobby'], callbacks.onHome), resultLog)
+  }), obstacles, compareButton(), button(['返回大厅', 'Lobby'], callbacks.onHome), resultLog)
   result.append(verdict, resultActions, results)
 
   const cleanControls = el('div', 'ui-clean-controls')
@@ -475,6 +512,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       visibility.setVisible(control.element.hidden ? 'leftTelemetry' : 'controlHud', false)
       return
     }
+    relay.hidden = !relayCheck.checked
     header.hidden = !visibility.isVisible('topBar')
     guidance.element.hidden = !visibility.isVisible('leftTelemetry')
     control.setOpen(visibility.isVisible('controlHud'))
@@ -535,6 +573,9 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     setText(phase, phaseCopy)
     phase.dataset.phase = state.phase
     setText(count, `PHASE ${timeline.findIndex(node => node.phase === state.phase) + 1}/${timeline.length}`)
+    const link = computeQueqiaoLink(frame, state)
+    setText(relay, bi('鹊桥', 'QUEQIAO') + ' · RTT ' + link.rttS.toFixed(2) + 's')
+    relay.title = link.band + ' · ' + bi('单向', 'One way') + ' ' + link.oneWayS.toFixed(3) + ' s · ' + link.signalDbm.toFixed(1) + ' dBm'
     setText(fpsLabel, Math.round(fps) + ' FPS')
     live.dataset.paused = String(paused || !!outcome)
     const nextPlay = outcome ? 'stop' : paused ? 'play' : 'pause'
@@ -628,6 +669,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   renderVisibility()
   return {
     element, selectCamera, closeTransient, cameraInset,
+    get ghosts() { return compare.ghosts },
     handleShortcut(action: KeyboardAction): boolean {
       if (action === 'toggleCleanView') { visibility.setClean(!visibility.clean); return true }
       if (visibility.handleShortcut(action, false)) return true
@@ -660,6 +702,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       if (!visible) {
         closeParking()
         fitResultViewport()
+        compare.hideGhosts()
         flight = undefined
         lastProfile = undefined
         if (visibility.clean) visibility.setClean(false)
@@ -669,7 +712,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     update(snapshot: LunarSimulation, current: LunarRenderFrame, frameRate: number, warp?: AutoWarpSnapshot,
       alarms: readonly TimelineAlarm[] = [], toast?: BilingualText) {
       const force = snapshot !== flight
-      if (force) userTouched.clear()
+      if (force) { userTouched.clear(); compare.setFlight(snapshot) }
       if (parkingTimer !== undefined && (force || current.phase !== 'TRANSFER_COAST')) closeParking()
       if (snapshot.config.profile === 'CE4_ORBITAL_DESCENT' && current.phase === 'TRANSFER_COAST' &&
           (force || frame.phase === 'ORBIT_COAST' || frame.phase === 'DEORBIT_BURN')) {

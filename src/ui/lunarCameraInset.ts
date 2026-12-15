@@ -12,6 +12,8 @@ export function createLunarCameraInset() {
   const summary = el('summary', 'tw2-pip__summary')
   summary.append(el('span', undefined, ['画中画相机', 'PiP camera']), createIcon(ChevronDown, { size: 13 }))
   const modes = el('div', 'lunar-camera-inset__modes')
+  modes.setAttribute('role', 'group')
+  bindLocale(modes, ['相机模式', 'Camera mode'], 'aria-label')
   const lcam = button(['机载下视 LCAM', 'LCAM'], () => select('LCAM'))
   const moon = button(['3D 环月', '3D Moon'], () => select('ORBIT_3D'))
   lcam.dataset.mode = 'LCAM'
