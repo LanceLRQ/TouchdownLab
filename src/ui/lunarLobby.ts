@@ -100,6 +100,9 @@ export function createLunarLobby(initial: LunarSimConfig, callbacks: HomeLobbyOp
   element.append(heading, body, actions, editor.element)
 
   function update(next: LunarSimConfig) {
+    const ascent = next.profile === 'CE5_SURFACE_ASCENT'
+    if (ascent && (!profileButtons.length || config.profile !== next.profile)) params.open = true
+    obstacleRow.hidden = batch.hidden = ascent
     config = next
     if (!profileButtons.length || vehicle.id !== lunarVehicleOfProfile(config.profile)) {
       vehicle = LUNAR_VEHICLES[lunarVehicleOfProfile(config.profile)]

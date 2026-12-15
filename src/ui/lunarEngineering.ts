@@ -1,5 +1,5 @@
 import { computeLunarCommLink } from '@/core/lunar/lunarRelay'
-import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { CHANGE5_SPEC, lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import { LUNAR_MAIN_ENGINE } from '@/core/lunar/lunarConstants'
 import type { LunarDecision, LunarRenderFrame, LunarSimConfig } from '@/core/lunar/types'
 import { RAD } from '@/core/math'
@@ -15,7 +15,7 @@ import { bindLocale, el, setText } from './localizedDom'
 import { createLunarCharts } from './lunarCharts'
 import { createLunarExportButtons } from './lunarDecisionLogModal'
 import { createLunarRadar } from './lunarHazardDock'
-import { createPadReadings, nozzleSeverity } from './lunarInstruments'
+import { createAscentReadings, createPadReadings, nozzleSeverity } from './lunarInstruments'
 import { createLunarParamEditor } from './lunarParamEditor'
 import type { LunarHudCallbacks } from './lunarUi'
 import './drawer.css'
@@ -83,7 +83,7 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
     bindLocale(bar, label, 'aria-label')
     bar.max = max
     cell.append(bar)
-    return { value, bar, unit: cell.querySelector('.tw2-unit')! }
+    return { value, cell, bar, unit: cell.querySelector('.tw2-unit')! }
   }
   const thrust = gauge(['主发推力', 'Main thrust'], '/ 7500 N', LUNAR_MAIN_ENGINE.maxN)
   const throttle = gauge(['节流', 'Throttle'], '%', 100)
@@ -133,7 +133,8 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
   const logButton = broadcastButton(['展开完整决策日志', 'Open full decision log'], () => openLog(logButton))
   logButton.setAttribute('aria-keyshortcuts', 'L')
   logButton.setAttribute('aria-haspopup', 'dialog')
-  panes[1]!.append(radar.element, scroll, compare, log, logButton)
+  const ascent = createAscentReadings('guidance')
+  panes[1]!.append(ascent.element, radar.element, scroll, compare, log, logButton)
 
   const charts = createLunarCharts()
   const exportCard = el('section', 'tw2-card tw2-export')
@@ -180,6 +181,16 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
     const flight = getFlight()
     if (!flight || element.hidden) return
     const { state, config, selection, events, telemetry } = flight
+    const ascending = config.profile === 'CE5_SURFACE_ASCENT'
+    if (force || element.dataset.ascent !== String(ascending)) {
+      element.dataset.ascent = String(ascending)
+      bindLocale(tabs[1], ascending ? ['起飞制导', 'Ascent guidance'] : TABS[1])
+      radar.element.hidden = scroll.hidden = compare.hidden = obstacle.hidden = clearance.cell.hidden = ascending
+      for (const leg of legs) leg.cell.hidden = ascending
+      ascent.element.hidden = !ascending
+      thrust.bar.max = ascending ? CHANGE5_SPEC.ascender.engine.thrustN : LUNAR_MAIN_ENGINE.maxN
+      setText(thrust.unit, '/ ' + thrust.bar.max + ' N')
+    }
     if (tab === 0) {
       const current = frame ?? flight.frame
       const spec = lunarVehicleSpec(current.vehicle ?? 'CHANGE4')
@@ -188,13 +199,13 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
       setText(relay.cell.querySelector('.tw2-caption span')!, link.mode === 'DIRECT_DSN'
         ? bi('深空网直连', 'Direct DSN') + ' · ' + bi(...link.station) : bi('鹊桥中继', 'Queqiao relay'))
       setText(relay.value, link.status + ' · ' + link.rttS.toFixed(2) + ' s · ' + link.signalDbm.toFixed(0) + ' dBm')
-      const percent = state.thrustN * 100 / LUNAR_MAIN_ENGINE.maxN
+      const percent = state.thrustN * 100 / thrust.bar.max
       fuel.bar.max = config.initialPropellantKg
       for (const [gauge, value, digits] of [[thrust, state.thrustN, 0], [throttle, percent, 1], [fuel, state.propellantKg, 2]] as const) {
         setText(gauge.value, numberText(value, digits))
         gauge.bar.value = value
       }
-      legs.forEach((leg, i) => {
+      if (!ascending) legs.forEach((leg, i) => {
         leg.bar.max = spec.legStrokeM * 100
         setText(leg.unit, '/ ' + Math.round(leg.bar.max) + ' cm')
         leg.bar.value = state.legs[i].compressionM * 100
@@ -204,13 +215,15 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
       clearance.cell.dataset.severity = nozzleSeverity(state.nozzleClearanceM)
       for (const { arrow, value, axis } of vectors) {
         const { x, [axis]: y } = state.rcsTorqueNm
-        const length = Math.hypot(x, y) / spec.rcs.maxTorqueNm * 46
+        const length = Math.hypot(x, y) / (ascending ? CHANGE5_SPEC.ascender.rcs.maxTorqueNm : spec.rcs.maxTorqueNm) * 46
         arrow.setAttribute('transform', `translate(152 67) rotate(${Math.atan2(-y, x) * RAD})`)
         arrow.setAttribute('d', length < .1 ? '' : `M0 0H${length}l-5 -3m5 3l-5 3`)
         setText(value, `X ${numberText(x, 1)} · ${axis.toUpperCase()} ${numberText(y, 1)} N·m`)
       }
     } else if (tab === 1) {
-      radar.update(flight, frame ?? flight.frame, force)
+      const current = frame ?? flight.frame
+      if (current.ascent) ascent.update(state, current.ascent)
+      else radar.update(flight, current, force)
       if (force || lastSelection !== selection) {
         lastSelection = selection
         paintCandidates(selection)

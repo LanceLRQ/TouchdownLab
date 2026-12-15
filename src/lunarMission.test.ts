@@ -433,3 +433,26 @@ it('嫦娥五号以 1× 观察 15 秒，跳过停泊滑行及采样后显示起�
   expect(latest().sampling).toBeUndefined()
   mission.dispose()
 }, 15_000)
+
+it('起飞 Auto-Warp 完整保护解锁、排焰和调平，巡航不超过 64×', () => {
+  const { root, mission, config, scene } = mountMission(defaultLunarSimConfig('CE5_SURFACE_ASCENT'))
+  mission.start(config, true)
+  const speed = root.querySelector<HTMLSelectElement>('select[data-speed]')!
+  const latest = () => scene.render.mock.lastCall![0]
+  for (let i = 1; i <= 180; i++) {
+    mission.frame(.1, 10)
+    expect(speed.value).toBe('1')
+    expect(latest().t).toBeCloseTo(i / 10)
+    if (i === 40) expect(latest().ascent!.deflectorPlume).toBeGreaterThan(0)
+  }
+  expect(latest().phase).toBe('ASCENT_PITCH_TURN')
+  let peak = 1
+  for (let i = 0; i < 1000 && latest().phase !== 'ASCENT_COAST'; i++) {
+    mission.frame(.1, 10)
+    peak = Math.max(peak, Number(speed.value))
+  }
+  expect(peak).toBe(64)
+  expect(latest().phase).toBe('ASCENT_COAST')
+  expect(speed.value).toBe('1')
+  mission.dispose()
+})

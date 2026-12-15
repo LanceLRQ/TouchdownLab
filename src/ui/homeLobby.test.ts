@@ -706,8 +706,26 @@ it('两款月球载具分别展示对应剖面、技术参数和默认地形', a
   const panel = root.querySelector<HTMLElement>('.lunar-lobby')!
   expect(panel.textContent).toContain('43.058°N · 51.916°W')
   expect(panel.textContent).toContain('1,780 kg')
-  expect(panel.querySelectorAll('[data-profile]')).toHaveLength(1)
+  expect(panel.querySelectorAll('[data-profile]')).toHaveLength(2)
   expect(panel.querySelector('[data-profile="CE5_LUNAR_DESCENT"]')).toBeTruthy()
+  click(panel, '[data-profile="CE5_SURFACE_ASCENT"]')
+  expect(callbacks.onLunarProfileChange).toHaveBeenLastCalledWith('CE5_SURFACE_ASCENT')
+  await lobby.setLunarConfig(defaultLunarSimConfig('CE5_SURFACE_ASCENT'))
+  const hidden = (name: string) => !panel.querySelector('[name="' + name + '"]')
+  expect(hidden('strategy') && hidden('lidarNoiseSigmaM')).toBe(true)
+  expect(panel.querySelector<HTMLElement>('.lunar-lobby__obstacles')!.hidden).toBe(true)
+  expect(panel.querySelector('[name="initialPropellantKg"]')).toMatchObject({ min: '360', max: '420', value: '400' })
+  expect(panel.querySelector('[name="padTiltDeg"]')).toMatchObject({ min: '0', max: '15', value: '2' })
+  expect(panel.querySelector('[name="ascentThrustBiasPct"]')).toMatchObject({ min: '-5', max: '5', value: '0' })
+  const mode = panel.querySelector<HTMLSelectElement>('[name="ascentGuidance"]')!
+  expect(mode.value).toBe('EXPLICIT_ADAPTIVE')
+  mode.value = 'OPEN_LOOP_PITCH'
+  mode.dispatchEvent(new Event('change'))
+  expect(callbacks.onLunarConfigChange).toHaveBeenCalledWith({ ascentGuidance: 'OPEN_LOOP_PITCH' })
+  await lobby.setLunarConfig(defaultLunarSimConfig('CE5_LUNAR_DESCENT'))
+  expect(hidden('strategy') || hidden('lidarNoiseSigmaM')).toBe(false)
+  expect(hidden('padTiltDeg')).toBe(true)
+  expect(panel.querySelector<HTMLElement>('.lunar-lobby__obstacles')!.hidden).toBe(false)
   expect(panel.querySelector('input[name="initialPropellantKg"]')).toMatchObject({ min: '1900', max: '2100', value: '2000' })
   const slider = panel.querySelector<HTMLInputElement>('input[type="range"]')!
   expect(slider).toMatchObject({ min: '1900', max: '2100', value: '2000' })

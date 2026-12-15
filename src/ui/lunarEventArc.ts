@@ -1,4 +1,4 @@
-import { LUNAR_FULL_DESCENT, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
+import { LUNAR_ASCENT, LUNAR_FULL_DESCENT, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
 import type { LunarPhase } from '@/core/lunar/types'
 import { lunarPhaseLabel, LUNAR_PHASE_LABELS, type LunarSimulation } from '@/sim/lunarSimulation'
 import { clamp } from '@/core/math'
@@ -18,7 +18,8 @@ const DESCENT: readonly LunarPhase[] = ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER
   'PITCH_UP', 'COARSE_AVOIDANCE', 'APPROACH_DESCENT', 'HOVER_SCAN', 'AVOIDANCE_TRANSLATE',
   'SLOW_DESCENT', 'FREE_FALL_TOUCHDOWN', 'TOUCHDOWN']
 const STACK_DESCENT: readonly LunarPhase[] = [...DESCENT.slice(0, -1), 'SURFACE_SAMPLING', 'TOUCHDOWN']
-const ENTRY = { CE5_LUNAR_DESCENT: 0, CE4_ORBITAL_DESCENT: 0, CE4_ELLIPTICAL_APPROACH: 2, CE4_FULL_DESCENT: 3, CE4_HOVER_HDA: 6 }
+const ASCENT: readonly LunarPhase[] = ['ASCENT_PREFLIGHT', 'ASCENT_VERTICAL', 'ASCENT_PITCH_TURN', 'ASCENT_ORBIT_INSERT', 'ASCENT_COAST']
+const ENTRY = { CE5_SURFACE_ASCENT: 0, CE5_LUNAR_DESCENT: 0, CE4_ORBITAL_DESCENT: 0, CE4_ELLIPTICAL_APPROACH: 2, CE4_FULL_DESCENT: 3, CE4_HOVER_HDA: 6 }
 
 type Flight = Pick<LunarSimulation, 'config' | 'events' | 'state' | 'estimatedSchedule'>
 
@@ -29,16 +30,21 @@ export function lunarDecisions({ config, events, state }: Omit<Flight, 'estimate
     if (event.code === 'PHASE') stage++
     if (event.code === 'SAMPLING_START') sampling = true
     const phase = event.code === 'OUTCOME' ? state.phase : sampling ? 'SURFACE_SAMPLING' as const
-      : event.code === 'GAMMA_CUTOFF' || event.code === 'FIRST_CONTACT' ? 'FREE_FALL_TOUCHDOWN' : DESCENT[stage]
+      : event.code === 'GAMMA_CUTOFF' || event.code === 'FIRST_CONTACT' ? 'FREE_FALL_TOUCHDOWN' : (config.profile === 'CE5_SURFACE_ASCENT' ? ASCENT : DESCENT)[stage]
     return { ...event, phase }
   })
 }
 
 export function lunarTimeline(flight: Flight) {
   const { config, state, estimatedSchedule: schedule } = flight
-  const actual = lunarDecisions(flight).filter(e => e.code === 'PHASE' || e.code === 'GAMMA_CUTOFF' || e.code === 'SAMPLING_START' || e.code === 'OUTCOME')
+  const actual = lunarDecisions(flight).filter(e => e.code === 'PHASE' || e.code === 'GAMMA_CUTOFF'
+    || e.code === 'SAMPLING_START' || e.code === 'OUTCOME' && !state.phase.startsWith('ASCENT_'))
     .map(({ phase, t }) => ({ phase, t, actual: true }))
   if (state.outcome) return actual
+  if (schedule.ascentCutoffS !== undefined) {
+    const times = [0, LUNAR_ASCENT.ignitionS, LUNAR_ASCENT.turnS, LUNAR_ASCENT.insertionS, schedule.ascentCutoffS]
+    return [...actual, ...ASCENT.slice(actual.length).map((phase, i) => ({ phase, t: times[actual.length + i], actual: false }))]
+  }
   // Interpolate unscheduled handovers between the simulation's scan and cutoff gates.
   const { deorbitIgnitionS, pdiIgnitionS, pitchUpS, hoverScanS, gammaCutoffS } = schedule
   const stack = config.profile === 'CE5_LUNAR_DESCENT'

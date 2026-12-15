@@ -94,6 +94,28 @@
 .lunar-hud .lunar-broadcast-strip .tw2-main-readings .tw2-value { min-width: 7ch; }
 .lunar-hud .lunar-main-readings .tw2-caption { white-space: nowrap; }
 .lunar-hud .lunar-dial[data-severity='normal'] { color: var(--ok); }
+.lunar-instruments[data-ascent='true'] [data-leg] { display: none; }
+.lunar-ascent-readings {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 8px;
+}
+.lunar-ascent-readings strong { grid-column: 1 / -1; color: var(--brand); }
+.lunar-main-readings .lunar-ascent-readings { display: contents; }
+.lunar-hud .lunar-main-readings:has(.lunar-ascent-readings) {
+  gap: 5px clamp(4px, 1vw, 16px);
+  width: min(38vw, 480px);
+}
+.lunar-hud .lunar-main-readings:has(.lunar-ascent-readings) .tw2-value {
+  display: inline;
+  min-width: 0;
+  font-size: clamp(11px, 1.15vw, 17px);
+}
+.lunar-main-readings:has(.lunar-ascent-readings) .tw2-unit { display: inline; }
+@media (max-width: 1120px) {
+  .lunar-hud .lunar-main-readings:has(.lunar-ascent-readings) .tw2-caption > :not(.tw2-code) { display: none; }
+  .lunar-main-readings:has(.lunar-ascent-readings) .tw2-unit { display: block; }
+}
 .lunar-dial [data-leg] { fill: var(--hair); stroke: var(--ink-3); }
 .lunar-dial [data-leg][data-active='true'] { fill: currentColor; }
 .lunar-hud .lunar-corner { justify-content: flex-start; --broadcast-dial: clamp(32px, 5vw, 54px); }
@@ -274,11 +296,13 @@
   pointer-events: auto;
 }
 .lunar-result h2 { margin: 0; color: var(--ok); font: 700 19px/1.15 var(--font-display); }
-.lunar-result:not([data-verdict='SAFE_TOUCHDOWN']) h2 { color: var(--danger); }
+.lunar-result:not([data-verdict='SAFE_TOUCHDOWN'], [data-verdict='ASCENT_INSERTION_OK']) h2 { color: var(--danger); }
 .lunar-result-values { flex-basis: 100%; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
 @container (min-width: 740px) {
   .lunar-result-values:has(.tw2-reading[hidden]) { grid-template-columns: repeat(10, minmax(0, 1fr)); }
 }
+.lunar-result .lunar-ascent-readings { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+.lunar-result .lunar-ascent-readings [data-reading='Pe × Ap'] { grid-column: span 2; }
 .lunar-result .tw2-caption { margin-bottom: 1px; }
 .lunar-result .tw2-value, .lunar-result .tw2-unit { display: inline; }
 .lunar-result .tw2-value { font-size: 13px; }
@@ -337,6 +361,10 @@
   .lunar-instrument-block .lunar-main-readings { flex: 1; }
   .lunar-hud .lunar-broadcast-strip .tw2-main-readings .tw2-value { min-width: 0; font-size: clamp(12px, 3.45vw, 17px); }
   .lunar-hud .lunar-dial .tw2-dial__readout { display: none; }
+  .lunar-hud .lunar-instruments[data-ascent='true'] .lunar-dial:first-child .tw2-dial__readout {
+    display: block; font-size: 9px; min-width: auto;
+  }
+  .lunar-hud .lunar-broadcast-strip .lunar-main-readings:has(.lunar-ascent-readings) .tw2-value { font-size: clamp(10px, 2.7vw, 15px); }
   .lunar-hud .lunar-control-rail { flex-wrap: wrap; justify-content: center; }
   .lunar-hud .lunar-control-rail .ui-button { min-height: 34px; }
   .lunar-hud .lunar-corner .tw2-value { font-size: clamp(10px, 3vw, 15px); }

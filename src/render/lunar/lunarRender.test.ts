@@ -25,6 +25,52 @@ const frame: LunarRenderFrame = {
   plannedPath: [],
 }
 
+const padAttitude = Q.fromAxisAngle(V.create(0, 1, 0), .18)
+const padPosition = V.create(0, 0, 1.22)
+const launchFrame = {
+  ...frame, profile: 'CE5_SURFACE_ASCENT', vehicle: 'CHANGE5', phase: 'ASCENT_PREFLIGHT',
+  position: V.add(padPosition, Q.rotate(padAttitude, V.create(0, 0, 1.31))), attitude: padAttitude,
+  ascent: { padPosition, padAttitude, padTiltRad: .18, guidanceMode: 'EXPLICIT_ADAPTIVE', separated: false,
+    clearanceM: 0, deflectorPlume: 0, periluneM: -1737400, apoluneM: 2, inclinationErrRad: 0 },
+} as const satisfies LunarRenderFrame
+
+it('倾斜台面无跳变分离，漂浮原点同步，导流四向排焰和二次扬尘随净空消隐', () => {
+  const stack = new Change5StackModel(), plume = new LunarPlume(stack)
+  const terrain = createFlatPadTerrain()
+  const { object, ascenderGroup, landerGroup } = stack
+  const position = () => ascenderGroup.getWorldPosition(new THREE.Vector3())
+  const rotation = () => ascenderGroup.getWorldQuaternion(new THREE.Quaternion())
+  stack.update({ ...frame, position: padPosition, attitude: padAttitude })
+  const start = position(), attitude = rotation()
+  stack.update(launchFrame)
+  expect(position().distanceTo(start)).toBeLessThan(1e-10)
+  expect(rotation().angleTo(attitude)).toBeLessThan(1e-7)
+  const released = { ...launchFrame, t: 3, phase: 'ASCENT_VERTICAL' as const, mainThrottle: 1,
+    ascent: { ...launchFrame.ascent, separated: true, deflectorPlume: 1 } }
+  stack.update(released)
+  expect(position().distanceTo(start)).toBeLessThan(1e-10)
+  expect(rotation().angleTo(attitude)).toBeLessThan(1e-7)
+  expect(landerGroup.getObjectByName('CE5_FLAG')!.visible).toBe(true)
+  plume.update(released, terrain)
+  expect(plume.deflector.children).toHaveLength(4)
+  expect(plume.deflector.visible && plume.dust.visible).toBe(true)
+  expect(plume.object.getObjectByName('lunar-main-core')!.position.y).toBe(-.23)
+  const clear = { ...released, position: V.create(24500, 0, 9000), attitude: Q.identity(),
+    ascent: { ...released.ascent, clearanceM: 9000, deflectorPlume: 0 } }
+  stack.update(clear)
+  object.position.set(-24500, -9000, 0)
+  expect(position().length()).toBe(0)
+  expect(landerGroup.getWorldPosition(new THREE.Vector3()).y).toBeCloseTo(1.22 - 9000)
+  plume.update(clear, terrain)
+  expect(plume.deflector.visible || plume.dust.visible).toBe(false)
+  const jet = plume.deflector.children[0] as THREE.Mesh<THREE.BufferGeometry, THREE.Material>
+  const release = [jet.material, jet.geometry].map(resource => vi.spyOn(resource, 'dispose'))
+  plume.dispose()
+  expect(release.every(spy => spy.mock.calls.length === 1)).toBe(true)
+  stack.dispose()
+  expect(object.children).toHaveLength(0)
+})
+
 describe('月球机位输入', () => {
   function setup() {
     const element = Object.assign(new EventTarget(), {
@@ -44,6 +90,34 @@ describe('月球机位输入', () => {
   }
 
   const plane = createFlatPadTerrain()
+  it('着陆器回望机位在地形上方追踪，上升、旋转和镜头缩放相互独立', () => {
+    const { rig, pointer, wheel } = setup()
+    rig.setMode('PAD_LOOKBACK')
+    rig.update(launchFrame, plane)
+    const padCamera = rig.getActiveCameras()[0].camera
+    padCamera.updateMatrixWorld()
+    const top = new THREE.Vector3(0, 2.5, 0).project(padCamera)
+    const ground = new THREE.Vector3(0, 0, 0).project(padCamera)
+    expect(top.y).toBeGreaterThan(ground.y)
+    expect(ground.y).toBeGreaterThan(-1)
+    const view = { ...launchFrame, position: V.create(1, .2, 18), ascent: { ...launchFrame.ascent, clearanceM: 15 } }
+    rig.update(view, plane)
+    const camera = rig.getActiveCameras()[0].camera as THREE.PerspectiveCamera
+    const initial = camera.position.clone(), fov = camera.fov
+    expect(initial.length()).toBeGreaterThan(6)
+    expect(initial.length()).toBeLessThan(8)
+    pointer('pointerdown')
+    pointer('pointermove', 145, 100)
+    pointer('pointerup')
+    expect(wheel(-90)).toBe(true)
+    rig.update(view, plane)
+    expect(camera.position.distanceTo(initial)).toBeGreaterThan(1)
+    expect(camera.fov).toBeLessThan(fov)
+    const sight = new THREE.Vector3(1, 18.31, -.2).sub(camera.position).normalize()
+    expect(camera.getWorldDirection(new THREE.Vector3()).dot(sight)).toBeCloseTo(1, 10)
+    rig.dispose()
+  })
+
   it.each(['FOLLOW', 'ORBIT', 'SURFACE', 'SPLIT'] as const)('%s 左键旋转、归一化缩放、复位和释放', mode => {
     const { rig, pointer, wheel, element } = setup()
     rig.setMode(mode)

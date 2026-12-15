@@ -260,7 +260,7 @@ export class HdaVisualizer {
     this.gridLines.visible = this.sheet.visible = Boolean(hazardMap) && !this.projectedSheet
     if (this.projectedSheet) this.projectedSheet.visible = Boolean(hazardMap)
     this.updateOptical(frame, terrain, changed)
-    this.origin.visible = !(frame.opticalScan && frame.phase === 'COARSE_AVOIDANCE') && (frame.phase !== 'APPROACH_DESCENT' || Boolean(hazardMap))
+    this.origin.visible = !frame.ascent && !(frame.opticalScan && frame.phase === 'COARSE_AVOIDANCE') && (frame.phase !== 'APPROACH_DESCENT' || Boolean(hazardMap))
 
     if (target && (target !== this.previousTarget || changed)) {
       const points = ring(target.x, target.y, 0.85, 36)

@@ -6,7 +6,7 @@ import { defaultChange5Config } from './change5'
 export const CHANGE4 = CHANGE4_SPEC
 
 export function defaultLunarSimConfig(profile: LunarProfileId = CHANGE4.profile): LunarSimConfig {
-  if (profile === 'CE5_LUNAR_DESCENT') return defaultChange5Config()
+  if (profile === 'CE5_LUNAR_DESCENT' || profile === 'CE5_SURFACE_ASCENT') return defaultChange5Config(profile)
   return {
     profile,
     terrainPreset: 'VON_KARMAN_NOMINAL',

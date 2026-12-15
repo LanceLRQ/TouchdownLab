@@ -1,5 +1,10 @@
-import type { LunarHdaStrategy, LunarTerrainPreset } from '@/core/lunar/types'
+import type { LunarAscentGuidanceMode, LunarHdaStrategy, LunarTerrainPreset } from '@/core/lunar/types'
 import type { BilingualText } from '@/i18n'
+
+export const LUNAR_ASCENT_LABELS: Record<LunarAscentGuidanceMode, BilingualText> = {
+  EXPLICIT_ADAPTIVE: ['自适应动力显式制导', 'Adaptive explicit guidance'],
+  OPEN_LOOP_PITCH: ['开环程序俯仰', 'Open-loop pitch'],
+}
 
 export const LUNAR_PRESET_LABELS: Record<LunarTerrainPreset, BilingualText> = {
   MONS_RUMKER_MARE: ['吕姆克山玄武岩月海', 'Mons Rümker basalt plain'],

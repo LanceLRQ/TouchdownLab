@@ -149,9 +149,9 @@ export function buildLandingGear(root: THREE.Group, spec: LunarVehicleSpec,
 }
 
 const stemDirection = new THREE.Vector3()
-export function updateLegs(legs: LegRig[], compression: readonly number[], limit: number) {
+export function updateLegs(legs: LegRig[], compression: readonly number[], limit?: number) {
   for (const [i, leg] of legs.entries()) {
-    const stroke = THREE.MathUtils.clamp(compression[i] ?? 0, 0, limit)
+    const stroke = limit === undefined ? compression[i] ?? 0 : THREE.MathUtils.clamp(compression[i] ?? 0, 0, limit)
     if (leg.stroke === stroke) continue
     leg.stroke = stroke
     leg.pad.position.copy(leg.rest).addScaledVector(leg.strokeAxis, stroke)

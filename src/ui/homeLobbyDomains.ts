@@ -57,6 +57,12 @@ export const ASTEROID_PROFILES = [
 export const LUNAR_PROFILE_DETAILS: Record<LunarProfileId, {
   label: BilingualText; description: BilingualText; propellantRangeKg: readonly [number, number]
 }> = {
+  CE5_SURFACE_ASCENT: {
+    label: ['月面起飞与入轨', 'Lunar Surface Ascent'],
+    description: ['3000 N 无塔架起飞 → 垂直调平 → 程序转弯 → 15 × 180 km 入轨',
+      '3000 N liftoff → leveling → pitch turn → 15 × 180 km orbit'],
+    propellantRangeKg: [360, 420],
+  },
   CE5_LUNAR_DESCENT: {
     label: ['200 km 吕姆克山着陆', '200 km Mons Rümker Landing'],
     description: ['200 km 环月降轨 → 15 km 主减速 → 吕姆克山避障着陆 → 表钻双采样与展旗',
@@ -110,7 +116,7 @@ const CHANGE5_VEHICLE = {
   name: ['嫦娥五号着上组合体', "Chang'e-5 Stack"],
   manufacturer: CNSA,
   artwork: { src: change5Thumbnail },
-  annotation: ['1 剖面', '1 profile'],
+  annotation: ['2 剖面', '2 profiles'],
   site: ['风暴洋北部 · 吕姆克山北（天船基地）', 'North of Mons Rümker · Statio Tianchuan'],
   coordinates: '43.058°N · 51.916°W',
   specs: [

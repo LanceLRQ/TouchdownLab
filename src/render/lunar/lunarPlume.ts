@@ -36,7 +36,7 @@ const DUST_STREAKS = 32
 const goldenAngle = Math.PI * (3 - Math.sqrt(5))
 
 export class LunarPlume {
-  /** Attach to Change4Model.object, in the lander's local Y-up frame. */
+  /** Attached to the active propulsion stage in its local Y-up frame. */
   readonly object = new THREE.Group()
   /** Dust grains and the diffuse sheet are both in world space. */
   readonly dust = new THREE.Points(
@@ -47,6 +47,9 @@ export class LunarPlume {
     color: 0xc9beac, vertexColors: true, transparent: true, depthWrite: false,
     side: THREE.DoubleSide, forceSinglePass: true,
   }))
+  readonly deflector = new THREE.Group()
+  private readonly splitGeometry = exhaustGeometry(.15, .91, 5.6, 0xfff6ce, 0xff8030)
+  private readonly splitMaterial = exhaustMaterial()
   private readonly outer = new THREE.Mesh(exhaustGeometry(0.20, 2.4, 2.75, 0xb9c5ff, 0x8b74e0), exhaustMaterial())
   private readonly core = new THREE.Mesh(exhaustGeometry(0.14, 0.93, 2.15, 0xffe2ba, 0xc6b5dd), exhaustMaterial())
   private readonly rcsLargeGeometry = exhaustGeometry(0.038, 0.30, 0.9, 0xd9ecff, 0x928acd)
@@ -64,7 +67,17 @@ export class LunarPlume {
     const jet = new THREE.Mesh(geometry, this.rcsMaterial)
     jet.name = nozzle.name + '-exhaust'
     this.object.add(jet)
-    return { ...nozzle, jet }
+    // Ascender pods sit on the diagonals, 45° from the lander's opposing pairs.
+    const side = Math.sign(nozzle.axis === 'x' ? nozzle.position.z : nozzle.position.x)
+    const arm = new THREE.Vector3(side, 0, nozzle.axis === 'y' ? -side : side).normalize()
+    const down = new THREE.Vector3(0, -1, 0)
+    const exhaust = nozzle.axis === 'z' ? new THREE.Vector3(-arm.z, 0, arm.x).multiplyScalar(nozzle.polarity)
+      : down.clone().applyQuaternion(nozzle.rotation)
+    const pod = {
+      position: arm.multiplyScalar(.94).setY(.50).addScaledVector(exhaust, .148),
+      rotation: new THREE.Quaternion().setFromUnitVectors(down, exhaust),
+    }
+    return { ...nozzle, jet, pod }
   })
   private readonly dustPositions = new THREE.BufferAttribute(new Float32Array(PARTICLES * 3), 3).setUsage(THREE.DynamicDrawUsage)
   // Four radial stations, each with a transparent edge on either side of the illuminated center.
@@ -110,10 +123,28 @@ export class LunarPlume {
     }
     this.haze.geometry.setIndex(indices).setAttribute('position', this.hazePositions)
       .setAttribute('color', new THREE.BufferAttribute(rgba, 4)).setAttribute('normal', new THREE.BufferAttribute(normals, 3))
-    this.dust.add(this.haze)
+    this.deflector.name = 'CE5_DEFLECTOR_PLUMES'
+    this.deflector.visible = false
+    for (let i = 0; i < 4; i++) {
+      const jet = new THREE.Mesh(this.splitGeometry, this.splitMaterial)
+      const angle = (i + .5) * Math.PI / 2
+      jet.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)))
+      this.deflector.add(jet)
+    }
+    this.dust.add(this.haze, this.deflector)
   }
 
   update(frame: LunarRenderFrame, terrain: Pick<TerrainField, 'heightAt'>): void {
+    const split = frame.ascent?.deflectorPlume ?? 0
+    this.deflector.visible = split > 0
+    if (frame.ascent && split > 0) {
+      const { padPosition: p, padAttitude: q } = frame.ascent
+      this.deflector.quaternion.set(q.x, q.z, -q.y, q.w)
+      this.deflector.position.set(p.x, p.z, -p.y)
+      this.deflector.translateY(.95)
+      this.splitMaterial.opacity = split * (.89 + .1 * Math.sin(frame.t * 67))
+      this.deflector.scale.setScalar(.7 + .3 * split)
+    }
     const cutoff = frame.gammaCutoff
     const cutoffAge = cutoff ? frame.t - cutoff.t : -1
     const stopped = cutoffAge >= 0 || frame.phase === 'FREE_FALL_TOUCHDOWN' || frame.phase === 'TOUCHDOWN' || frame.phase === 'FAILED'
@@ -122,7 +153,10 @@ export class LunarPlume {
     if (throttle > 0) {
       const nozzle = this.model?.getAssetNozzlePose(CHANGE4_GLB_NODES.mainNozzle)
       for (const flame of [this.core, this.outer]) {
-        if (nozzle) {
+        if (frame.ascent) {
+          flame.position.set(0, -.23, 0)
+          flame.quaternion.identity()
+        } else if (nozzle) {
           flame.position.copy(nozzle.position)
           flame.quaternion.copy(nozzle.rotation)
         } else {
@@ -135,19 +169,23 @@ export class LunarPlume {
         ? THREE.MathUtils.smoothstep(frame.sphericalAltitudeM ?? frame.altitudeM, 2400, 6500) * throttle : 0
       const spread = (1 + 0.45 * braking) * (0.68 + Math.sqrt(throttle) * 0.54) * (1 + proximity * 0.24)
       const length = (1 + 0.80 * braking) * (0.70 + throttle * 0.74) * (1 - proximity * 0.21)
-      this.outer.scale.set(spread, length, spread)
-      this.core.scale.set(spread, length * (0.975 + 0.025 * Math.sin(frame.t * 37)), spread)
+      const expansion = frame.ascent ? .65 * spread : spread
+      const plumeLength = frame.ascent ? Math.min(.86 * length, (frame.ascent.clearanceM + .12) / 2.75) : length
+      this.outer.scale.set(expansion, plumeLength, expansion)
+      this.core.scale.set(expansion, plumeLength * (0.975 + 0.025 * Math.sin(frame.t * 37)), expansion)
       this.outer.material.opacity = (0.31 + 0.16 * braking) * Math.sqrt(throttle)
       this.core.material.opacity = (0.64 + 0.15 * braking) * Math.sqrt(throttle)
     }
+    const { x, y, z } = frame.rcsThrottle
+    const demandAxes = frame.ascent ? { x: (x + y) * Math.SQRT1_2, y: (y - x) * Math.SQRT1_2, z } : frame.rcsThrottle
     for (const mount of this.rcs) {
       const { axis, polarity, ratedN, name, jet } = mount
-      const demand = polarity * frame.rcsThrottle[axis]
+      const demand = polarity * demandAxes[axis]
       const duty = THREE.MathUtils.clamp(ratedN === 150 ? (demand - 0.18) / 0.82 : demand / 0.24, 0, 1)
       const pulse = (frame.t * (ratedN === 150 ? 8 : 12)) % 1
       jet.visible = pulse < duty
       if (!jet.visible) continue
-      const nozzle = this.model?.getAssetNozzlePose(name) ?? mount
+      const nozzle = frame.ascent ? mount.pod : this.model?.getAssetNozzlePose(name) ?? mount
       jet.position.copy(nozzle.position)
       jet.quaternion.copy(nozzle.rotation)
       const length = 0.65 + 0.35 * duty
@@ -157,17 +195,17 @@ export class LunarPlume {
 
     // After cutoff, freeze the emitting footprint and advance only the grains already in flight.
     const residual = cutoff && cutoffAge >= 0 ? cutoff : undefined
-    const source = residual?.position ?? frame.position
+    const source = frame.ascent?.padPosition ?? residual?.position ?? frame.position
     const altitude = residual ? source.z - terrain.heightAt(source.x, source.y) : frame.altitudeM
     const dustThrottle = residual?.throttle ?? throttle
     const falloff = residual ? Math.max(0, 1 - cutoffAge / 1.1) ** 2 : 1
-    const pressure = Math.sqrt(dustThrottle) * THREE.MathUtils.clamp(1 - altitude / 40, 0, 1) ** 1.3 * falloff
+    const pressure = frame.ascent ? Math.sqrt(split) : Math.sqrt(dustThrottle) * THREE.MathUtils.clamp(1 - altitude / 40, 0, 1) ** 1.3 * falloff
     this.dust.visible = pressure > 0
     if (!this.dust.visible) return
     this.dust.material.opacity = 0.90 * pressure
     this.haze.material.opacity = 0.68 * pressure
     const clock = residual?.t ?? frame.t, coast = residual ? cutoffAge : 0
-    const spread = 4 + 0.15 * altitude + 5 * Math.sqrt(dustThrottle)
+    const spread = 4 + 5 * split + 0.15 * altitude + 5 * Math.sqrt(dustThrottle)
     for (let i = 0; i < PARTICLES; i++) {
       const azimuth = i * goldenAngle + 0.07 * Math.sin(i * 0.61)
       const speed = 0.55 + (i % 9) * 0.075
@@ -175,7 +213,7 @@ export class LunarPlume {
       const radius = 0.42 + spread * (age + coast * speed)
       const x = source.x + radius * Math.cos(azimuth), y = source.y + radius * Math.sin(azimuth)
       const flight = Math.min(1, age + coast * speed)
-      const h = terrain.heightAt(x, y) + 0.035 + (0.55 + 0.55 * (i % 5) / 4) * flight * (1 - flight)
+      const h = terrain.heightAt(x, y) + 0.035 + (0.55 + 3 * split + 0.55 * (i % 5) / 4) * flight * (1 - flight)
       this.dustPositions.setXYZ(i, x, h, -y)
     }
     this.dustPositions.needsUpdate = true
@@ -187,13 +225,16 @@ export class LunarPlume {
         const radius = 0.45 + coast * 4.2 + u * length
         const a = angle + (j % 3 - 1) * (0.08 + 0.055 * u) + 0.04 * Math.sin(angle + u * 5)
         const x = source.x + radius * Math.cos(a), y = source.y + radius * Math.sin(a)
-        this.hazePositions.setXYZ(i * 12 + j, x, terrain.heightAt(x, y) + 0.045 + 0.18 * u * (1 - u), -y)
+        this.hazePositions.setXYZ(i * 12 + j, x, terrain.heightAt(x, y) + 0.045 + (0.18 + split) * u * (1 - u), -y)
       }
     }
     this.hazePositions.needsUpdate = true
   }
 
   dispose(): void {
+    this.splitGeometry.dispose()
+    this.splitMaterial.dispose()
+    this.deflector.clear()
     this.outer.geometry.dispose()
     this.outer.material.dispose()
     this.core.geometry.dispose()

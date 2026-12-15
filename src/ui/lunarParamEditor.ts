@@ -1,8 +1,8 @@
 import { LUNAR_HDA_STRATEGIES, LUNAR_TERRAIN_PRESETS, type LunarSimConfig } from '@/core/lunar/types'
 import type { BilingualText } from '@/i18n'
 import { LUNAR_PROFILE_DETAILS } from './homeLobbyDomains'
-import { LUNAR_PRESET_LABELS, LUNAR_STRATEGY_LABELS } from './lunarLabels'
-import { bindLocale, el } from './localizedDom'
+import { LUNAR_ASCENT_LABELS, LUNAR_PRESET_LABELS, LUNAR_STRATEGY_LABELS } from './lunarLabels'
+import { bindLocale, el, refreshLocalized } from './localizedDom'
 import './drawer.css'
 
 export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>) => void) {
@@ -27,7 +27,7 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
     input.addEventListener('change', () => onChange(input.value as T))
     return input
   }
-  function numeric(name: keyof Pick<LunarSimConfig, 'seed' | 'initialPropellantKg' | 'lidarNoiseSigmaM'>, copy: BilingualText,
+  function numeric(name: keyof Pick<LunarSimConfig, 'seed' | 'initialPropellantKg' | 'lidarNoiseSigmaM' | 'padTiltDeg' | 'ascentThrustBiasPct'>, copy: BilingualText,
     min: number, max: number, step: number) {
     const input = field(copy, el('input', 'ui-field__number'))
     Object.assign(input, { name, type: 'number', min: String(min), max: String(max), step: String(step), required: true })
@@ -42,6 +42,10 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
   const seed = numeric('seed', ['地形 Seed', 'Terrain seed'], 0, 0xffffffff, 1)
   const strategy = select('strategy', ['避障算法', 'HDA strategy'], LUNAR_HDA_STRATEGIES, LUNAR_STRATEGY_LABELS,
     strategy => onChange({ strategy }))
+  const mode = select('ascentGuidance', ['起飞制导', 'Ascent guidance'], ['EXPLICIT_ADAPTIVE', 'OPEN_LOOP_PITCH'] as const,
+    LUNAR_ASCENT_LABELS, ascentGuidance => onChange({ ascentGuidance }))
+  const tilt = numeric('padTiltDeg', ['发射台倾角 (°)', 'Pad tilt (°)'], 0, 15, .1)
+  const bias = numeric('ascentThrustBiasPct', ['3000 N 推力偏差 (%)', '3000 N thrust bias (%)'], -5, 5, .1)
   const fuel = numeric('initialPropellantKg', ['起始推进剂 (kg)', 'Initial propellant (kg)'],
     0, 0, 1)
   const fuelSlider = el('input')
@@ -52,9 +56,20 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
   fuel.addEventListener('change', () => { fuelSlider.value = fuel.value })
   const noise = numeric('lidarNoiseSigmaM', ['激光测距噪声 σ (m)', 'LiDAR range noise σ (m)'], 0, 0.3, 0.005)
 
+  const rows = (fields: HTMLElement[]) => fields.map(field => field.closest<HTMLElement>('.ui-field')!)
+  const ascentRows = rows([mode, tilt, bias, fuel])
+  const descentRows = rows([terrain, seed, strategy, fuel, noise])
   function update(next: LunarSimConfig) {
-    config = next
     const details = LUNAR_PROFILE_DETAILS[next.profile]
+    const ascent = next.profile === 'CE5_SURFACE_ASCENT'
+    if (config?.profile !== next.profile) {
+      controls.replaceChildren(...(ascent ? ascentRows : descentRows))
+      refreshLocalized(controls)
+    }
+    config = next
+    mode.value = next.ascentGuidance ?? 'EXPLICIT_ADAPTIVE'
+    tilt.value = String(next.padTiltDeg ?? 2)
+    bias.value = String(next.ascentThrustBiasPct ?? 0)
     terrain.value = next.terrainPreset
     strategy.value = next.strategy
     seed.value = String(next.seed)
@@ -62,7 +77,7 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
     fuel.max = String(details.propellantRangeKg[1])
     fuel.value = String(next.initialPropellantKg)
     Object.assign(fuelSlider, { min: fuel.min, max: fuel.max, value: fuel.value })
-    if (next.profile === 'CE5_LUNAR_DESCENT') fuel.closest('.ui-field')!.append(fuelSlider)
+    if (ascent || next.profile === 'CE5_LUNAR_DESCENT') fuel.closest('.ui-field')!.append(fuelSlider)
     else fuelSlider.remove()
     noise.value = String(next.lidarNoiseSigmaM)
   }

@@ -49,7 +49,7 @@ it('五层雷达按光学、激光和回退时刻切换，绘制危险边界、�
   expect(ctx.lineTo).toHaveBeenCalled()
   expect(ctx.ellipse).toHaveBeenCalled()
   expect(ctx.arc).toHaveBeenCalled()
-  sim.stepBy(sim.estimatedSchedule.hoverScanS + 4 - sim.state.t)
+  sim.stepBy(sim.estimatedSchedule.hoverScanS! + 4 - sim.state.t)
   dock.update(sim, sim.frame)
   expect(selected()).toBe('elevation')
   expect(sim.selection?.target).toBeDefined()

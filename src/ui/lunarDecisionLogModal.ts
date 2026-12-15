@@ -19,7 +19,7 @@ export function createLunarExportButtons(getFlight: () => LunarSimulation | unde
       const flight = getFlight()
       if (!flight) return
       const { config, outcome, telemetry } = flight
-      const name = `${lunarVehicleOfProfile(config.profile).toLowerCase()}-${config.seed}-${config.strategy}`
+      const name = `${lunarVehicleOfProfile(config.profile).toLowerCase()}-${config.seed}-${config.ascentGuidance ?? config.strategy}`
       if (kind === 'json') {
         triggerDownload(name + '.json', 'application/json', JSON.stringify({ config, outcome, events: flight.events, telemetry }))
         return
@@ -30,9 +30,11 @@ export function createLunarExportButtons(getFlight: () => LunarSimulation | unde
         const rows = lunarDecisions(flight).map(e => [e.t, e.phase, e.code, ...e.reason.map(quote)].join(','))
         triggerDownload(name + '-decisions.csv', mime, ['time_s,phase,code,decision_zh,decision_en', ...rows].join('\r\n'))
       } else {
-        const header = 'time_s,phase,altitude_m,vz_m_s,vh_m_s,tilt_rad,propellant_kg,thrust_N,clearance_m,leg1_m,leg2_m,leg3_m,leg4_m'
+        const header = 'time_s,phase,altitude_m,vz_m_s,vh_m_s,tilt_rad,propellant_kg,thrust_N,clearance_m,' +
+          (config.profile === 'CE5_SURFACE_ASCENT' ? 't_go_s,pe_m,ap_m,plane_error_rad,level_residual_rad' : 'leg1_m,leg2_m,leg3_m,leg4_m')
         const rows = telemetry.map(s => [s.t, s.phase, s.altitudeM, s.verticalSpeed, s.horizontalSpeed, s.tiltRad,
-          s.propellantKg, s.thrustN, s.nozzleClearanceM, ...s.legCompression].join(','))
+          s.propellantKg, s.thrustN, s.nozzleClearanceM, ...(s.ascent ? [s.ascent.tGoS, s.ascent.periluneM, s.ascent.apoluneM,
+            s.ascent.inclinationErrRad, s.ascent.levelResidualRad] : s.legCompression)].join(','))
         triggerDownload(name + '-samples.csv', mime, [header, ...rows].join('\r\n'))
       }
     }))
@@ -83,7 +85,14 @@ export function createLunarDecisionLogModal(getFlight: () => LunarSimulation | u
     if (!flight) return
     const { events, config } = flight
     bindLocale(phase.querySelector('[value="ORBIT_COAST"]')!, lunarPhaseLabel('ORBIT_COAST', config.profile))
-    phase.querySelector<HTMLOptionElement>('[value="SURFACE_SAMPLING"]')!.hidden = config.profile !== 'CE5_LUNAR_DESCENT'
+    const ascent = config.profile === 'CE5_SURFACE_ASCENT'
+    avoidanceLabel.hidden = ascent
+    if (ascent) avoidance.checked = false
+    for (const option of phase.options) {
+      if (option.value) option.hidden = option.value === 'SURFACE_SAMPLING'
+        ? config.profile !== 'CE5_LUNAR_DESCENT' : option.value.startsWith('ASCENT_') !== ascent
+    }
+    if (phase.selectedOptions[0]?.hidden) phase.value = ''
     if (!force && events.length === length && events.at(-1) === last) return
     last = events.at(-1)
     length = events.length

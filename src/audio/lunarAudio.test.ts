@@ -42,8 +42,24 @@ function setup() {
   audio.unlock()
   expect(start).toHaveBeenCalledTimes(2)
   start.mockClear()
-  return { audio, start, close, mix: output.gain.setTargetAtTime }
+  return { audio, start, close, frequency: param.setTargetAtTime, mix: output.gain.setTargetAtTime }
 }
+
+it('上升器释放只发一次爆栓声，独立于主阀，切换高频壳体共振', () => {
+  const { audio, start, frequency } = setup()
+  const ascent = { separated: false, clearanceM: 0, deflectorPlume: 0, padTiltRad: 0, padPosition: frame.rcsThrottle,
+    padAttitude: { ...frame.rcsThrottle, w: 1 }, periluneM: 0, apoluneM: 0, inclinationErrRad: 0, guidanceMode: 'EXPLICIT_ADAPTIVE' as const }
+  audio.update({ ...frame, t: 2.9, mainThrottle: 0, ascent })
+  const released = { ...frame, t: 3, mainThrottle: 0, ascent: { ...ascent, separated: true } }
+  audio.update(released)
+  audio.update(released)
+  expect(start).toHaveBeenCalledOnce()
+  audio.update({ ...released, t: 4, mainThrottle: 1 })
+  expect(start).toHaveBeenCalledTimes(2)
+  expect(frequency).toHaveBeenCalledWith(145, 1, .08)
+  expect(frequency).toHaveBeenLastCalledWith(145 * 5.4, 1, .08)
+  audio.dispose()
+})
 
 it('点火、关机、姿控脉冲和异步触腿按边沿触发，失败撞击只播放一次', () => {
   const { audio, start, close } = setup()

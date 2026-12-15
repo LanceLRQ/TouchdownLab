@@ -14,6 +14,7 @@ export const LUNAR_ORBIT = {
   altitudeM: 100_000, deorbitAtS: 45, approachDurationS: 240, alignBeforeS: 45,
   initialPropellantKg: 1390, approachPropellantKg: 1372,
 } as const
+export const LUNAR_ASCENT = { ignitionS: 3, turnS: 18, insertionS: 48, coastS: 20 } as const
 export const LUNAR_HOVER = { initialAltitudeM: 200, initialPropellantKg: 120 } as const
 export const LUNAR_FULL_DESCENT = {
   initialAltitudeM: 15_000, initialSpeedMps: 1692.5, initialPropellantKg: 1370,

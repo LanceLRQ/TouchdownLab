@@ -12,6 +12,7 @@ import { defaultLunarSimConfig } from './change4'
 import { defaultChange5Config } from './change5'
 import { lunarTerminalOutcome } from './lunarStateMachine'
 
+const ascent = defaultChange5Config('CE5_SURFACE_ASCENT')
 const config = defaultChange5Config()
 const { mu, equatorialRadius: radius } = MOON_BODY
 const rp = radius + 15_000
@@ -136,4 +137,92 @@ it('双载具分别选择鹊桥和直连 X 频段，近月羽流导致衰减', (
   expect(link.oneWayS).toBeCloseTo(1.28, 2)
   expect(computeDirectDsnLink({ mainThrottle: 1, altitudeM: 5 })).toMatchObject({ status: 'PLUME_ATTEN', signalDbm: -94 })
   expect(computeLunarCommLink('CHANGE4', sim.frame, sim.state)).toMatchObject(computeQueqiaoLink(sim.frame, sim.state))
+})
+
+it('月面起飞缺省值、实际闹钟和 64× 上限，下降配置不带上升器字段', () => {
+  expect(config).not.toHaveProperty('ascentGuidance')
+  expect(ascent).toEqual(defaultLunarSimConfig('CE5_SURFACE_ASCENT'))
+  expect(ascent).toMatchObject({ padTiltDeg: 2, launchAzimuthDeg: 90, ascentThrustBiasPct: 0,
+    ascentGuidance: 'EXPLICIT_ADAPTIVE', initialPropellantKg: 400 })
+  expect(lunarVehicleOfProfile(ascent.profile)).toBe('CHANGE5')
+  const sim = createLunarSimulation({ ...ascent, timeScale: 128 })
+  expect(sim.timeScale).toBe(64)
+  expect(LUNAR_RATES[ascent.profile]).toEqual([.25, .5, 1, 2, 4, 8, 16, 32, 64])
+  const alarms = lunarAlarms(sim.estimatedSchedule)
+  expect(alarms.slice(0, 4).map(a => a.timeS)).toEqual([0, 3, 18, 48])
+  expect(alarms[0].holdS).toBe(15)
+  expect(alarms.at(-1)!.terminalHold).toBe(true)
+})
+
+it('标称分离、调平、步内精确关机和 20 s 验轨，分帧、双跑和跨阶段回退逐位相同', () => {
+  const sim = createLunarSimulation(ascent)
+  const initial = sim.state
+  sim.stepBy(3)
+  expect(sim.state).toEqual({ ...initial, t: 3, phase: 'ASCENT_VERTICAL' })
+  expect(sim.frame.ascent?.separated).toBe(true)
+  sim.stepBy(1)
+  expect(sim.frame.ascent!.deflectorPlume).toBeGreaterThan(.8)
+  sim.stepBy(14)
+  expect(sim.frame.ascent!.deflectorPlume).toBe(0)
+  expect(sim.frame.ascent!.levelResidualRad!).toBeLessThan(.01 * DEG)
+  sim.stepBy(30)
+  expect(sim.frame.ascent!.tGoS).toBeGreaterThan(290)
+  sim.stepBy(400)
+  expect(sim.outcome).toBe('ASCENT_INSERTION_OK')
+  const f = sim.frame.ascent!
+  expect(Math.abs(f.periluneM - 15_000)).toBeLessThan(500)
+  expect(Math.abs(f.apoluneM - 180_000)).toBeLessThan(2000)
+  expect(Math.abs(f.periluneM + f.apoluneM - 195_000)).toBeLessThan(.01)
+  expect(f.inclinationErrRad).toBeLessThan(.05 * DEG)
+  expect(sim.events.filter(e => e.code !== 'PHASE').map(e => e.code)).toEqual(['UNLOCK_IGNITION', 'VERTICAL_LEVELED',
+    'PITCH_TURN_START', 'EXPLICIT_GUIDANCE_ENGAGED', 'MECO_ORBIT_INSERT', 'OUTCOME'])
+  const replay = createLunarSimulation(ascent)
+  replay.setPaused(false)
+  replay.setTimeScale(64)
+  while (!replay.outcome) replay.advance(1 / 30)
+  const check = () => {
+    expect(replay.state).toEqual(sim.state)
+    expect(replay.frame.ascent).toEqual(f)
+    expect(replay.events).toEqual(sim.events)
+    expect(replay.telemetry).toEqual(sim.telemetry)
+  }
+  check()
+  replay.rewindTo(sim.state.t - 20)
+  expect(replay.state.phase).toBe('ASCENT_COAST')
+  expect(replay.state.thrustN).toBe(0)
+  expect(replay.frame.ascent!.apoluneM).toBeCloseTo(f.apoluneM, 3)
+  replay.rewindTo(2.995)
+  expect(replay.frame.ascent!.separated).toBe(false)
+  replay.stepBy(500)
+  check()
+}, 15_000)
+
+it.each([0, 2])('开环标称时间表在 %i° 下达标', padTiltDeg => {
+  const sim = createLunarSimulation({ ...ascent, padTiltDeg, ascentGuidance: 'OPEN_LOOP_PITCH' })
+  sim.stepBy(500)
+  expect(sim.outcome).toBe('ASCENT_INSERTION_OK')
+})
+
+it.each([-5, -4, 0, 4, 5])('10° 倾斜与 %i%% 推力偏差下的闭环和开环对照', ascentThrustBiasPct => {
+  const input = { ...ascent, padTiltDeg: 10, ascentThrustBiasPct }
+  const adaptive = createLunarSimulation(input)
+  const fixed = createLunarSimulation({ ...input, ascentGuidance: 'OPEN_LOOP_PITCH' })
+  adaptive.stepBy(500)
+  fixed.stepBy(500)
+  expect(adaptive.outcome).toBe('ASCENT_INSERTION_OK')
+  expect(Math.abs(adaptive.frame.ascent!.apoluneM - 180_000)).toBeLessThan(100)
+  expect(Math.abs(fixed.frame.ascent!.apoluneM - 180_000)).toBeGreaterThan(3000)
+  if (ascentThrustBiasPct) expect(fixed.outcome).toBe('ASCENT_INSERTION_FAILED')
+})
+
+it('倾角和推力偏差限制在实验范围内，非正东射向和提前耗尽均可复现', () => {
+  const input = { ...ascent, padTiltDeg: 20, ascentThrustBiasPct: 7, launchAzimuthDeg: 37 }
+  const sim = createLunarSimulation(input)
+  expect(sim.config).toMatchObject({ padTiltDeg: 15, ascentThrustBiasPct: 5 })
+  sim.stepBy(500)
+  expect(sim.outcome).toBe('ASCENT_INSERTION_OK')
+  const empty = createLunarSimulation({ ...input, ascentGuidance: 'OPEN_LOOP_PITCH', initialPropellantKg: 360 })
+  empty.stepBy(500)
+  expect(empty.outcome).toBe('PROPELLANT_EXHAUSTED')
+  expect(empty.state.propellantKg).toBe(0)
 })

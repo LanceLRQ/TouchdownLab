@@ -26,6 +26,15 @@ export const CHANGE5_SPEC = {
   id: 'CHANGE5', profile: 'CE5_LUNAR_DESCENT', body: MOON_BODY,
   site: { latitudeDeg: 43.058, longitudeDeg: -51.916 },
   terrainPreset: 'MONS_RUMKER_MARE', commMode: 'DIRECT_DSN',
+  ascenderOffsetM: 1.31,
+  ascender: {
+    dryMassKg: 360, initialPropellantKg: 400,
+    engine: { thrustN: 3000, ispS: 312, lagS: 0.06 },
+    rcs: { maxTorqueNm: 220, ispS: 290, lagS: 0.03 },
+    inertiaDry: { x: 185, y: 185, z: 210 },
+    targetPeriluneM: 15_000, targetApoluneM: 180_000,
+    periluneTolM: 1500, apoluneTolM: 8000, inclinationTolRad: 0.35 * DEG,
+  },
   dryMassKg: 1780, bodySizeM: { x: 2.4, y: 2.4, z: 3.2 }, inertiaDry: { x: 1850, y: 1850, z: 2100 },
   footpadRadiusM: 2.25, footpadZ: -1.22, nozzleClearanceM: 0.62, nozzleRadiusM: 0.24, legStrokeM: 0.28,
   mainEngine: LUNAR_MAIN_ENGINE, rcs: { ...LUNAR_RCS, maxTorqueNm: 780 }, lidar: LUNAR_LIDAR,
@@ -36,7 +45,7 @@ export const CHANGE5_SPEC = {
 export type LunarVehicleSpec = typeof CHANGE4_SPEC | typeof CHANGE5_SPEC
 
 export function lunarVehicleOfProfile(profile: LunarProfileId): LunarVehicleId {
-  return profile === CHANGE5_SPEC.profile ? 'CHANGE5' : 'CHANGE4'
+  return profile.startsWith('CE5_') ? 'CHANGE5' : 'CHANGE4'
 }
 
 export function lunarVehicleSpec(id: LunarVehicleId): LunarVehicleSpec {

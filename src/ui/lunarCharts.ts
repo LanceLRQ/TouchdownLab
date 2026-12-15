@@ -1,4 +1,5 @@
 import type { LunarTelemetrySample } from '@/core/lunar/types'
+import { CHANGE5_SPEC } from '@/core/lunar/lunarVehicles'
 import { LUNAR_MAIN_ENGINE } from '@/core/lunar/lunarConstants'
 import { RAD } from '@/core/math'
 import type { BilingualText } from '@/i18n'
@@ -12,7 +13,7 @@ const CHARTS = [
     [['垂速', 'V_Z'], 'm/s', s => s.verticalSpeed], [['水平速', 'V_H'], 'm/s', s => s.horizontalSpeed],
   ]],
   ['thrust', ['7500 N 主发节流', '7500 N throttle'], [
-    [['主发推力', 'Thrust'], 'N', s => s.thrustN], [['节流', 'Throttle'], '%', s => 100 * s.thrustN / LUNAR_MAIN_ENGINE.maxN],
+    [['主发推力', 'Thrust'], 'N', s => s.thrustN], [['节流', 'Throttle'], '%', s => 100 * s.thrustN / (s.phase.startsWith('ASCENT_') ? CHANGE5_SPEC.ascender.engine.thrustN : LUNAR_MAIN_ENGINE.maxN)],
   ]],
   ['attitude', ['姿态与净空', 'Attitude & clearance'], [
     [['倾角', 'Tilt'], '°', s => s.tiltRad * RAD], [['喷管净空', 'Clearance'], 'm', s => s.nozzleClearanceM],
@@ -106,6 +107,9 @@ export function createLunarCharts() {
     if (!samples.length || !force && (latest === samples.at(-1) || now - last < 160)) return
     last = now
     latest = samples.at(-1)
+    const label: BilingualText = latest!.phase.startsWith('ASCENT_') ? ['3000 N 主发推力', '3000 N thrust'] : CHARTS[2][1]
+    bindLocale(canvases[2], label, 'aria-label')
+    bindLocale(canvases[2].parentElement!.querySelector('figcaption')!, label)
     const series = lunarChartSeries(samples)
     canvases.forEach((canvas, i) => plot(canvas, series[i]))
   } }

@@ -1,8 +1,23 @@
-import { CHANGE4_SPEC, type LunarVehicleSpec } from '@/core/lunar/lunarVehicles'
-import { LUNAR_FULL_DESCENT, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
+import { CHANGE4_SPEC, CHANGE5_SPEC, type LunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { LUNAR_ASCENT, LUNAR_FULL_DESCENT, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
 import type { LunarNavigation, LunarOutcome, LunarPhase, LunarState } from '@/core/lunar/types'
 import { DEG } from '@/core/math'
 import { lunarTiltRad } from '@/physics/lunar/lunarDynamics'
+
+export function ascentPhase(t: number, cutoff: boolean): LunarPhase {
+  if (cutoff) return 'ASCENT_COAST'
+  if (t < LUNAR_ASCENT.ignitionS) return 'ASCENT_PREFLIGHT'
+  if (t < LUNAR_ASCENT.turnS) return 'ASCENT_VERTICAL'
+  if (t < LUNAR_ASCENT.insertionS) return 'ASCENT_PITCH_TURN'
+  return 'ASCENT_ORBIT_INSERT'
+}
+
+export function insertionOutcome(periluneM: number, apoluneM: number, inclinationErrRad: number): LunarOutcome {
+  const spec = CHANGE5_SPEC.ascender
+  return Math.abs(periluneM - spec.targetPeriluneM) <= spec.periluneTolM
+    && Math.abs(apoluneM - spec.targetApoluneM) <= spec.apoluneTolM
+    && inclinationErrRad <= spec.inclinationTolRad ? 'ASCENT_INSERTION_OK' : 'ASCENT_INSERTION_FAILED'
+}
 
 export function nextOrbitalPhase(state: LunarState, periluneM: number, radialSpeed: number, pdiAtS: number, spec: LunarVehicleSpec = CHANGE4_SPEC): LunarPhase {
   switch (state.phase) {

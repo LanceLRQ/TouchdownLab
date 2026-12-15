@@ -2,6 +2,7 @@ import { createLunarAudio } from '@/audio/lunarAudio'
 import { matchKeyboard, usesNativeActivation, type KeybindingStore } from '@/app/keybindings'
 import { TIMING } from '@/core/constants'
 import { Q } from '@/core/math'
+import { LUNAR_ASCENT } from '@/core/lunar/lunarConstants'
 import { isOrbitalLunarProfile, type LunarSimConfig } from '@/core/lunar/types'
 import type { LunarSceneController } from '@/render/lunar'
 import { advanceToAlarm, AlarmClock } from '@/sim/alarmClock'
@@ -58,14 +59,17 @@ export function createLunarMission(
     },
     onSkipObservation() { warp.skipObservation(); finishOpening(); alert = undefined; draw(true) },
   }
+  function openingHoldS() {
+    return simulation.config.profile === 'CE5_SURFACE_ASCENT' ? LUNAR_ASCENT.turnS : LUNAR_START_HOLD_S
+  }
   function tickWarp(wallDt: number) {
     const timeS = simulation.state.t
-    if (timeS >= LUNAR_START_HOLD_S) finishOpening()
-    return warp.tick({ timeS, wallDt, alarms: clock.alarms, liftoffGraceSeconds: LUNAR_START_HOLD_S })
+    if (timeS >= openingHoldS()) finishOpening()
+    return warp.tick({ timeS, wallDt, alarms: clock.alarms, liftoffGraceSeconds: openingHoldS() })
   }
   function syncAlarms() {
     const { t } = simulation.state
-    if (t < LUNAR_START_HOLD_S) {
+    if (t < openingHoldS()) {
       pendingWatchRate ??= warp.snapshot.config.watchRate
       warp.updateConfig({ watchRate: 1 })
     }
@@ -163,7 +167,7 @@ export function createLunarMission(
       if (simulation.paused) audio.silence(true)
       else audio.update({
         t: frame.t, paused: simulation.paused, timeScale: simulation.timeScale, outcome: simulation.outcome,
-        sampling: frame.sampling, mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle, legCompression: frame.legCompression,
+        ascent: frame.ascent, sampling: frame.sampling, mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle, legCompression: frame.legCompression,
         verticalSpeed: simulation.state.touchdown?.verticalSpeed ?? simulation.state.velocity.z,
       })
       scene.render({ ...frame, trajectory: simulation.telemetry })
@@ -178,7 +182,7 @@ export function createLunarMission(
       if (inset.visible) scene.renderCameraInset(inset.canvas, inset.mode, inset.angles)
     } else {
       const x = -3, y = 5, height = 1.28
-      scene.render({ ...frame, position: { x, y, z: simulation.terrain.heightAt(x, y) + height },
+      scene.render({ ...frame, ascent: undefined, position: { x, y, z: simulation.terrain.heightAt(x, y) + height },
         ...(isOrbitalLunarProfile(frame.profile) ? { profile: undefined, referenceOrbits: undefined, attitude: Q.identity(), sphericalAltitudeM: height,
           opticalScan: undefined, opticalScanStartedAt: undefined, coarseHazardMap: undefined, coarseTarget: undefined } : {}),
         altitudeM: height, sampling: undefined, mainThrottle: 0, gammaCutoff: undefined, scan: undefined, scanStartedAt: undefined, hazardMap: undefined,
@@ -190,7 +194,8 @@ export function createLunarMission(
     audio.silence(true)
     alert = undefined
     const sameRun = flying && config.profile === simulation.config.profile &&
-      config.initialPropellantKg === simulation.config.initialPropellantKg
+      config.initialPropellantKg === simulation.config.initialPropellantKg &&
+      config.ascentGuidance === simulation.config.ascentGuidance && config.ascentThrustBiasPct === simulation.config.ascentThrustBiasPct
     simulation = createLunarSimulation(config)
     warp.reset(LUNAR_RATES[config.profile])
     if (!sameRun) {

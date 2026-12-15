@@ -22,9 +22,9 @@ import { createLunarDecisionLogModal, createLunarExportButtons } from './lunarDe
 import { createLunarEngineering } from './lunarEngineering'
 import { createLunarEventArc, lunarTimeline } from './lunarEventArc'
 import { createLunarHazardDock } from './lunarHazardDock'
-import { createLunarInstruments, createLunarReadings, createPadReadings } from './lunarInstruments'
+import { createAscentReadings, createLunarInstruments, createLunarReadings, createPadReadings } from './lunarInstruments'
 import { createLunarOrbitInset } from './lunarOrbitInset'
-import { LUNAR_STRATEGY_LABELS } from './lunarLabels'
+import { LUNAR_ASCENT_LABELS, LUNAR_STRATEGY_LABELS } from './lunarLabels'
 import { createLunarStrategyCompareModal } from './lunarStrategyCompareModal'
 import { createLunarSpecModal } from './lunarSpecModal'
 import type { LunarHudCallbacks } from './lunarUi'
@@ -38,6 +38,7 @@ const CAMERAS = [
   ['FOLLOW', ['追踪', 'Follow']], ['LCAM', ['降落相机 LCAM', 'LCAM']], ['HEATMAP', ['热力俯瞰', 'Hazards']],
   ['SURFACE', ['月面仰拍', 'Surface']], ['ORBIT', ['环绕', 'Orbit']], ['SPLIT', ['分屏', 'Split']],
 ] as const
+const ASCENT_CAMERAS = [CAMERAS[0], ['PAD_LOOKBACK', ['着陆器回望', 'Pad lookback']], CAMERAS[3], CAMERAS[4]] as const
 const PINNED_SPEEDS = [1, 2, 4, 16, 64]
 const CAM_ACTIONS: readonly KeyboardAction[] = ['cameraChase', 'cameraOnboard', 'cameraPad', 'cameraOrbit', 'cameraSplit', 'cameraTower']
 let nextId = 0
@@ -58,10 +59,18 @@ function createGuidanceOverlay(onClose: () => void) {
   const radius = reading(rows, ['可达半径', 'Reach'], 'm')
   const fuel = reading(rows, ['剩余推进剂', 'Propellant'], 'kg')
   const sparks = createLunarSparklines()
-  body.append(rows, sparks.element)
+  const ascent = createAscentReadings('guidance')
+  body.append(rows, ascent.element, sparks.element)
   element.append(header, body)
   return { element, update(flight: LunarSimulation, frame: LunarRenderFrame, horizontalSpeed: number, force: boolean) {
     const { config, state, selection, telemetry, surfaceBelow } = flight
+    rows.hidden = !!frame.ascent
+    ascent.element.hidden = !frame.ascent
+    if (frame.ascent) {
+      ascent.update(state, frame.ascent)
+      sparks.update(telemetry, force)
+      return
+    }
     const { x, y } = state.position
     const target = frame.target ?? frame.coarseTarget ?? (frame.profile ? LUNAR_FULL_DESCENT.coarseAim : { x: 0, y: 0 })
     setText(strategy.value, bi(...LUNAR_STRATEGY_LABELS[config.strategy]))
@@ -154,12 +163,14 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     if (ghosts.length && !hdaCheck.checked) hdaCheck.click()
     callbacks.onStrategyGhosts(ghosts)
   })
+  const descentTools: HTMLElement[] = []
   function compareButton(label: BilingualText = ['算法对比', 'Compare HDA']) {
     const trigger = button(label, () => {
       const fromTools = tools.open
       tools.open = false
       compare.open(fromTools ? toolsTrigger : trigger)
     })
+    descentTools.push(trigger)
     trigger.setAttribute('aria-haspopup', 'dialog')
     return trigger
   }
@@ -302,13 +313,11 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
 
   const cameras = el('div', 'tw2-cameras tw2-actions lunar-cameras')
   const cameraGrid = el('div', 'ui-controlhud__cameras')
-  const cameraButtons = [cameras, cameraGrid].map(group => CAMERAS.map(([mode, name], index) => {
+  let modes: typeof CAMERAS | typeof ASCENT_CAMERAS = CAMERAS
+  const cameraButtons = [cameras, cameraGrid].map(group => CAMERAS.map((_, index) => {
     const b = el('button', 'ui-button')
     b.type = 'button'
-    if (group === cameras) b.dataset.camera = mode
-    b.append(el('kbd', undefined, String(index + 1)), el('span', undefined, name))
-    bindLocale(b, [`${name[0]}机位`, `${name[1]} camera`], 'aria-label')
-    bindLocale(b, [`${name[0]}（${index + 1}）`, `${name[1]} (${index + 1})`], 'title')
+    b.append(el('kbd', undefined, String(index + 1)), el('span'))
     b.setAttribute('aria-keyshortcuts', String(index + 1))
     b.setAttribute('aria-pressed', String(index === 0))
     b.onclick = () => selectCamera(index)
@@ -316,10 +325,10 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     return b
   }))
   function selectCamera(index: number) {
-    if (!CAMERAS[index]) return
+    if (!modes[index]) return
     camera = index
     for (const group of cameraButtons) group.forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)))
-    callbacks.onCameraChange(CAMERAS[index]![0])
+    callbacks.onCameraChange(modes[index][0])
   }
   const viewButtons: { trail: HTMLButtonElement; hda: HTMLButtonElement }[] = []
   function createViewOptions(engineering: boolean) {
@@ -332,6 +341,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     else {
       const obstacle = button(['布放月面障碍', 'Place lunar obstacles'], () => callbacks.onObstacleEditor(obstacle))
       obstacle.setAttribute('aria-haspopup', 'dialog')
+      descentTools.push(obstacle)
       view.append(obstacle)
     }
     return view
@@ -402,17 +412,27 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   const fuel = reading(results, ['剩余推进剂', 'Propellant'], 'kg')
   const divert = reading(results, ['避障平移量', 'Divert'], 'm')
   const duration = reading(results, ['总历时', 'Duration'], 's')
+  const ascentResult = createAscentReadings('result')
+  ascentResult.element.classList.add('lunar-result-values', 'tw2-result-values')
+  const alternate = button(['切换制导对比重跑', 'Rerun with alternate guidance'], () => {
+    if (!flight || !frame.ascent) return
+    callbacks.onRestart({ ...flight.config,
+      ascentGuidance: frame.ascent.guidanceMode === 'EXPLICIT_ADAPTIVE' ? 'OPEN_LOOP_PITCH' : 'EXPLICIT_ADAPTIVE' })
+  })
   const resultActions = el('div', 'tw2-actions')
   const resultLog = button(['展开决策日志', 'Open decision log'], () => log.open(resultLog))
   const retry = button(['重新模拟', 'Run again'], () => requestRestart(retry))
   const obstacles = button(['布放障碍再测', 'Test with obstacles'], () => callbacks.onObstacleEditor(obstacles))
   for (const item of [resultLog, retry, obstacles]) item.setAttribute('aria-haspopup', 'dialog')
-  resultActions.append(retry, button(['回退复盘', 'Review approach'], () => {
+  resultActions.append(alternate, retry, button(['回退复盘', 'Review approach'], () => {
     if (!flight?.outcome) return
+    if (frame.ascent) return callbacks.onRewind(Math.max(0, (flight.estimatedSchedule.ascentCutoffS ?? frame.t) - 15))
     const contact = flight.state.touchdown?.t
     callbacks.onRewind(Math.max(0, contact === undefined ? frame.scanStartedAt ?? frame.opticalScanStartedAt ?? frame.t - 15 : contact - 15))
   }), obstacles, compareButton(), button(['返回大厅', 'Lobby'], callbacks.onHome), resultLog)
   result.append(verdict, resultActions, results)
+  descentTools.push(place, batch, obstacles, compare.tools, dockToggle, dockCheck.parentElement!, hdaCheck.parentElement!,
+    ...viewButtons.map(item => item.hda))
 
   const cleanControls = el('div', 'ui-clean-controls')
   bindLocale(cleanControls, ['纯净画面', 'Clean view'], 'aria-label')
@@ -514,15 +534,15 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     orbitCheck.disabled = !orbital
     orbitInset.element.hidden = hidden || !orbital || !orbitCheck.checked
     cameraInset.element.hidden = hidden || !cameraCheck.checked
-    dock.element.hidden = hidden || !dockCheck.checked
+    dock.element.hidden = hidden || !!frame?.ascent || !dockCheck.checked
     sidePanels.hidden = orbitInset.element.hidden && cameraInset.element.hidden && dock.element.hidden
     if (flight) {
-      const high = orbital && ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER_COAST', 'MAIN_BRAKING', 'PITCH_UP'].includes(frame.phase)
+      const high = !!frame.ascent || orbital && ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER_COAST', 'MAIN_BRAKING', 'PITCH_UP'].includes(frame.phase)
       for (const [panel, open] of [[orbitInset.element, high], [cameraInset.element, true], [dock.element, !high]] as const) {
         const expand = !narrow?.matches && open
         if (!userTouched.has(panel) && panel.open !== expand) panel.open = expand
       }
-      cameraInset.update(orbital, frame.sphericalAltitudeM ?? frame.altitudeM)
+      cameraInset.update(orbital, frame.sphericalAltitudeM ?? frame.altitudeM, frame.ascent ? frame.phase : undefined)
     }
     const expanded = String(!dock.element.hidden && dock.element.open)
     dockToggle.setAttribute('aria-pressed', expanded)
@@ -624,6 +644,23 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     if (config.profile !== lastProfile) {
       lastProfile = config.profile
       updateVehicle(stack)
+      const ascending = !!frame.ascent
+      for (const tool of descentTools) tool.hidden = ascending
+      alternate.hidden = !ascending
+      const readings = ascending ? ascentResult.element : results
+      result.lastElementChild!.replaceWith(readings)
+      refreshLocalized(readings)
+      modes = ascending ? ASCENT_CAMERAS : CAMERAS
+      cameraButtons.forEach((buttons, group) => buttons.forEach((b, index) => {
+        const entry = modes[index]
+        b.hidden = !entry
+        if (!entry) { delete b.dataset.camera; return }
+        const [mode, name] = entry
+        if (group === 0) b.dataset.camera = mode
+        bindLocale(b.lastElementChild!, name)
+        bindLocale(b, [`${name[0]}机位`, `${name[1]} camera`], 'aria-label')
+        bindLocale(b, [`${name[0]}（${index + 1}）`, `${name[1]} (${index + 1})`], 'title')
+      }))
       availableSpeeds = LUNAR_RATES[config.profile]
       speedSelect.replaceChildren(...availableSpeeds.map(rate => new Option(rate + '×', String(rate))))
       speedButtons.clear()
@@ -667,23 +704,27 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     result.hidden = !outcome || visibility.clean
     if (outcome) {
       result.dataset.verdict = outcome
-      tilt.cell.hidden = stack
-      updatePad(frame)
-      setText(verdict, bi(...LUNAR_OUTCOME_LABELS[outcome]))
-      const td = state.touchdown
-      setText(vertical.value, td ? numberText(td.verticalSpeed, 2) : '—')
-      setText(side.value, td ? numberText(td.horizontalSpeed, 2) : '—')
-      setText(tilt.value, numberText(motion.tiltRad * RAD, 2))
-      setText(clearance.value, numberText(state.minNozzleClearanceM, 2))
-      setText(stroke.value, numberText(Math.max(...state.legs.map(l => l.maxCompressionM)) * 100, 1))
-      setText(fuel.value, numberText(state.propellantKg, 1))
-      setText(divert.value, numberText(Math.hypot(state.position.x, state.position.y), 2))
-      setText(duration.value, numberText(t, 1))
+      const label = bi(...LUNAR_OUTCOME_LABELS[outcome])
+      setText(verdict, frame.ascent ? label + ' · ' + bi(...LUNAR_ASCENT_LABELS[frame.ascent.guidanceMode]) : label)
+      if (frame.ascent) ascentResult.update(state, frame.ascent)
+      else {
+        tilt.cell.hidden = stack
+        updatePad(frame)
+        const td = state.touchdown
+        setText(vertical.value, td ? numberText(td.verticalSpeed, 2) : '—')
+        setText(side.value, td ? numberText(td.horizontalSpeed, 2) : '—')
+        setText(tilt.value, numberText(motion.tiltRad * RAD, 2))
+        setText(clearance.value, numberText(state.minNozzleClearanceM, 2))
+        setText(stroke.value, numberText(Math.max(...state.legs.map(l => l.maxCompressionM)) * 100, 1))
+        setText(fuel.value, numberText(state.propellantKg, 1))
+        setText(divert.value, numberText(Math.hypot(state.position.x, state.position.y), 2))
+        setText(duration.value, numberText(t, 1))
+      }
     } else delete result.dataset.verdict
     if (changed || outcome && force) fitResultViewport()
     syncPanels()
     if (!orbitInset.element.hidden && orbitInset.element.open) orbitInset.update(flight, frame)
-    if (force || !dock.element.hidden && dock.element.open) dock.update(flight, frame, force)
+    if (!frame.ascent && (force || !dock.element.hidden && dock.element.open)) dock.update(flight, frame, force)
     autoWarp.update(latestAutoWarp)
     autoWarp.element.disabled = !!outcome
     alarmToast.update(latestAlarmToast, outcome ? undefined : latestAutoWarp)
@@ -718,8 +759,8 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
         case 'resetFlight': requestRestart(); break
         case 'resetView':
         case 'resetViewAlt': callbacks.onResetView(); break
-        case 'nextCamera': selectCamera((camera + 1) % CAMERAS.length); break
-        case 'prevCamera': selectCamera((camera + CAMERAS.length - 1) % CAMERAS.length); break
+        case 'nextCamera': selectCamera((camera + 1) % modes.length); break
+        case 'prevCamera': selectCamera((camera + modes.length - 1) % modes.length); break
         case 'toggleDecisionLog': if (log.element.open) log.close(); else log.open(); break
         case 'speedDown':
         case 'speedUp': {

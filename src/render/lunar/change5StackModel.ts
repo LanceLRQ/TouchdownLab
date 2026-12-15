@@ -84,7 +84,7 @@ export class Change5StackModel {
     lander.add(this.camera)
 
     // The octagonal bus, engine, arrays and three optical targets share the ascender origin.
-    ascender.position.y = 1.31
+    ascender.position.y = spec.ascenderOffsetM
     const engine = new THREE.Mesh(bellShape(.177, .24), graphite)
     engine.name = 'CE5_ASCENT_NOZZLE'
     engine.position.y = -.23
@@ -184,7 +184,7 @@ export class Change5StackModel {
     this.animate(undefined)
   }
 
-  private animate(sample: LunarRenderFrame['sampling']) {
+  private animate(sample: LunarRenderFrame['sampling'], ascending = false) {
     const depth = sample?.drillDepthM ?? 0
     this.drill.scale.y = .91 + .73 * smoothstep(depth, 0, .2) + depth
     this.drill.rotation.y = 44 * depth
@@ -202,19 +202,35 @@ export class Change5StackModel {
     this.elbow.rotation.z = DEG * (-156 + 84 * reach + 72 * lift + 88 * deliver)
     this.wrist.rotation.z = DEG * (78 - 15 * reach - 48 * dig - 51 * lift - 88 * deliver + 74 * smoothstep(p, .93, 1))
 
-    const f = sample?.flagProgress ?? 0
+    const f = ascending ? 1 : sample?.flagProgress ?? 0
     this.mast.rotation.z = lerp(-2.68, -.63, smoothstep(f, 0, .58))
     this.extension.rotation.z = -this.mast.rotation.z + .42 * (1 - smoothstep(f, 0, .69))
     this.flag.visible = f > .38
     this.flag.scale.x = Math.max(.001, smoothstep(f, .38, 1))
   }
 
-  update(frame: Pick<LunarRenderFrame, 'position' | 'attitude' | 'legCompression' | 'sampling'>) {
-    const { position, attitude } = frame
-    this.object.position.set(position.x, position.z, -position.y)
-    this.object.quaternion.set(attitude.x, attitude.z, -attitude.y, attitude.w)
-    updateLegs(this.legs, frame.legCompression, spec.legStrokeM)
-    this.animate(frame.sampling)
+  update(frame: Pick<LunarRenderFrame, 'position' | 'attitude' | 'legCompression' | 'sampling' | 'ascent'>) {
+    const { position, attitude, ascent } = frame
+    const { object, landerGroup, ascenderGroup } = this
+    if (ascent) {
+      // The scene applies -anchor once to the common, unrotated root.
+      object.position.setScalar(0)
+      object.quaternion.identity()
+      const { padPosition: p, padAttitude: q } = ascent
+      landerGroup.position.set(p.x, p.z, -p.y)
+      landerGroup.quaternion.set(q.x, q.z, -q.y, q.w)
+      ascenderGroup.position.set(position.x, position.z, -position.y)
+      ascenderGroup.quaternion.set(attitude.x, attitude.z, -attitude.y, attitude.w)
+    } else {
+      object.position.set(position.x, position.z, -position.y)
+      object.quaternion.set(attitude.x, attitude.z, -attitude.y, attitude.w)
+      landerGroup.position.setScalar(0)
+      landerGroup.quaternion.identity()
+      ascenderGroup.position.set(0, spec.ascenderOffsetM, 0)
+      ascenderGroup.quaternion.identity()
+    }
+    updateLegs(this.legs, frame.legCompression, ascent ? undefined : spec.legStrokeM)
+    this.animate(frame.sampling, !!ascent)
   }
 
   getLandingCameraPose() {

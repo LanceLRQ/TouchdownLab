@@ -1523,6 +1523,24 @@ it('月球域懒加载场景，大厅确认布障后直接运行，退出时交�
   expect(document.querySelector('.lunar-hud')).toBeNull()
 })
 
+it('嫦娥五号起飞直达后可返回整备并切换回着陆剖面', async () => {
+  history.replaceState(null, '', '#/mission/CE5_SURFACE_ASCENT')
+  await import('./main')
+  renderFrame()
+  await vi.waitFor(() => expect(lunarScene.render).toHaveBeenCalled(), { timeout: 3_000 })
+  expect(lunarScene.render.mock.lastCall![0]).toMatchObject({
+    phase: 'ASCENT_PREFLIGHT', t: 0, ascent: { guidanceMode: 'EXPLICIT_ADAPTIVE' },
+  })
+  expect(lunarScene.renderCameraInset).toHaveBeenLastCalledWith(get('.lunar-camera-inset canvas'), 'PAD_LOOKBACK', expect.anything())
+  expect(createRendererAsync).not.toHaveBeenCalled()
+  get<HTMLButtonElement>('.lunar-top .ui-top__return').click()
+  expect(location.hash).toBe('#/home/CE5_SURFACE_ASCENT')
+  prepare()
+  get<HTMLButtonElement>('.lunar-lobby [data-profile="CE5_LUNAR_DESCENT"]').click()
+  await vi.waitFor(() => expect(location.hash).toBe('#/home/CE5_LUNAR_DESCENT'), { timeout: 3_000 })
+  expect(get('.lunar-lobby [aria-pressed="true"][data-profile]').dataset.profile).toBe('CE5_LUNAR_DESCENT')
+})
+
 it('月球场景装配失败后恢复地球机库，可直接重试月球域', async () => {
   history.replaceState(null, '', '#home/F9_RTLS')
   await start()

@@ -9,7 +9,7 @@ import { createSceneContext, setSunShadowForAltitude, type SceneContext, type Sc
 import { Change4Model } from './change4Model'
 import { Change5StackModel } from './change5StackModel'
 import { HdaVisualizer } from './hdaVisualizer'
-import { lunarCameraRange, LunarCameraRig, type LunarCameraMode } from './lunarCameras'
+import { aimPadCamera, lunarCameraRange, LunarCameraRig, type LunarCameraMode } from './lunarCameras'
 import { LunarPlume } from './lunarPlume'
 import { LunarWorld } from './lunarWorld'
 
@@ -25,7 +25,7 @@ export interface LunarSceneOptions extends SceneOptions {
   modelUrl?: string
 }
 
-export type LunarInsetCameraMode = 'LCAM' | 'ORBIT_3D'
+export type LunarInsetCameraMode = 'LCAM' | 'ORBIT_3D' | 'PAD_LOOKBACK'
 export interface LunarOrbitInsetAngles { azimuth: number; elevation: number; zoom?: number }
 
 export class LunarSceneController {
@@ -133,7 +133,9 @@ export class LunarSceneController {
     this.plume.dust.position.copy(this.world.object.position)
     this.model.update(frame)
     this.model.object.position.sub(anchor)
-    this.marker.position.copy(this.model.object.position)
+    const plumeMount = frame.ascent && model instanceof Change5StackModel ? model.ascenderGroup : model.object
+    if (this.plume.object.parent !== plumeMount) plumeMount.add(this.plume.object)
+    this.marker.position.set(x, z, -y).sub(anchor)
     this.plume.update(frame, this.terrain)
     this.hda.update(frame, this.terrain)
     this.cameras.update(frame, this.terrain, anchor, this.hda.showingGhosts)
@@ -183,6 +185,8 @@ export class LunarSceneController {
       camera.fov = 40
       camera.near = 1000
       camera.far = 10_000_000
+    } else if (mode === 'PAD_LOOKBACK' && frame.ascent) {
+      aimPadCamera(camera, frame, this.terrain, this.anchor, angles.azimuth + .48, angles.elevation - .28, angles.zoom ?? 1)
     } else {
       const { position, direction, up } = this.model.getLandingCameraPose()
       const { near, far, high } = lunarCameraRange(frame)
@@ -210,7 +214,8 @@ export class LunarSceneController {
         track.material.depthTest = false
       }
       this.marker.renderOrder = 2
-      this.model.object.visible = this.hda.object.visible = false
+      this.model.object.visible = mode === 'PAD_LOOKBACK'
+      this.hda.object.visible = false
       renderer.autoClear = true
       renderer.shadowMap.enabled = false
       this.world.update(camera)

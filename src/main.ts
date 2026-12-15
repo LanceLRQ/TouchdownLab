@@ -750,7 +750,8 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
       const previous = lunarDraft!
       if (mission !== previous.profile) {
         const defaults = lunar.defaults(mission)
-        lunarDraft = lunarVehicleOfProfile(previous.profile) !== lunarVehicleOfProfile(mission) ? defaults
+        lunarDraft = lunarVehicleOfProfile(previous.profile) !== lunarVehicleOfProfile(mission)
+          || lunarVehicleOfProfile(mission) === 'CHANGE5' ? defaults
           : { ...previous, profile: mission, initialPropellantKg: defaults.initialPropellantKg, timeScale: defaults.timeScale }
         if (destination === 'HOME') lunar.prepare(lunarDraft)
       }

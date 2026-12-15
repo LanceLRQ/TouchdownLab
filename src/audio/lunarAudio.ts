@@ -1,7 +1,7 @@
 import type { LunarOutcome, LunarRenderFrame } from '@/core/lunar/types'
 import { clamp } from '@/core/math'
 
-export interface LunarAudioFrame extends Pick<LunarRenderFrame, 't' | 'mainThrottle' | 'rcsThrottle' | 'legCompression' | 'sampling'> {
+export interface LunarAudioFrame extends Pick<LunarRenderFrame, 't' | 'mainThrottle' | 'rcsThrottle' | 'legCompression' | 'sampling' | 'ascent'> {
   readonly paused: boolean
   readonly timeScale: number
   readonly outcome?: LunarOutcome
@@ -44,6 +44,7 @@ function createGraph(context: AudioContext) {
   noise.start()
   const valve = buffer(.13, 360, .55)
   const rcs = buffer(.055, 1450, .7)
+  const release = buffer(.19, 830, 1.2)
   const impact = buffer(.36, 92, .65)
   function pulse(sound: AudioBuffer, strength: number, rate = 1) {
     const source = context.createBufferSource()
@@ -55,7 +56,7 @@ function createGraph(context: AudioContext) {
     source.onended = () => { source.disconnect(); gain.disconnect() }
     source.start()
   }
-  return { context, output, engine, shell, hum, noise, valve, rcs, impact, pulse }
+  return { context, output, engine, shell, hum, noise, valve, rcs, impact, release, pulse }
 }
 
 export function createLunarAudio() {
@@ -102,15 +103,18 @@ export function createLunarAudio() {
     const now = context.currentTime
     if (!audible) { audible = true; mix() }
     const burning = mainThrottle > .01
+    const ascending = input.ascent?.separated || (input.ascent && burning)
+    if (input.ascent?.separated && last?.ascent?.separated === false) pulse(graph.release, .38)
     if (last ? burning !== (last.mainThrottle > .01) : burning && t === 0) pulse(valve, .16, burning ? 1 : .73)
     const stage = input.sampling?.stage
     const drilling = stage === 'DRILL'
     const moving = stage === 'SCOOP' || stage === 'FLAG'
     if (stage && stage !== last?.sampling?.stage && !outcome) pulse(valve, .09, stage === 'FLAG' ? 1.6 : .85)
     const frequency = drilling ? 63 + 6 * Math.sin(t * 42)
-      : moving ? 250 + 52 * Math.sin(t * 3) : 55 + 55 * mainThrottle
+      : ascending ? 78 + 67 * Math.min(mainThrottle, 1)
+        : moving ? 250 + 52 * Math.sin(t * 3) : 55 + 55 * mainThrottle
     hum.frequency.setTargetAtTime(frequency, now, .08)
-    shell.frequency.setTargetAtTime(frequency, now, .08)
+    shell.frequency.setTargetAtTime(ascending ? frequency * 5.4 : frequency, now, .08)
     const gain = drilling ? .075 + .02 * Math.sin(t * 76) : moving ? .018 : burning ? .04 + .11 * mainThrottle : 0
     engine.gain.setTargetAtTime(outcome ? 0 : gain, now, .045)
 

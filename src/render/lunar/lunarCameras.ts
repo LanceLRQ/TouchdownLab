@@ -7,7 +7,7 @@ import type { Change4Model } from './change4Model'
 import { LUNAR_HDA_LAYER, LUNAR_OPTICAL_VOLUME_LAYER } from './hdaVisualizer'
 import { horizonHeight, LUNAR_HORIZON_EDGE_M } from './lunarSurface'
 
-export type LunarCameraMode = 'FOLLOW' | 'LCAM' | 'HEATMAP' | 'SURFACE' | 'ORBIT' | 'SPLIT'
+export type LunarCameraMode = 'FOLLOW' | 'LCAM' | 'HEATMAP' | 'SURFACE' | 'ORBIT' | 'PAD_LOOKBACK' | 'SPLIT'
 type SingleMode = Exclude<LunarCameraMode, 'SPLIT'>
 type View = { camera: THREE.PerspectiveCamera | THREE.OrthographicCamera; viewport: Viewport; mode: SingleMode }
 
@@ -31,17 +31,40 @@ function perspective(fov: number, showHda = true) {
   return camera
 }
 
+/** Ground camera with a tracking lens. Both viewports share this pose, with independent offsets. */
+export function aimPadCamera(camera: THREE.PerspectiveCamera, frame: LunarRenderFrame,
+  terrain: Pick<TerrainField, 'heightAt'>, anchor: THREE.Vector3, yaw: number, pitch: number, zoom: number) {
+  const pad = frame.ascent!.padPosition
+  const angle = yaw + .42
+  const east = pad.x - 7 * Math.sin(angle), north = pad.y + 7 * Math.cos(angle)
+  camera.position.set(east, terrain.heightAt(east, north) + THREE.MathUtils.clamp(2 + pitch * 6, .45, 5), -north).sub(anchor)
+  const { x, y, z } = frame.position
+  const opening = 1 - THREE.MathUtils.smoothstep(frame.ascent!.clearanceM, 2, 12)
+  const target = new THREE.Vector3(x, z + .31 - .98 * opening, -y).sub(anchor)
+  const distance = camera.position.distanceTo(target)
+  // Keep the horizon upright as the line of sight passes close to the zenith.
+  camera.up.set(-Math.sin(angle), 1, -Math.cos(angle)).normalize()
+  camera.lookAt(target)
+  const span = Math.max(6.4 + 2.7 * opening, 8 / camera.aspect) * zoom
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.min(.95, span / (2 * distance))))
+  camera.near = .04
+  camera.far = Math.max(3400, distance * 2)
+  camera.updateProjectionMatrix()
+}
+
 export class LunarCameraRig {
   private readonly follow = perspective(43)
   private readonly lcam = perspective(56, false)
   private readonly surface = perspective(39, false)
   private readonly orbit = perspective(43)
+  private readonly pad = perspective(46, false)
   private readonly heatmap = new THREE.OrthographicCamera(-32, 32, 32, -32, 0.1, 300)
   private readonly listeners = new AbortController()
   private pointer?: { id: number; x: number; y: number }
   private readonly offsets = {
     FOLLOW: { yaw: 0, pitch: 0, zoom: 1 },
     SURFACE: { yaw: 0, pitch: 0, zoom: 1 },
+    PAD_LOOKBACK: { yaw: 0, pitch: 0, zoom: 1 },
     ORBIT: { yaw: 0, pitch: 0, zoom: 1 },
   }
   private readonly target = new THREE.Vector3()
@@ -49,7 +72,7 @@ export class LunarCameraRig {
   private readonly highFollow = new THREE.Vector3()
   private readonly lcamLook = new THREE.Vector3()
   private readonly cameras = {
-    FOLLOW: this.follow, LCAM: this.lcam, HEATMAP: this.heatmap, SURFACE: this.surface, ORBIT: this.orbit,
+    PAD_LOOKBACK: this.pad, FOLLOW: this.follow, LCAM: this.lcam, HEATMAP: this.heatmap, SURFACE: this.surface, ORBIT: this.orbit,
   }
   private readonly full: Viewport = { x: 0, y: 0, width: 1, height: 1 }
   private readonly left: Viewport = { ...this.full }
@@ -147,17 +170,29 @@ export class LunarCameraRig {
   }
 
   update(frame: LunarRenderFrame, terrain: Pick<TerrainField, 'heightAt'>, anchor = new THREE.Vector3(), showingGhosts = false): void {
+    if (this.mode === 'PAD_LOOKBACK' && frame.ascent) {
+      const offset = this.offsets.PAD_LOOKBACK
+      offset.zoom = THREE.MathUtils.clamp(offset.zoom, .35, 2)
+      offset.pitch = THREE.MathUtils.clamp(offset.pitch, -.25, .5)
+      aimPadCamera(this.pad, frame, terrain, anchor, offset.yaw, offset.pitch, offset.zoom)
+      return
+    }
     const { x, y, z } = frame.position
     const radius = MOON_BODY.equatorialRadius
     const { fullDescent, altitude, high, orbital, near, far } = lunarCameraRange(frame)
     const globe = this.mode === 'ORBIT' && fullDescent && altitude > 6000
     let focusHeight = altitude
     const stack = frame.vehicle === 'CHANGE5'
-    this.target.set(x, z + (stack ? .88 : .42), -y).sub(anchor)
+    this.target.set(x, z + (frame.ascent ? .36 : stack ? .88 : .42), -y).sub(anchor)
     this.radialUp.set(x, z + radius, -y).normalize()
     if (this.mode === 'FOLLOW' || this.mode === 'SPLIT') {
       const h = fullDescent ? Math.min(altitude, 200) : altitude
       this.follow.position.set(x - 7.6 - h * 0.014, z + 2.15 + h * 0.012, -y - 6.5 - h * 0.012).sub(anchor)
+      if (frame.ascent) {
+        const opening = 1 - THREE.MathUtils.smoothstep(frame.ascent.clearanceM, 3, 14)
+        this.target.y -= 1.1 * opening
+        this.follow.position.z -= 1.6 * opening
+      }
       this.follow.up.set(0, 1, 0)
       if (high > 0) {
         this.highFollow.set(-7 * this.radialUp.y, 7 * this.radialUp.x, -14)
@@ -166,7 +201,7 @@ export class LunarCameraRig {
         this.follow.up.lerp(this.radialUp, high).normalize()
       }
       // Pull away continuously during pitch-up to frame both the exposure and its ground footprint.
-      const wide = fullDescent ? (1 - THREE.MathUtils.smoothstep(altitude, 2400, 5500))
+      const wide = fullDescent && !frame.ascent ? (1 - THREE.MathUtils.smoothstep(altitude, 2400, 5500))
         * THREE.MathUtils.smoothstep(altitude, 110, 450) : 0
       this.follow.position.x -= 0.66 * altitude * wide
       this.follow.position.y += 0.44 * altitude * wide

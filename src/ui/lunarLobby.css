@@ -24,6 +24,7 @@
 .lunar-lobby__profile { margin: 8px 0 12px; color: var(--ink-2); font: 13px/1.45 var(--font-mono); }
 
 .lunar-lobby__obstacles { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.lunar-lobby__obstacles[hidden], .lunar-lobby .lobby-monte-carlo[hidden] { display: none; }
 .lunar-lobby__obstacles output { color: var(--ink-2); font-size: var(--fs-sm); }
 .lunar-params .ui-field { min-width: 0; }
 .lunar-params input[type='range'] { width: 100%; margin: 4px 0 0; }

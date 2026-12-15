@@ -6,8 +6,9 @@ import { bi } from '@/i18n'
 import { clamp, RAD } from '@/core/math'
 import { lunarMotion } from '@/sim/lunarSimulation'
 import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { LUNAR_ASCENT_LABELS } from './lunarLabels'
 import { reading, svg, numberText } from './broadcastUi'
-import { bindLocale, el, setText } from './localizedDom'
+import { bindLocale, el, refreshLocalized, setText } from './localizedDom'
 import './asteroidInstruments.css'
 
 export function nozzleSeverity(clearance: number) {
@@ -19,7 +20,7 @@ export function createPadReadings(parent: HTMLElement) {
   const permit = reading(parent, ['起飞许可 ≤ 8°', 'Liftoff ≤ 8°'], '')
   const sample = reading(parent, ['月壤样品', 'Samples'], 'g')
   return (frame: LunarRenderFrame) => {
-    if (frame.vehicle !== 'CHANGE5') {
+    if (frame.vehicle !== 'CHANGE5' || frame.ascent) {
       tilt.cell.remove()
       permit.cell.remove()
       sample.cell.remove()
@@ -31,6 +32,37 @@ export function createPadReadings(parent: HTMLElement) {
       : frame.padTiltOk && frame.phase !== 'FAILED' ? bi('允许', 'Go') : bi('禁止', 'No-go'))
     setText(sample.value, (frame.sampling?.sampleGrams ?? 0).toLocaleString('en-US'))
   }
+}
+
+export function createAscentReadings(view: 'guidance' | 'strip' | 'result') {
+  const element = el('div', 'lunar-ascent-readings')
+  const title = el('strong')
+  if (view === 'guidance') element.append(title)
+  const pad = reading(element, ['发射台倾角', 'Pad tilt'], '°', 'PAD')
+  const residual = reading(element, ['调平残差', 'Residual'], '°', 'LVL')
+  const pe = view === 'result' ? reading(element, ['入轨高度', 'Orbit'], 'km', 'Pe × Ap')
+    : reading(element, ['近月点', 'Perilune'], 'km', 'Pe')
+  const ap = view === 'result' ? undefined : reading(element, ['远月点', 'Apolune'], 'km', 'Ap')
+  const plane = reading(element, ['倾角误差', 'Plane error'], '°', 'Δi')
+  const time = view === 'result' ? undefined : reading(element, ['剩余时间', 'Time to go'], 's', 't_go')
+  const thrust = view === 'guidance' ? reading(element, ['3000 N 主发', '3000 N engine'], 'N') : undefined
+  const fuel = view === 'strip' ? undefined : reading(element, ['剩余推进剂', 'Propellant'], 'kg')
+  const duration = view === 'result' ? reading(element, ['总历时', 'Duration'], 's') : undefined
+  return { element, update(state: LunarState, ascent: NonNullable<LunarRenderFrame['ascent']>) {
+    if (view === 'guidance') setText(title, bi(...LUNAR_ASCENT_LABELS[ascent.guidanceMode]) + ' · 15 × 180 km')
+    setText(pad.value, numberText(ascent.padTiltRad * RAD, 1))
+    pad.cell.dataset.severity = ascent.padTiltRad * RAD > 8 ? 'danger' : ascent.padTiltRad * RAD >= 6 ? 'warning' : 'normal'
+    setText(residual.value, ascent.levelResidualRad === undefined ? '—' : numberText(ascent.levelResidualRad * RAD, 5))
+    const perilune = numberText(ascent.periluneM / 1000, ascent.periluneM < -100_000 ? 1 : 3)
+    const apolune = numberText(ascent.apoluneM / 1000, 3)
+    setText(pe.value, ap ? perilune : perilune + ' × ' + apolune)
+    if (ap) setText(ap.value, apolune)
+    setText(plane.value, numberText(ascent.inclinationErrRad * RAD, 4))
+    if (time) setText(time.value, ascent.tGoS === undefined ? '—' : numberText(ascent.tGoS, 1))
+    if (thrust) setText(thrust.value, state.thrustN ? numberText(state.thrustN, 0) : 'OFF')
+    if (fuel) setText(fuel.value, numberText(state.propellantKg, 2))
+    if (duration) setText(duration.value, numberText(state.t, 1))
+  } }
 }
 
 function createDial(label: readonly [string, string]) {
@@ -77,7 +109,14 @@ export function createLunarInstruments() {
   element.append(propulsion.element, attitude.element)
   function update(state: LunarState, frame: LunarRenderFrame, motion = lunarMotion(state, !!frame.profile)) {
     const spec = lunarVehicleSpec(frame.vehicle ?? 'CHANGE4')
-    const throttle = clamp(frame.mainThrottle, 0, 1) * 100
+    const throttle = frame.ascent ? frame.mainThrottle * 100 : clamp(frame.mainThrottle, 0, 1) * 100
+    if (Boolean(frame.ascent) !== (element.dataset.ascent === 'true')) {
+      element.dataset.ascent = String(!!frame.ascent)
+      bindLocale(propulsion.face, frame.ascent ? ['3000 N 主发与姿控', '3000 N main engine and RCS']
+        : ['7500 N 主发与姿控', '7500 N main engine and RCS'], 'aria-label')
+      bindLocale(attitude.face, frame.ascent ? ['上升器姿态', 'Ascender attitude']
+        : ['姿态、四腿与喷管净空', 'Attitude, legs and nozzle clearance'], 'aria-label')
+    }
     propulsion.ring.setAttribute('stroke-dasharray', `${throttle} 100`)
     setText(thrust, state.thrustN > 0 ? Math.round(state.thrustN) + ' N' : 'OFF')
     setText(percent, Math.round(throttle) + '%')
@@ -91,6 +130,12 @@ export function createLunarInstruments() {
     })
     const tilt = motion.tiltRad * RAD
     silhouette.setAttribute('transform', `rotate(${tilt} 50 50)`)
+    if (frame.ascent) {
+      attitude.element.dataset.severity = 'normal'
+      attitude.ring.setAttribute('stroke-dasharray', `${100 * tilt / 180} 100`)
+      setText(attitude.readout, `TILT ${numberText(tilt, 1)}°`)
+      return
+    }
     attitude.element.dataset.severity = nozzleSeverity(state.nozzleClearanceM)
     attitude.ring.setAttribute('stroke-dasharray', `${100 * clamp(state.nozzleClearanceM / spec.nozzleClearanceM, 0.05, 1)} 100`)
     legs.forEach((bar, i) => {
@@ -110,6 +155,7 @@ export function createLunarReadings() {
   const alt = reading(element, ['月面高', 'Altitude'], 'm', 'ALT')
   const vz = reading(element, ['垂速', 'Vertical'], 'm/s', 'V_Z')
   const vh = reading(element, ['水平速', 'Horizontal'], 'm/s', 'V_H')
+  const ascent = createAscentReadings('strip')
   const dist = reading(element, ['距靶弧距', 'Distance'], 'km', 'DIST')
   const margin = reading(element, ['安全裕度', 'Margin'], 'm', 'MARGIN')
   const clear = reading(element, ['喷管净空', 'Clearance'], 'm', 'CLEAR')
@@ -123,6 +169,18 @@ export function createLunarReadings() {
     setText(alt.cell.lastElementChild!, km ? 'km' : 'm')
     setText(vz.value, numberText(vertical, 2))
     setText(vh.value, numberText(horizontal, 2))
+    vh.cell.hidden = phase === 'ASCENT_PREFLIGHT' || phase === 'ASCENT_VERTICAL'
+    vz.cell.hidden = !!frame.ascent && !vh.cell.hidden
+    if (frame.ascent) {
+      dist.cell.hidden = margin.cell.hidden = clear.cell.hidden = true
+      if (!ascent.element.parentNode) {
+        element.append(ascent.element)
+        refreshLocalized(ascent.element)
+      }
+      ascent.update(state, frame.ascent)
+      return
+    }
+    ascent.element.remove()
     const landing = ['SLOW_DESCENT', 'FREE_FALL_TOUCHDOWN', 'SURFACE_SAMPLING', 'TOUCHDOWN', 'FAILED'].includes(phase)
     const high = ['ORBIT_COAST', 'DEORBIT_BURN', 'TRANSFER_COAST', 'MAIN_BRAKING', 'PITCH_UP'].includes(phase)
     dist.cell.hidden = !high
