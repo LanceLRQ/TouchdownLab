@@ -115,7 +115,7 @@ export class LunarSceneController {
     this.context.shadowRig.invalidate()
   }
 
-  render(frame: LunarRenderFrame): void {
+  render(frame: LunarRenderFrame, wallDt?: number): void {
     const model = frame.vehicle === 'CHANGE5' ? (this.stack ??= new Change5StackModel()) : this.lander
     if (model !== this.model) {
       this.model.object.removeFromParent()
@@ -154,7 +154,7 @@ export class LunarSceneController {
     this.marker.position.set(x, z, -y).sub(anchor)
     this.plume.update(frame, this.terrain)
     this.hda.update(frame, this.terrain)
-    this.cameras.update(frame, this.terrain, anchor, this.hda.showingGhosts)
+    this.cameras.update(frame, this.terrain, anchor, this.hda.showingGhosts, wallDt)
     if (fullDescent) this.updateTrajectory(frame)
     const shadowAltitude = fullDescent ? frame.sphericalAltitudeM ?? frame.altitudeM : frame.altitudeM
     setSunShadowForAltitude(this.context.sun, fullDescent ? shadowAltitude : 0)
@@ -181,13 +181,13 @@ export class LunarSceneController {
     this.pipeline.releaseSlotsFrom(views.length)
   }
 
-  renderCameraInset(canvas: HTMLCanvasElement, mode: LunarInsetCameraMode, angles: LunarOrbitInsetAngles): void {
+  renderCameraInset(canvas: HTMLCanvasElement, mode: LunarInsetCameraMode, angles: LunarOrbitInsetAngles): boolean {
     const frame = this.frame
-    if (!frame || !canvas.isConnected || !canvas.clientWidth || !canvas.clientHeight) return
+    if (!frame || !canvas.isConnected || !canvas.clientWidth || !canvas.clientHeight) return false
     const time = performance.now(), last = this.lastInset
-    if (last?.mode === mode && last.azimuth === angles.azimuth && last.elevation === angles.elevation && last.zoom === angles.zoom && time - last.time < 80) return
+    if (last?.mode === mode && last.azimuth === angles.azimuth && last.elevation === angles.elevation && last.zoom === angles.zoom && time - last.time < 80) return false
     const drawing = canvas.getContext('2d')
-    if (!drawing) return
+    if (!drawing) return false
     const { width, height } = canvas
     const { target, pixels, image } = this.inset ??= {
       target: new THREE.WebGLRenderTarget(width, height, { colorSpace: THREE.SRGBColorSpace }),
@@ -204,21 +204,18 @@ export class LunarSceneController {
       camera.near = 1000
       camera.far = 10_000_000
     } else if (mode === 'DOCKING_OPTICAL' && frame.rendezvous) {
-      aimDockingCamera(camera, frame, this.anchor, angles.azimuth + .48, angles.elevation - .28, angles.zoom ?? 1)
+      aimDockingCamera(camera, frame, this.anchor, angles.azimuth, angles.elevation, angles.zoom ?? 1)
     } else if (mode === 'PAD_LOOKBACK' && frame.ascent) {
-      aimPadCamera(camera, frame, this.terrain, this.anchor, angles.azimuth + .48, angles.elevation - .28, angles.zoom ?? 1)
+      aimPadCamera(camera, frame, this.terrain, this.anchor, angles.azimuth, angles.elevation, angles.zoom ?? 1)
     } else {
       const { position, direction, up } = this.model.getLandingCameraPose()
       const { near, far, high } = lunarCameraRange(frame)
       camera.position.copy(position)
       camera.up.copy(up)
       camera.lookAt(new THREE.Vector3().addVectors(position, direction))
-      camera.fov = 56 - 12 * high
-      if (frame.profile === 'CE5_FULL_MISSION') {
-        camera.rotateY(angles.azimuth + .48)
-        camera.rotateX(angles.elevation - .28)
-        camera.fov *= angles.zoom ?? 1
-      }
+      camera.rotateY(angles.azimuth)
+      camera.rotateX(angles.elevation)
+      camera.fov = (56 - 12 * high) * (angles.zoom ?? 1)
       camera.near = near
       camera.far = far
     }
@@ -265,6 +262,7 @@ export class LunarSceneController {
     }
     drawing.putImageData(image, 0, 0)
     this.lastInset = { mode, time, ...angles }
+    return true
   }
 
   private updateTrajectory(frame: LunarRenderFrame): void {
@@ -320,6 +318,12 @@ export class LunarSceneController {
   setHdaOverlayVisible(visible: boolean): void { this.hda.object.visible = visible }
 
   resetView(): void { this.cameras.reset() }
+
+  applyViewInput(yawDeltaRad: number, pitchDeltaRad: number, zoomDelta: number): void {
+    this.cameras.applyViewInput(yawDeltaRad, pitchDeltaRad, zoomDelta)
+  }
+
+  setReducedMotion(reduced: boolean): void { this.cameras.setReducedMotion(reduced) }
 
   setCameraMode(mode: LunarCameraMode): void { this.cameras.setMode(mode) }
 

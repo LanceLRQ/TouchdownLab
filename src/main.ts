@@ -636,12 +636,20 @@ const ui = createUi(app, config, {
   },
 }, initialRenderQuality, bindings)
 
+const cameraUi = () => lunar?.cameraInput ?? ui.cameraInput
 const cameraInput = createCameraInput({
   ...ui.cameraInput,
-  getContext(target) { return lunar || asteroid || changingDomain ? 'blocked' : ui.cameraInput.getContext(target) },
-  applyViewInput(yaw, pitch, zoom) { renderer?.applyViewInput(yaw, pitch, zoom) },
-  resetView() { renderer?.resetView() },
+  getContext(target) { return asteroid || changingDomain ? 'blocked' : cameraUi().getContext(target) },
+  applyViewInput(yaw, pitch, zoom) { (lunar?.cameraInput ?? renderer)?.applyViewInput(yaw, pitch, zoom) },
+  resetView() { (lunar?.cameraInput ?? renderer)?.resetView() },
+  cycleCamera(dir) { cameraUi().cycleCamera(dir) },
+  toggleCleanView() { cameraUi().toggleCleanView() },
+  stepTimeScale(dir) { cameraUi().stepTimeScale(dir) },
+  dismissOverlay() { cameraUi().dismissOverlay() },
+  confirmReset() { cameraUi().confirmReset() },
+  handleGamepadAction(action) { cameraUi().handleGamepadAction(action) },
   togglePlayback() {
+    if (lunar) return lunar.cameraInput.togglePlayback()
     rocketAudio.unlock()
     togglePause()
   },
@@ -743,8 +751,9 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
           initialQuality: ui.preferences.quality, onContextLostChange: ui.setContextLost,
         })
         try {
+          scene.setReducedMotion(reducedMotion?.matches ?? false)
           lunar = assembly.createLunarMission(ui.viewportElement, scene, lunarDraft,
-            showLunarHome, showLunarFlight, updateLunarDraft, ui.toggleQuality, ui.openDisclaimer, bindings)
+            showLunarHome, showLunarFlight, updateLunarDraft, ui.toggleQuality, ui.openDisclaimer, bindings, ui.cameraInput)
         } catch (error) { scene.dispose(); throw error }
       }
       const previous = lunarDraft!
@@ -899,7 +908,7 @@ async function boot(): Promise<void> {
   }
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(resize).observe(ui.viewportElement)
   else window.addEventListener('resize', resize)
-  reducedMotion?.addEventListener('change', event => renderer?.setReducedMotion(event.matches))
+  reducedMotion?.addEventListener('change', event => (lunar?.scene ?? renderer)?.setReducedMotion(event.matches))
 }
 
 const FPS_WINDOW_MS = 500

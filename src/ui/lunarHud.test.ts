@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
+import * as THREE from 'three'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LUNAR_FULL_DESCENT } from '@/core/lunar/lunarConstants'
-import type { LunarProfileId } from '@/core/lunar/types'
+import { LUNAR_PROFILES, type LunarProfileId } from '@/core/lunar/types'
+import { aimDockingCamera } from '@/render/lunar/lunarCameras'
 import { resetLocaleForTests, setLocale } from '@/i18n'
 import { createLunarSimulation } from '@/sim/lunarSimulation'
 import { defaultLunarSimConfig } from '@/vehicle/change4'
@@ -576,6 +578,70 @@ it('月面起飞显示双轨、回望和工程验轨，结局切换制导保留�
   expect(callbacks.onRestart).toHaveBeenLastCalledWith({ ...fixed.config, ascentGuidance: 'EXPLICIT_ADAPTIVE' })
 })
 
+it.each(LUNAR_PROFILES.filter(p => p !== 'CE5_SURFACE_ASCENT' && p !== 'CE5_ORBITAL_RENDEZVOUS'))('%s 画中画 LCAM 可微调、缩放和独立复位', profile => {
+  const { hud, get } = mount(profile)
+  const { canvas, angles } = hud.cameraInset
+  expect(canvas.tabIndex).toBe(0)
+  expect(canvas.getAttribute('aria-label')).toMatch(/LCAM.*拖动.*滚轮.*双击/)
+  expect(get('.lunar-camera-inset__caption').textContent).toMatch(/滚轮.*双击/)
+  canvas.setPointerCapture = vi.fn()
+  canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1 }))
+  canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 400, clientY: 200 }))
+  for (let i = 0; i < 3; i++) canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -160 }))
+  expect(angles).toEqual({ azimuth: -.45, elevation: .45, zoom: .35 })
+  for (let i = 0; i < 4; i++) canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: 160 }))
+  expect(angles.zoom).toBe(1.6)
+  canvas.dispatchEvent(new MouseEvent('dblclick'))
+  expect(angles).toEqual({ azimuth: 0, elevation: 0, zoom: 1 })
+})
+
+it('光学分划、容差圈和目标框在非零双轴偏转下与三维投影相差不到一个像素', () => {
+  const { hud, sim, get } = mount('CE5_ORBITAL_RENDEZVOUS')
+  const inset = hud.cameraInset, { canvas, angles } = inset
+  const overlay = get<HTMLCanvasElement>('.lunar-optical-overlay')
+  vi.stubGlobal('CanvasRenderingContext2D', class {})
+  const ctx = { clearRect: vi.fn(), save: vi.fn(), translate: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(), lineTo: vi.fn(),
+    arc: vi.fn(), stroke: vi.fn(), strokeRect: vi.fn(), restore: vi.fn(), fillRect: vi.fn(), fillText: vi.fn() }
+  vi.spyOn(overlay, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+  canvas.setPointerCapture = vi.fn()
+  canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1 }))
+  canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: -90, clientY: 50 }))
+  expect(angles).toMatchObject({ azimuth: .25, elevation: .25 })
+  canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: -60 }))
+  const camera = new THREE.PerspectiveCamera(45, canvas.width / canvas.height)
+  function project(point: THREE.Vector3) {
+    const ndc = point.clone().project(camera)
+    return new THREE.Vector2((1 + ndc.x) * canvas.width / 2, (1 - ndc.y) * canvas.height / 2)
+  }
+  for (const step of ['limit', 'adjust', 'reset']) {
+    if (step === 'adjust') {
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }))
+      canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: -88, clientY: 49 }))
+      sim.stepBy(30)
+      expect(Math.abs(angles.azimuth * angles.elevation)).toBeGreaterThan(0)
+    }
+    if (step === 'reset') canvas.dispatchEvent(new MouseEvent('dblclick'))
+    const frame = sim.frame, rv = frame.rendezvous!
+    const anchor = new THREE.Vector3(frame.position.x, frame.position.z, -frame.position.y)
+    const p = rv.orbiterPosition
+    const axis = new THREE.Vector3(p.x, p.z, -p.y).sub(anchor)
+    aimDockingCamera(camera, frame, anchor, angles.azimuth, angles.elevation, angles.zoom!)
+    camera.updateMatrixWorld()
+    inset.drawOptical(rv)
+    const [cx, cy] = ctx.translate.mock.lastCall!
+    const [x, y, w, h] = ctx.strokeRect.mock.lastCall!
+    expect(new THREE.Vector2(cx, cy).distanceTo(project(axis))).toBeLessThan(1)
+    expect(ctx.arc.mock.lastCall!.slice(0, 2)).toEqual([0, 0])
+    const center = project(new THREE.Vector3())
+    expect(new THREE.Vector2(cx + x + w / 2, cy + y + h / 2).distanceTo(center)).toBeLessThan(1)
+    expect(center.x).toBeGreaterThan(5)
+    expect(center.x).toBeLessThan(canvas.width - 5)
+    expect(center.y).toBeGreaterThan(25)
+    expect(center.y).toBeLessThan(canvas.height - 26)
+    if (step === 'reset') expect([cx, cy]).toEqual([canvas.width / 2, canvas.height / 2])
+  }
+})
+
 it('近程画中画、链路、交会工程读数与顶部结果随阶段及语言同步', () => {
   const { sim, callbacks, get, click, update, hud } = mount('CE5_ORBITAL_RENDEZVOUS')
   expect(hud.cameraInset.mode).toBe('DOCKING_OPTICAL')
@@ -608,17 +674,23 @@ it('近程画中画、链路、交会工程读数与顶部结果随阶段及语�
 
 it('全流程跨段更新工具和远程导引提示，回退可还原月面仪表', () => {
   const { sim, callbacks, get, click, update, hud } = mount('CE5_FULL_MISSION')
+  get('[data-camera=LCAM]').click()
   sim.stepBy(4510)
   update()
+  expect(callbacks.onCameraChange).toHaveBeenLastCalledWith('FOLLOW')
   expect(hud.cameraInset.mode).toBe('PAD_LOOKBACK')
+  get('[data-camera=PAD_LOOKBACK]').click()
   sim.stepBy(400)
   update()
+  expect(callbacks.onCameraChange).toHaveBeenLastCalledWith('FOLLOW')
+  get('[data-camera=ORBIT]').click()
   expect(get('.lunar-phasing-notice').hidden).toBe(false)
   expect(get('.lunar-phasing-notice').textContent).toContain('54 小时')
   click('跳过远程导引')
   expect(callbacks.onSkipFarPhasing).toHaveBeenCalledOnce()
   sim.skipFarPhasing()
   update()
+  expect(callbacks.onCameraChange).toHaveBeenLastCalledWith('FOLLOW')
   expect(hud.cameraInset.mode).toBe('DOCKING_OPTICAL')
   sim.rewindTo(4479)
   update()

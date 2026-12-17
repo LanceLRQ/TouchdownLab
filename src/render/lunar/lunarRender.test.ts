@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { MOON_BODY } from '@/core/bodies'
 import { LUNAR_FOOT_ANGLES, LUNAR_LANDER } from '@/core/lunar/lunarConstants'
 import { LunarTerrainField } from '@/core/lunar/lunarTerrain'
-import type { LunarRenderFrame } from '@/core/lunar/types'
+import { LUNAR_PROFILES, type LunarRenderFrame } from '@/core/lunar/types'
 import { Q, V } from '@/core/math'
 import { createFlatPadTerrain, type TerrainField } from '@/core/terrain'
 import { ShadowRig } from '../shadowRig'
@@ -90,26 +90,30 @@ describe('月球机位输入', () => {
   }
 
   const plane = createFlatPadTerrain()
+  const docking: LunarRenderFrame = { ...frame, profile: 'CE5_ORBITAL_RENDEZVOUS', rendezvous: {
+    stage: 'APPROACH', sensor: 'OPTICAL', rangeM: 30, closingRateMps: 0, lateralErrorM: 0, attitudeErrorRad: 0,
+    orbiterPosition: V.zero(), orbiterAttitude: Q.identity(), relativePosition: V.create(30), relativeVelocity: V.zero(),
+    clawProgress: 0, transferMm: 0, docked: false,
+  } }
   it('光学靶标镜头支持拖拽、滚轮和独立复位', () => {
     const { rig, pointer, wheel } = setup()
     rig.setMode('DOCKING_OPTICAL')
-    const snapshot: LunarRenderFrame = { ...frame, profile: 'CE5_ORBITAL_RENDEZVOUS', rendezvous: {
-      stage: 'APPROACH', sensor: 'OPTICAL', rangeM: 30, closingRateMps: 0, lateralErrorM: 0, attitudeErrorRad: 0,
-      orbiterPosition: V.zero(), orbiterAttitude: Q.identity(), relativePosition: V.create(30), relativeVelocity: V.zero(),
-      clawProgress: 0, transferMm: 0, docked: false,
-    } }
-    rig.update(snapshot, plane)
+    rig.update(docking, plane)
     const camera = rig.getActiveCameras()[0].camera as THREE.PerspectiveCamera
     const first = camera.quaternion.clone(), fov = camera.fov
     pointer('pointerdown')
     pointer('pointermove', 120, 95)
     pointer('pointerup')
     expect(wheel(-80)).toBe(true)
-    rig.update(snapshot, plane)
+    rig.update(docking, plane)
     expect(camera.fov).toBeLessThan(fov)
     expect(camera.quaternion.angleTo(first)).toBeGreaterThan(.1)
+    rig.applyViewInput(5, 5, 0)
+    rig.update(docking, plane)
+    const expected = first.clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(.25, -.25, 0, 'YXZ')))
+    expect(camera.quaternion.angleTo(expected)).toBeCloseTo(0, 6)
     rig.reset()
-    rig.update(snapshot, plane)
+    rig.update(docking, plane)
     expect(camera.quaternion.angleTo(first)).toBeCloseTo(0)
     expect(camera.fov).toBe(fov)
     rig.dispose()
@@ -180,10 +184,33 @@ describe('月球机位输入', () => {
     expect(wheel(60)).toBe(false)
   })
 
-  it('固定机位和横竖分屏的 LCAM 不接管指针，取消捕获后停止旋转', () => {
+  it.each(LUNAR_PROFILES.filter(p => p !== 'CE5_SURFACE_ASCENT' && p !== 'CE5_ORBITAL_RENDEZVOUS'))('%s 下视支持拖动、光学缩放，限幅后可立即反向', profile => {
+    const { rig, pointer, wheel } = setup()
+    const current = { ...frame, profile }
+    rig.setMode('LCAM')
+    rig.update(current, plane)
+    const camera = rig.getActiveCameras()[0].camera as THREE.PerspectiveCamera
+    const initial = camera.quaternion.clone()
+    pointer('pointerdown')
+    pointer('pointermove', 800, -500)
+    pointer('pointerup')
+    for (let i = 0; i < 4; i++) expect(wheel(-160)).toBe(true)
+    rig.applyViewInput(-.05, .05, .1)
+    rig.update(current, plane)
+    const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.4, -.4, 0, 'YXZ'))
+    expect(camera.quaternion.angleTo(initial.clone().multiply(rotation))).toBeCloseTo(0, 6)
+    expect(camera.fov).toBeCloseTo(56 * .35 * Math.exp(.1))
+    rig.applyViewInput(-10, 10, 10)
+    rig.update(current, plane)
+    expect(camera.fov).toBeCloseTo(56 * 1.6)
+    rig.dispose()
+  })
+
+  it('热力图与横竖分屏的 LCAM 不接管指针，取消捕获后停止旋转', () => {
     const { rig, element, pointer, wheel } = setup()
-    for (const mode of ['LCAM', 'HEATMAP', 'SPLIT'] as const) {
+    for (const mode of ['HEATMAP', 'SPLIT'] as const) {
       rig.setMode(mode)
+      if (mode === 'HEATMAP') rig.applyViewInput(.5, .4, .3)
       pointer('pointerdown', 500)
       expect(wheel(50, 0, 500)).toBe(false)
     }
@@ -194,6 +221,7 @@ describe('月球机位输入', () => {
     rig.update(frame, plane)
     const [main, lcam] = rig.getActiveCameras().map(view => view.camera)
     const initial = main.position.clone(), fixed = lcam.quaternion.clone()
+    expect(initial.x).toBeCloseTo(1 - 7.6 - 20 * .014)
     for (const end of ['pointercancel', 'lostpointercapture']) {
       pointer('pointerdown')
       pointer(end)
@@ -201,10 +229,141 @@ describe('月球机位输入', () => {
     }
     rig.update(frame, plane)
     expect(main.position.equals(initial)).toBe(true)
+    rig.applyViewInput(.2, .1, 0)
+    rig.update(frame, plane)
+    expect(main.position.distanceTo(initial)).toBeGreaterThan(1)
+    expect(lcam.quaternion.equals(fixed)).toBe(true)
+    rig.reset()
     expect(wheel(50)).toBe(true)
     rig.update(frame, plane)
     expect(main.position.equals(initial)).toBe(false)
     expect(lcam.quaternion.equals(fixed)).toBe(true)
+    rig.dispose()
+  })
+
+  it('旋转与对数缩放按墙钟指数收敛，复位同样平滑，零或负步长直接收敛', () => {
+    const sample = (hz: number) => {
+      const { rig } = setup()
+      const camera = rig.getActiveCameras()[0].camera
+      const target = new THREE.Vector3(1, 20.42, -2)
+      rig.update(frame, plane)
+      const start = camera.position.clone()
+      rig.applyViewInput(.7, .3, Math.log(2))
+      const tick = (dt: number) => rig.update(frame, plane, undefined, false, dt)
+      for (let i = 0; i < hz / 2; i++) tick(1 / hz)
+      const halfway = camera.position.clone()
+      expect(halfway.distanceTo(target) / start.distanceTo(target)).toBeCloseTo(2 ** (1 - Math.exp(-.5 / .08)), 10)
+      tick(0)
+      const end = camera.position.clone()
+      expect(end.distanceTo(target)).toBeCloseTo(2 * start.distanceTo(target))
+      rig.reset()
+      tick(.02)
+      expect(camera.position.distanceTo(start)).toBeGreaterThan(1)
+      expect(camera.position.distanceTo(end)).toBeGreaterThan(1)
+      tick(-1)
+      expect(camera.position.distanceTo(start)).toBeLessThan(1e-8)
+      rig.dispose()
+      return halfway
+    }
+    expect(sample(30).distanceTo(sample(144))).toBeLessThan(1e-8)
+  })
+
+  it('单透视机位平滑切换世界位置、朝向和视场，切换中可打断，减少动态效果时瞬切', () => {
+    const { rig } = setup()
+    const anchor = new THREE.Vector3(150, 27, -13)
+    const camera = () => rig.getActiveCameras()[0].camera as THREE.PerspectiveCamera
+    rig.update(frame, plane, anchor)
+    const start = camera().position.clone().add(anchor), rotation = camera().quaternion.clone()
+    rig.setMode('SURFACE')
+    rig.update(frame, plane, undefined, false, .175)
+    const mid = camera().position.clone(), midRotation = camera().quaternion.clone()
+    expect(camera().fov).toBeCloseTo(41)
+    rig.update(frame, plane, undefined, false, .175)
+    expect(camera().fov).toBe(39)
+    expect(mid.distanceTo(start.clone().lerp(camera().position, .5))).toBeLessThan(1e-7)
+    expect(midRotation.angleTo(rotation.slerp(camera().quaternion, .5))).toBeCloseTo(0, 6)
+    rig.setMode('FOLLOW')
+    rig.update(frame, plane, undefined, false, .05)
+    rig.applyViewInput(.1, 0, 0)
+    rig.update(frame, plane, undefined, false, .01)
+    expect(camera().fov).toBe(43)
+    expect(camera().position.distanceTo(start)).toBeLessThan(.5)
+    rig.setMode('SURFACE')
+    rig.setReducedMotion(true)
+    rig.applyViewInput(.2, .1, .3)
+    rig.update(frame, plane, undefined, false, .001)
+    expect(camera().fov).toBe(39)
+    const reduced = camera().position.clone()
+    rig.update(frame, plane)
+    expect(camera().position.distanceTo(reduced)).toBeLessThan(1e-8)
+    rig.dispose()
+  })
+
+  it.each(['HEATMAP', 'SPLIT', 'ORBIT'] as const)('进入和退出 %s（高空整月）都不插值', mode => {
+    const { rig } = setup()
+    const high = { ...frame, profile: 'CE4_FULL_DESCENT' as const, altitudeM: 8000 }
+    const tick = () => rig.update(high, plane, undefined, false, .01)
+    tick()
+    const start = rig.getActiveCameras()[0].camera.position.clone()
+    rig.setMode(mode)
+    tick()
+    const position = rig.getActiveCameras()[0].camera.position.clone()
+    rig.update(high, plane)
+    expect(rig.getActiveCameras()[0].camera.position.distanceTo(position)).toBeLessThan(1e-7)
+    rig.setMode('FOLLOW')
+    tick()
+    expect(rig.getActiveCameras()[0].camera.position.distanceTo(start)).toBeLessThan(1e-7)
+    rig.dispose()
+  })
+
+  it('同段切回追踪保留偏移，起飞、远程、近程首帧均清零并中止旧过渡', () => {
+    const { rig } = setup()
+    const camera = rig.getActiveCameras()[0].camera
+    rig.update(frame, plane)
+    rig.applyViewInput(.5, .2, .4)
+    rig.update(frame, plane)
+    const moved = camera.position.clone()
+    rig.setMode('ORBIT')
+    rig.update(frame, plane)
+    rig.setMode('FOLLOW')
+    rig.update(frame, plane)
+    expect(camera.position.distanceTo(moved)).toBeLessThan(1e-8)
+    const far = { ...docking, rendezvous: { ...docking.rendezvous!, stage: 'FAR_PHASING' as const } }
+    for (const current of [launchFrame, far, docking]) {
+      const snapshot = { ...current, profile: 'CE5_FULL_MISSION' as const }
+      const fresh = setup().rig
+      fresh.update(snapshot, plane)
+      rig.update(snapshot, plane, undefined, false, .01)
+      expect(camera.position.distanceTo(fresh.getActiveCameras()[0].camera.position)).toBeLessThan(1e-8)
+      fresh.dispose()
+      rig.applyViewInput(.5, .2, .4)
+      rig.update(snapshot, plane)
+      rig.setMode('ORBIT')
+      rig.update(snapshot, plane, undefined, false, .01)
+      rig.setMode('FOLLOW')
+    }
+    rig.dispose()
+  })
+
+  it('全流程起飞无着陆目标时月面机位仍在实际发射台侧前方，随高度连续过渡', () => {
+    const { rig } = setup()
+    rig.setMode('SURFACE')
+    const pad = V.create(83, -52, 1.22)
+    const camera = rig.getActiveCameras()[0].camera
+    const update = (h: number) => {
+      const anchor = new THREE.Vector3(pad.x, h, -pad.y)
+      rig.update({ ...launchFrame, profile: 'CE5_FULL_MISSION', altitudeM: h, position: V.create(pad.x, pad.y, h),
+        ascent: { ...launchFrame.ascent, padPosition: pad } }, plane, anchor)
+      return camera.position.clone().add(anchor)
+    }
+    const position = update(2.6)
+    expect(Math.hypot(position.x - pad.x, position.z + pad.y)).toBeCloseTo(18, 0)
+    expect(position.y).toBeCloseTo(2.5)
+    for (const h of [200, 1000]) {
+      const before = update(h - .001)
+      expect(before.y).toBeGreaterThan(0)
+      expect(before.distanceTo(update(h + .001))).toBeLessThan(.01)
+    }
     rig.dispose()
   })
 
@@ -609,12 +768,17 @@ describe('月球域基础场景', () => {
     })
     const clock = vi.spyOn(performance, 'now').mockReturnValue(100)
     renderer.readRenderTargetPixels.mockImplementationOnce((_target, _x, _y, _width, _height, pixels) => { pixels[0] = 77 })
-    controller.renderCameraInset(canvas, 'LCAM', angles)
+    expect(controller.renderCameraInset(canvas, 'LCAM', angles)).toBe(true)
     expect(drawing.putImageData.mock.calls[0][0].data[(canvas.height - 1) * canvas.width * 4]).toBe(77)
     clock.mockReturnValue(179)
-    controller.renderCameraInset(canvas, 'LCAM', angles)
+    expect(controller.renderCameraInset(canvas, 'LCAM', angles)).toBe(false)
     expect(renderer.render).toHaveBeenCalledOnce()
     checkRestored()
+    const lcam = renderer.render.mock.calls[0][1] as THREE.PerspectiveCamera
+    const initial = lcam.quaternion.clone()
+    expect(controller.renderCameraInset(canvas, 'LCAM', { azimuth: .2, elevation: -.2, zoom: .6 })).toBe(true)
+    expect(lcam.fov).toBeCloseTo(44 * .6)
+    expect(lcam.quaternion.angleTo(initial)).toBeGreaterThan(.2)
     const target = renderer.setRenderTarget.mock.calls[0][0] as THREE.WebGLRenderTarget
     const dispose = vi.spyOn(target, 'dispose')
     renderer.render.mockImplementationOnce((_: THREE.Scene, camera: THREE.PerspectiveCamera) => {
@@ -622,7 +786,7 @@ describe('月球域基础场景', () => {
       expect(camera.position.distanceTo(new THREE.Vector3(0, -MOON_BODY.equatorialRadius - 100000, 0))).toBeCloseTo(5600000)
     })
     controller.renderCameraInset(canvas, 'ORBIT_3D', angles)
-    expect(drawing.putImageData).toHaveBeenCalledTimes(2)
+    expect(drawing.putImageData).toHaveBeenCalledTimes(3)
     checkRestored()
     renderer.readRenderTargetPixels.mockImplementationOnce(() => { throw new Error('readback') })
     angles.azimuth = 1

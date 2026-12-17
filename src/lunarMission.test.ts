@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
+import { createCameraInput } from '@/app/cameraInput'
 import { resetLocaleForTests, setLocale } from '@/i18n'
 import { createKeybindings } from '@/app/keybindings'
 import type { LunarSceneController } from '@/render/lunar'
@@ -16,13 +17,14 @@ function mountMission(config = defaultLunarSimConfig('CE4_HOVER_HDA')) {
   document.body.append(root)
   const scene = {
     render: vi.fn<LunarSceneController['render']>(), renderCameraInset: vi.fn(), setTerrain: vi.fn(), setStrategyGhosts: vi.fn(), reset: vi.fn(),
-    setCameraMode: vi.fn(), resetView: vi.fn(), setTrajectoryVisible: vi.fn(), setHdaOverlayVisible: vi.fn(), dispose: vi.fn(),
+    setCameraMode: vi.fn(), applyViewInput: vi.fn(), resetView: vi.fn(), setTrajectoryVisible: vi.fn(), setHdaOverlayVisible: vi.fn(), dispose: vi.fn(),
   }
   const onFlight = vi.fn(), applied = vi.fn()
   const bindings = createKeybindings()
+  const shared = { dismissOverlay: vi.fn(), handleGamepadAction: vi.fn() }
   const mission = createLunarMission(viewport, scene as unknown as LunarSceneController, config, vi.fn(), onFlight, applied,
-    vi.fn(), vi.fn(), bindings)
-  return { root, viewport, bindings, scene, mission, config, onFlight, applied }
+    vi.fn(), vi.fn(), bindings, shared)
+  return { root, viewport, bindings, scene, mission, config, onFlight, applied, shared }
 }
 
 it('挂载独立飞行 HUD，单步和切换机位后可确认障碍并重跑', () => {
@@ -270,6 +272,88 @@ function key(key: string, target: EventTarget = window) {
   return event.defaultPrevented
 }
 
+it('共享输入只在月球飞行中控制主镜头，键盘与手柄尊重焦点、弹窗和重跑确认', () => {
+  const { root, mission, config, scene, bindings, onFlight, shared } = mountMission()
+  const pad = { connected: true, index: 0, mapping: 'standard', axes: [0, 0, 0, 0],
+    buttons: Array.from({ length: 16 }, () => ({ pressed: false, value: 0 })) }
+  vi.stubGlobal('navigator', { getGamepads: () => [pad] })
+  const input = createCameraInput({ ...mission.cameraInput, cycleVehicle: vi.fn(), confirmLobby: vi.fn(), backToSelection: vi.fn() }, bindings)
+  onTestFinished(() => { input.dispose(); mission.dispose(); vi.unstubAllGlobals(); localStorage.clear() })
+  const press = (index: number) => {
+    pad.buttons[index].pressed = true
+    input.update(.1)
+    pad.buttons[index].pressed = false
+    input.update(.1)
+  }
+  expect(key('ArrowUp')).toBe(false)
+  press(5)
+  expect(scene.setCameraMode).not.toHaveBeenCalled()
+  mission.start(config, false)
+  for (const name of ['ArrowLeft', 'ArrowUp', '+']) expect(key(name)).toBe(true)
+  input.update(.1)
+  expect(scene.applyViewInput).toHaveBeenCalledWith(-1.4 * .1, .1, -1.1 * .1)
+  for (const name of ['ArrowLeft', 'ArrowUp', '+']) window.dispatchEvent(new KeyboardEvent('keyup', { key: name }))
+  key('-')
+  input.update(.1)
+  expect(scene.applyViewInput).toHaveBeenLastCalledWith(0, 0, 1.1 * .1)
+  key('0')
+  key('Home')
+  expect(scene.resetView).toHaveBeenCalledTimes(2)
+  const pip = root.querySelector<HTMLCanvasElement>('.lunar-camera-inset canvas')!
+  pad.axes[2] = 1
+  pad.buttons[7].value = 1
+  for (const field of [pip, ...['input', 'textarea', 'select', 'div'].map(tag => document.createElement(tag))]) {
+    if (field !== pip) root.append(field)
+    if (field.tagName === 'DIV') field.setAttribute('contenteditable', 'true')
+    field.focus()
+    expect(mission.cameraInput.getContext()).toBe('blocked')
+    key('Home', field)
+    key('ArrowLeft', field)
+    input.update(.1)
+    field.blur()
+  }
+  expect(scene.applyViewInput).toHaveBeenCalledTimes(2)
+  expect(scene.resetView).toHaveBeenCalledTimes(2)
+  input.update(.1)
+  expect(scene.applyViewInput).toHaveBeenLastCalledWith(1.4 * .1, 0, -1.1 * .1)
+  pad.axes[2] = pad.buttons[7].value = 0
+  press(5)
+  expect(scene.setCameraMode).toHaveBeenLastCalledWith('LCAM')
+  press(0)
+  mission.frame(.1, 60)
+  expect(scene.render.mock.lastCall![0].t).toBeCloseTo(.1)
+  press(15)
+  expect(root.querySelector<HTMLSelectElement>('[data-speed]')!.value).toBe('2')
+  press(2)
+  expect(root.querySelector<HTMLElement>('.lunar-hud')!.dataset.clean).toBe('true')
+  press(2)
+  bindings.setXbox('Y', 'toggleMute')
+  press(3)
+  expect(root.querySelector('.lunar-sound button')!.getAttribute('aria-pressed')).toBe('true')
+  bindings.setXbox('Y', 'rewind15s')
+  press(3)
+  expect(scene.render.mock.lastCall![0].t).toBe(0)
+  bindings.setXbox('Y', 'toggleHelp')
+  press(3)
+  expect(shared.handleGamepadAction).toHaveBeenCalledWith('toggleHelp')
+  bindings.setXbox('Y', 'toggleDecisionLog')
+  press(3)
+  expect(mission.cameraInput.getContext()).toBe('overlay')
+  expect(key('ArrowLeft')).toBe(false)
+  press(11)
+  expect(scene.resetView).toHaveBeenCalledTimes(2)
+  press(1)
+  expect(mission.cameraInput.getContext()).toBe('SIMULATION')
+  bindings.setXbox('Y', 'resetFlight')
+  press(3)
+  expect(mission.cameraInput.getContext()).toBe('confirmReset')
+  press(1)
+  expect(onFlight).toHaveBeenCalledOnce()
+  press(3)
+  press(0)
+  expect(onFlight).toHaveBeenCalledTimes(2)
+})
+
 it('支持键盘和画布双击，输入框、原生按钮、对话框、大厅及释放后不抢占按键', () => {
   const { root, viewport, mission, config, scene, bindings, onFlight } = mountMission()
   const canvas = document.createElement('canvas')
@@ -286,10 +370,8 @@ it('支持键盘和画布双击，输入框、原生按钮、对话框、大厅�
     expect(key(String(i + 1))).toBe(true)
     expect(scene.setCameraMode).toHaveBeenLastCalledWith(mode)
   }
-  key('0')
-  key('Home')
   canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-  expect(scene.resetView).toHaveBeenCalledTimes(3)
+  expect(scene.resetView).toHaveBeenCalledOnce()
   key('f')
   const control = root.querySelector<HTMLElement>('.lunar-flight-control')!
   expect(control.hidden).toBe(false)
@@ -323,7 +405,7 @@ it('支持键盘和画布双击，输入框、原生按钮、对话框、大厅�
   expect(key(' ')).toBe(false)
   mission.dispose()
   canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
-  expect(scene.resetView).toHaveBeenCalledTimes(3)
+  expect(scene.resetView).toHaveBeenCalledOnce()
 })
 
 it('悬停默认手动，1× 自定义闹钟、自动观察跳过和暂停时按墙钟过期的提示均生效', () => {

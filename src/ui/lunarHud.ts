@@ -3,6 +3,7 @@ import { computeLunarCommLink } from '@/core/lunar/lunarRelay'
 import { LUNAR_FULL_DESCENT } from '@/core/lunar/lunarConstants'
 import { isOrbitalLunarProfile, type LunarProfileId, type LunarRenderFrame, type LunarSimConfig } from '@/core/lunar/types'
 import { RAD } from '@/core/math'
+import { lunarCameraStage } from '@/render/lunar/lunarCameras'
 import { type BilingualText, bi, onLocaleChange } from '@/i18n'
 import type { TimelineAlarm } from '@/sim/alarmClock'
 import type { AutoWarpSnapshot } from '@/sim/autoWarp'
@@ -105,6 +106,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   let latestAutoWarp: AutoWarpSnapshot | undefined
   let fps = 0, camera = 0, previousTime = -1
   let lastProfile: LunarProfileId | undefined
+  let cameraStage: ReturnType<typeof lunarCameraStage> | undefined
   let availableSpeeds: readonly number[] = []
   let collapsed = false
   const visibility = createHudVisibility(false, renderVisibility, bindings)
@@ -560,7 +562,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
         const expand = !narrow?.matches && open
         if (!userTouched.has(panel) && panel.open !== expand) panel.open = expand
       }
-      cameraInset.update(orbital, frame.sphericalAltitudeM ?? frame.altitudeM, frame.ascent ? frame.phase : undefined, frame.rendezvous, frame.profile === 'CE5_FULL_MISSION')
+      cameraInset.update(orbital, frame.sphericalAltitudeM ?? frame.altitudeM, frame.ascent ? frame.phase : undefined, frame.rendezvous)
     }
     const expanded = String(!dock.element.hidden && dock.element.open)
     dockToggle.setAttribute('aria-pressed', expanded)
@@ -664,7 +666,9 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     }
     play.disabled = Boolean(outcome)
     const nextModes = rv ? DOCKING_CAMERAS : frame.ascent ? ASCENT_CAMERAS : CAMERAS
-    if (config.profile !== lastProfile || modes !== nextModes) {
+    const nextStage = lunarCameraStage(frame)
+    if (config.profile !== lastProfile || cameraStage !== nextStage) {
+      cameraStage = nextStage
       lastProfile = config.profile
       updateVehicle(stack)
       const ascending = !!frame.ascent
@@ -776,6 +780,8 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   renderVisibility()
   return {
     element, selectCamera, closeTransient, cameraInset,
+    get cameraStage() { return cameraStage },
+    confirmReset() { if (restart.element.open) accept.click() },
     get ghosts() { return compare.ghosts },
     handleShortcut(action: KeyboardAction): boolean {
       if (action === 'toggleCleanView') { visibility.setClean(!visibility.clean); return true }
@@ -785,6 +791,8 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       else switch (action) {
         case 'togglePause': if (!flight?.outcome) callbacks.onTogglePause(); break
         case 'step': if (!flight?.outcome) callbacks.onStep(); break
+        case 'rewind15s': if (flight) callbacks.onRewind(Math.max(0, flight.state.t - 15)); break
+        case 'toggleMute': sound[0].mute.click(); break
         case 'resetFlight': requestRestart(); break
         case 'resetView':
         case 'resetViewAlt': callbacks.onResetView(); break

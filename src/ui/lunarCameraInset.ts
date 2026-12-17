@@ -1,12 +1,14 @@
 import type { LunarPhase, LunarRendezvous } from '@/core/lunar/types'
 import { clamp } from '@/core/math'
 import { bi } from '@/i18n'
+import { dockingProjection, LUNAR_LENS_LIMITS } from '@/render/lunar/lunarCameras'
 import type { LunarInsetCameraMode, LunarOrbitInsetAngles } from '@/render/lunar/lunarSceneController'
 import { broadcastButton as button, numberText } from './broadcastUi'
 import { ChevronDown, createIcon } from './icons'
 import { bindLocale, el, setText } from './localizedDom'
 
-const INITIAL_ANGLES = { azimuth: -0.48, elevation: 0.28, zoom: 1 }
+const INITIAL_ANGLES = { azimuth: 0, elevation: 0, zoom: 1 }
+const ORBIT_ANGLES = { azimuth: -.48, elevation: .28, zoom: 1 }
 
 export function createLunarCameraInset() {
   const element = el('details', 'tw2-pip lunar-camera-inset')
@@ -45,32 +47,35 @@ export function createLunarCameraInset() {
   let mode: LunarInsetCameraMode = 'LCAM'
   let altitude = 0
   let manual = false
-  let adjustableLcam = false
   let pointer: { id: number; x: number; y: number } | undefined
   function label() {
     overlay.hidden = mode !== 'DOCKING_OPTICAL'
     caption.hidden = !overlay.hidden
     setText(caption, mode === 'PAD_LOOKBACK' ? bi('着陆器回望 · 拖动旋转', 'PAD · Drag to rotate')
       : mode === 'ORBIT_3D' ? bi('3D ORBIT · 拖动旋转', '3D ORBIT · Drag to rotate')
-      : 'LCAM · ALT ' + (altitude >= 1000 ? numberText(altitude / 1000, 1) + ' km' : numberText(altitude, 1) + ' m'))
+      : 'LCAM · ' + (altitude >= 1000 ? numberText(altitude / 1000, 1) + ' km' : numberText(altitude, 1) + ' m')
+        + bi(' · 拖动或滚轮微调，双击复位', ' · Drag/scroll · Double-click to reset'))
   }
+  function reset() { Object.assign(angles, mode === 'ORBIT_3D' ? ORBIT_ANGLES : INITIAL_ANGLES) }
   function select(next: LunarInsetCameraMode, user = true) {
     manual = user
     mode = next
     pointer = undefined
-    const movable = mode !== 'LCAM' || adjustableLcam
+    reset()
     for (const item of [lcam, pad, optical, moon]) item.setAttribute('aria-pressed', String(item.dataset.mode === mode))
-    canvas.tabIndex = movable ? 0 : -1
-    bindLocale(canvas, movable ? ['拖动或按方向键旋转，双击或按 Home 复位', 'Drag or use arrow keys to rotate. Double-click or press Home to reset.']
-      : ['机载下视 LCAM', 'LCAM'], 'aria-label')
+    canvas.tabIndex = 0
+    bindLocale(canvas, mode === 'LCAM'
+      ? ['机载下视 LCAM，拖动或按方向键微调，滚轮变焦，双击或按 Home 复位', 'LCAM. Drag or use arrow keys to aim. Scroll to zoom. Double-click or press Home to reset.']
+      : ['拖动或按方向键旋转，滚轮变焦，双击或按 Home 复位', 'Drag or use arrow keys to rotate. Scroll to zoom. Double-click or press Home to reset.'], 'aria-label')
     label()
   }
   function rotate(x: number, y: number) {
-    angles.azimuth = (angles.azimuth - x) % (2 * Math.PI)
-    angles.elevation = clamp(angles.elevation + y, -1.45, 1.45)
+    const limit = mode === 'LCAM' || mode === 'DOCKING_OPTICAL' ? LUNAR_LENS_LIMITS[mode].angle : undefined
+    angles.azimuth = limit ? clamp(angles.azimuth - x, -limit, limit) : (angles.azimuth - x) % (2 * Math.PI)
+    angles.elevation = clamp(angles.elevation + y, -(limit ?? 1.45), limit ?? 1.45)
   }
   canvas.onpointerdown = event => {
-    if (canvas.tabIndex < 0 || event.button !== 0 || pointer) return
+    if (event.button !== 0 || pointer) return
     canvas.setPointerCapture(event.pointerId)
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
   }
@@ -81,20 +86,19 @@ export function createLunarCameraInset() {
     pointer.y = event.clientY
   }
   canvas.onwheel = event => {
-    if (canvas.tabIndex < 0) return
     event.preventDefault()
-    angles.zoom = clamp((angles.zoom ?? 1) * Math.exp(clamp(event.deltaY, -160, 160) * .0035), .5, 1.4)
+    const limits = mode === 'LCAM' || mode === 'DOCKING_OPTICAL' ? LUNAR_LENS_LIMITS[mode] : undefined
+    angles.zoom = clamp((angles.zoom ?? 1) * Math.exp(clamp(event.deltaY, -160, 160) * .0035), limits?.minZoom ?? .5, limits?.maxZoom ?? 1.4)
   }
   canvas.onlostpointercapture = () => { pointer = undefined }
-  canvas.ondblclick = () => { if (canvas.tabIndex === 0) Object.assign(angles, INITIAL_ANGLES) }
+  canvas.ondblclick = reset
   canvas.onkeydown = event => {
-    if (canvas.tabIndex < 0) return
     switch (event.key) {
       case 'ArrowLeft': rotate(-.12, 0); break
       case 'ArrowRight': rotate(.12, 0); break
       case 'ArrowUp': rotate(0, .12); break
       case 'ArrowDown': rotate(0, -.12); break
-      case 'Home': Object.assign(angles, INITIAL_ANGLES); break
+      case 'Home': reset(); break
       default: return
     }
     event.preventDefault()
@@ -104,16 +108,17 @@ export function createLunarCameraInset() {
     element, canvas, angles,
     get mode() { return mode },
     get visible() { return element.open && !element.hidden && intersecting },
-    update(orbital: boolean, altitudeM: number, ascentPhase?: LunarPhase, rv?: LunarRendezvous, fullMission = false) {
+    drawOptical(rv: LunarRendezvous) {
+      if (mode === 'DOCKING_OPTICAL') drawOptical(overlay, rv, angles.zoom ?? 1, angles.azimuth, angles.elevation)
+    },
+    update(orbital: boolean, altitudeM: number, ascentPhase?: LunarPhase, rv?: LunarRendezvous) {
       const ascent = !!ascentPhase
       const docking = !!rv && rv.stage !== 'FAR_PHASING'
       const hideLcam = ascent || !!rv
-      if (ascent === pad.hidden || docking === optical.hidden || hideLcam !== lcam.hidden || adjustableLcam !== fullMission) {
-        adjustableLcam = fullMission
+      if (ascent === pad.hidden || docking === optical.hidden || hideLcam !== lcam.hidden) {
         lcam.hidden = hideLcam
         optical.hidden = !docking
         pad.hidden = !ascent
-        Object.assign(angles, INITIAL_ANGLES)
         select(rv ? docking ? 'DOCKING_OPTICAL' : 'ORBIT_3D' : ascent ? 'PAD_LOOKBACK' : 'LCAM', false)
       }
       if (ascent && !manual) {
@@ -121,7 +126,6 @@ export function createLunarCameraInset() {
         const next = ascentPhase === 'ASCENT_ORBIT_INSERT' || ascentPhase === 'ASCENT_COAST' ? 'ORBIT_3D' : 'PAD_LOOKBACK'
         if (mode !== next) select(next, false)
       }
-      if (rv && mode === 'DOCKING_OPTICAL') drawOptical(overlay, rv, angles.zoom ?? 1)
       altitude = altitudeM
       moon.disabled = !orbital
       if (!orbital && mode !== 'LCAM') select('LCAM')
@@ -131,16 +135,18 @@ export function createLunarCameraInset() {
   }
 }
 
-function drawOptical(canvas: HTMLCanvasElement, rv: LunarRendezvous, zoom: number) {
+function drawOptical(canvas: HTMLCanvasElement, rv: LunarRendezvous, zoom: number, yaw: number, pitch: number) {
   if (typeof CanvasRenderingContext2D === 'undefined') return
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const w = canvas.width, h = canvas.height
   ctx.clearRect(0, 0, w, h)
   ctx.save()
-  ctx.translate(w / 2, h / 2)
-  const scale = h / (2 * Math.max(1.35, 1 + rv.lateralErrorM, Math.min(5.6, rv.rangeM * .16)) * zoom)
-  const x = -rv.relativePosition.y * scale, y = -rv.relativePosition.z * scale
+  const { axisX, axisY, axisDepth, targetX, targetY, tanHalfFov } = dockingProjection(rv, zoom, yaw, pitch, w / h)
+  const focal = h / (2 * tanHalfFov)
+  const tolerance = .12 * focal / axisDepth
+  const x = (targetX - axisX) * focal, y = (targetY - axisY) * focal
+  ctx.translate(w / 2 + axisX * focal, h / 2 + axisY * focal)
   ctx.strokeStyle = '#91f2d6'
   ctx.lineWidth = .85
   ctx.beginPath()
@@ -155,8 +161,8 @@ function drawOptical(canvas: HTMLCanvasElement, rv: LunarRendezvous, zoom: numbe
   ctx.lineTo(70, 0)
   ctx.moveTo(0, -70)
   ctx.lineTo(0, 70)
-  ctx.moveTo(scale * .12, 0)
-  ctx.arc(0, 0, scale * .12, 0, 2 * Math.PI)
+  ctx.moveTo(tolerance, 0)
+  ctx.arc(0, 0, tolerance, 0, 2 * Math.PI)
   ctx.stroke()
   ctx.strokeStyle = rv.lateralErrorM <= .12 ? '#66ffc0' : '#ffc055'
   ctx.lineWidth = 1.6

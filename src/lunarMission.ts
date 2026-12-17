@@ -1,10 +1,12 @@
 import { createLunarAudio } from '@/audio/lunarAudio'
-import { matchKeyboard, usesNativeActivation, type KeybindingStore } from '@/app/keybindings'
+import type { CameraInputContext, CameraInputUi } from '@/app/cameraInput'
+import { matchKeyboard, usesNativeActivation, type KeybindingStore, type XboxAction } from '@/app/keybindings'
 import { TIMING } from '@/core/constants'
 import { Q } from '@/core/math'
 import { LUNAR_ASCENT } from '@/core/lunar/lunarConstants'
 import { isOrbitalLunarProfile, type LunarSimConfig } from '@/core/lunar/types'
 import type { LunarSceneController } from '@/render/lunar'
+import { lunarCameraStage } from '@/render/lunar/lunarCameras'
 import { advanceToAlarm, AlarmClock } from '@/sim/alarmClock'
 import { AutoWarp } from '@/sim/autoWarp'
 import { createLunarSimulation, LUNAR_PHYSICS_DT } from '@/sim/lunarSimulation'
@@ -22,6 +24,7 @@ export function createLunarMission(
   viewport: HTMLElement, scene: LunarSceneController, initial: LunarSimConfig,
   onHome: () => void, onFlight: () => void, onConfigApplied: (config: LunarSimConfig) => void,
   onToggleQuality: () => void, onDisclaimer: (trigger: HTMLElement) => void, bindings: KeybindingStore,
+  shared: Pick<CameraInputUi, 'dismissOverlay' | 'handleGamepadAction'>,
 ) {
   let simulation = createLunarSimulation(initial)
   const audio = createLunarAudio()
@@ -168,7 +171,7 @@ export function createLunarMission(
   viewport.parentElement!.append(hud.element, batch.element, editor.element)
   scene.setTerrain(simulation.terrain)
 
-  function draw(force = false) {
+  function draw(force = false, wallDt?: number) {
     const frame = simulation.frame
     if (flying) {
       if (simulation.paused) audio.silence(true)
@@ -177,23 +180,25 @@ export function createLunarMission(
         ascent: frame.ascent, rendezvous: frame.rendezvous, sampling: frame.sampling, mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle, legCompression: frame.legCompression,
         verticalSpeed: simulation.state.touchdown?.verticalSpeed ?? simulation.state.velocity.z,
       })
-      scene.render({ ...frame, trajectory: simulation.telemetry })
-      if (force || frame.t - lastHudTime >= 0.095 || simulation.outcome && frame.t !== lastHudTime) {
+      if (force || hud.cameraStage !== lunarCameraStage(frame) || frame.t - lastHudTime >= 0.095 || simulation.outcome && frame.t !== lastHudTime) {
         const snapshot = warp.snapshot
         const display = pendingWatchRate === undefined || pendingWatchRate === snapshot.config.watchRate ? snapshot
           : { ...snapshot, config: { ...snapshot.config, watchRate: pendingWatchRate } }
         hud.update(simulation, frame, fps, display, clock.alarms, alert?.text)
         lastHudTime = frame.t
       }
+      scene.render({ ...frame, trajectory: simulation.telemetry }, wallDt)
       const inset = hud.cameraInset
-      if (inset.visible) scene.renderCameraInset(inset.canvas, inset.mode, inset.angles)
+      if (inset.visible && scene.renderCameraInset(inset.canvas, inset.mode, inset.angles) && frame.rendezvous) {
+        inset.drawOptical(frame.rendezvous)
+      }
     } else {
       const x = -3, y = 5, height = 1.28
       scene.render({ ...frame, ascent: undefined, rendezvous: undefined, position: { x, y, z: simulation.terrain.heightAt(x, y) + height },
         ...(isOrbitalLunarProfile(frame.profile) ? { profile: undefined, referenceOrbits: undefined, attitude: Q.identity(), sphericalAltitudeM: height,
           opticalScan: undefined, opticalScanStartedAt: undefined, coarseHazardMap: undefined, coarseTarget: undefined } : {}),
         altitudeM: height, sampling: undefined, mainThrottle: 0, gammaCutoff: undefined, scan: undefined, scanStartedAt: undefined, hazardMap: undefined,
-        target: undefined, plannedPath: [], plannedPathBreaks: undefined, legCompression: [0, 0, 0, 0], rcsThrottle: { x: 0, y: 0, z: 0 } })
+        target: undefined, plannedPath: [], plannedPathBreaks: undefined, legCompression: [0, 0, 0, 0], rcsThrottle: { x: 0, y: 0, z: 0 } }, wallDt)
     }
   }
 
@@ -245,17 +250,53 @@ export function createLunarMission(
     draw(true)
   }
 
+  function dismissOverlay() {
+    const dialog = document.querySelector('dialog[open]')
+    if (dialog === editor.element) editor.dismiss()
+    else if (dialog === batch.element) batch.dismiss()
+    else if (dialog && !hud.element.contains(dialog)) shared.dismissOverlay()
+    else return hud.closeTransient()
+    return true
+  }
+
+  const cameraInput = {
+    getContext(target?: EventTarget | null): CameraInputContext {
+      if (!flying || viewport.closest('[inert]')) return 'blocked'
+      const dialog = document.querySelector('dialog[open]')
+      if (dialog) return dialog.classList.contains('ui-reset-confirm') ? 'confirmReset' : 'overlay'
+      const focus = target instanceof Element ? target : document.activeElement
+      return focus?.closest('input, textarea, select, [contenteditable="true"], .lunar-camera-inset canvas') ? 'blocked' : 'SIMULATION'
+    },
+    applyViewInput(yaw: number, pitch: number, zoom: number) { scene.applyViewInput(yaw, pitch, zoom) },
+    resetView() { scene.resetView() },
+    togglePlayback() { audio.unlock(); hud.handleShortcut('togglePause') },
+    cycleCamera(dir: -1 | 1) { hud.handleShortcut(dir > 0 ? 'nextCamera' : 'prevCamera') },
+    toggleCleanView() { hud.handleShortcut('toggleCleanView') },
+    stepTimeScale(dir: -1 | 1) { hud.handleShortcut(dir > 0 ? 'speedUp' : 'speedDown') },
+    dismissOverlay, confirmReset: hud.confirmReset,
+    handleGamepadAction(action: XboxAction) {
+      const dialog = document.querySelector('dialog[open]')
+      if (action === 'dismissOrBack') dismissOverlay()
+      else if (action === 'toggleHelp') {
+        if (!dialog || dialog.classList.contains('ui-help-modal')) shared.handleGamepadAction(action)
+      } else if (action === 'toggleDecisionLog') {
+        if (!dialog || dialog.classList.contains('lunar-decision-modal')) hud.handleShortcut(action)
+      } else if (!dialog && (action === 'rewind15s' || action === 'resetFlight' || action === 'toggleMute')) {
+        hud.handleShortcut(action)
+      }
+    },
+  }
+
   function keyDown(event: KeyboardEvent) {
     if (!flying || event.defaultPrevented || event.repeat || event.isComposing || viewport.closest('[inert]')) return
     const dialog = document.querySelector('dialog[open]')
     const action = matchKeyboard(event, bindings.current.keyboard)
     if (event.key === 'Escape') {
-      if (dialog === editor.element) { editor.dismiss(); event.preventDefault(); return }
-      if (dialog === batch.element) { batch.dismiss(); event.preventDefault(); return }
-      if ((!dialog || hud.element.contains(dialog)) && hud.closeTransient()) event.preventDefault()
+      if (dismissOverlay()) event.preventDefault()
       return
     }
-    if (usesNativeActivation(event)) return
+    // 持续视角键和两种复位键由共享 cameraInput 独占。
+    if (usesNativeActivation(event) || action === 'resetView' || action === 'resetViewAlt') return
     const target = event.target
     if (target instanceof Element) {
       const editing = target.closest('input, textarea, select, [contenteditable="true"]')
@@ -276,7 +317,7 @@ export function createLunarMission(
   viewport.addEventListener('dblclick', resetView)
 
   return {
-    scene, start, home, prepare,
+    scene, start, home, prepare, cameraInput,
     defaults: defaultLunarSimConfig,
     openBatch(config: LunarSimConfig) { batch.open(config, document.activeElement instanceof HTMLElement ? document.activeElement : undefined) },
     frame(wallDt: number, currentFps: number) {
@@ -301,7 +342,7 @@ export function createLunarMission(
         }
         if (simulation.outcome) warp.reset()
       }
-      draw(refresh)
+      draw(refresh, wallDt)
     },
     dispose() {
       window.removeEventListener('click', unlockAudio, true)

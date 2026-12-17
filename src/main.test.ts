@@ -68,7 +68,8 @@ vi.mock('@/render/asteroid', async importOriginal => {
 })
 const lunarScene = vi.hoisted(() => ({
   render: vi.fn(), renderCameraInset: vi.fn(), dispose: vi.fn(), resize: vi.fn(), reset: vi.fn(),
-  setCameraMode: vi.fn(), setQuality: vi.fn(), setTerrain: vi.fn(),
+  setCameraMode: vi.fn(), setQuality: vi.fn(), setTerrain: vi.fn(), setReducedMotion: vi.fn(),
+  applyViewInput: vi.fn(), resetView: vi.fn(),
 }))
 const createLunarScene = vi.hoisted(() => vi.fn())
 vi.mock('@/render/lunar', () => ({ createLunarSceneController: createLunarScene }))
@@ -1508,6 +1509,16 @@ it('月球域懒加载场景，大厅确认布障后直接运行，退出时交�
   expect(lunarScene.renderCameraInset).toHaveBeenCalledWith(get('.lunar-camera-inset canvas'), 'LCAM', expect.anything())
   window.dispatchEvent(new KeyboardEvent('keydown', { key: '2' }))
   expect(lunarScene.setCameraMode).toHaveBeenLastCalledWith('LCAM')
+  expect(lunarScene.setReducedMotion).toHaveBeenCalledWith(false)
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home' }))
+  expect(lunarScene.resetView).toHaveBeenCalledOnce()
+  renderFrame()
+  expect(lunarScene.render.mock.lastCall![1]).toBe(0)
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+  renderFrame(50)
+  window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp' }))
+  expect(lunarScene.applyViewInput).toHaveBeenCalledWith(0, .05, 0)
+  expect(lunarScene.render.mock.lastCall![1]).toBe(.05)
   get<HTMLButtonElement>('.lunar-top [aria-label="免责声明"]').click()
   expect(get<HTMLDialogElement>('.ui-disclaimer-modal').open).toBe(true)
   get<HTMLButtonElement>('.ui-disclaimer-modal .ui-info-modal__close').click()
