@@ -50,7 +50,9 @@ export class LunarSceneController {
   private frame?: LunarRenderFrame
   private readonly insetCamera = new THREE.PerspectiveCamera()
   private inset?: { target: THREE.WebGLRenderTarget; pixels: Uint8Array; image: ImageData }
-  private lastInset?: LunarOrbitInsetAngles & { mode: LunarInsetCameraMode; time: number }
+  private lastInset?: LunarOrbitInsetAngles & Pick<LunarRenderFrame, 't' | 'phase' | 'vehicle'> & {
+    mode: LunarInsetCameraMode; time: number; width: number; height: number
+  }
   private trajectoryVisible = true
   private readonly circular = new THREE.LineLoop(new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({ color: 0x82cfff, transparent: true, opacity: .62, depthWrite: false, toneMapped: false }))
@@ -185,10 +187,17 @@ export class LunarSceneController {
     const frame = this.frame
     if (!frame || !canvas.isConnected || !canvas.clientWidth || !canvas.clientHeight) return false
     const time = performance.now(), last = this.lastInset
-    if (last?.mode === mode && last.azimuth === angles.azimuth && last.elevation === angles.elevation && last.zoom === angles.zoom && time - last.time < 80) return false
+    const { width, height } = canvas
+    const { t, phase, vehicle } = frame
+    if (last?.mode === mode && last.phase === phase && last.vehicle === vehicle && last.width === width && last.height === height
+      && last.azimuth === angles.azimuth && last.elevation === angles.elevation && last.zoom === angles.zoom
+      && (last.t === t || time - last.time < 33)) return false
     const drawing = canvas.getContext('2d')
     if (!drawing) return false
-    const { width, height } = canvas
+    if (this.inset && (this.inset.target.width !== width || this.inset.target.height !== height)) {
+      this.inset.target.dispose()
+      this.inset = undefined
+    }
     const { target, pixels, image } = this.inset ??= {
       target: new THREE.WebGLRenderTarget(width, height, { colorSpace: THREE.SRGBColorSpace }),
       pixels: new Uint8Array(width * height * 4), image: drawing.createImageData(width, height),
@@ -261,7 +270,7 @@ export class LunarSceneController {
       image.data.set(pixels.subarray(row * stride, (row + 1) * stride), (height - 1 - row) * stride)
     }
     drawing.putImageData(image, 0, 0)
-    this.lastInset = { mode, time, ...angles }
+    this.lastInset = { mode, time, t, phase, vehicle, width, height, ...angles }
     return true
   }
 

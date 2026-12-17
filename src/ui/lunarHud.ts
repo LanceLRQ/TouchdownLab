@@ -3,7 +3,7 @@ import { computeLunarCommLink } from '@/core/lunar/lunarRelay'
 import { LUNAR_FULL_DESCENT } from '@/core/lunar/lunarConstants'
 import { isOrbitalLunarProfile, type LunarProfileId, type LunarRenderFrame, type LunarSimConfig } from '@/core/lunar/types'
 import { RAD } from '@/core/math'
-import { lunarCameraStage } from '@/render/lunar/lunarCameras'
+import { lunarCameraStage, type LunarCameraMode } from '@/render/lunar/lunarCameras'
 import { type BilingualText, bi, onLocaleChange } from '@/i18n'
 import type { TimelineAlarm } from '@/sim/alarmClock'
 import type { AutoWarpSnapshot } from '@/sim/autoWarp'
@@ -135,7 +135,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   const singlePanel = window.matchMedia?.('(max-width: 980px)')
   const narrow = window.matchMedia?.('(max-width: 720px), (max-height: 540px)')
   const orbitInset = createLunarOrbitInset()
-  const cameraInset = createLunarCameraInset()
+  const cameraInset = createLunarCameraInset(onSwapCamera)
   const dock = createLunarHazardDock(id + '-dock', false, () => {
     visibility.setVisible('drawer', true)
     drawer.openAnalysis()
@@ -346,6 +346,14 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     camera = index
     for (const group of cameraButtons) group.forEach((b, i) => b.setAttribute('aria-pressed', String(i === index)))
     callbacks.onCameraChange(modes[index][0])
+  }
+  let swappedCamera = 0
+  function onSwapCamera(next: LunarCameraMode) {
+    const previous = modes[camera][0]
+    const index = previous === next ? swappedCamera : modes.findIndex(([mode]) => mode === next)
+    swappedCamera = camera
+    selectCamera(index === camera ? 0 : index)
+    return previous
   }
   const viewButtons: { trail: HTMLButtonElement; hda: HTMLButtonElement }[] = []
   function createViewOptions(engineering: boolean) {
@@ -682,6 +690,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       result.lastElementChild!.replaceWith(readings)
       refreshLocalized(readings)
       modes = nextModes
+      swappedCamera = 0
       if (camera !== 0) selectCamera(0)
       cameraButtons.forEach((buttons, group) => buttons.forEach((b, index) => {
         const entry = modes[index]
@@ -843,6 +852,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       refresh(force)
     },
     clearTransient() {
+      swappedCamera = 0
       for (const dialog of dialogs) dialog.close()
       for (const menu of menus) menu.open = false
       arc.closePopover()

@@ -21,8 +21,8 @@ export const LUNAR_LENS_LIMITS = {
   DOCKING_OPTICAL: { angle: .25, minZoom: .35, maxZoom: 2 },
 }
 
-const neutral = { yaw: 0, pitch: 0, zoom: 1 }
-const { clamp, lerp } = THREE.MathUtils
+const neutral = { yaw: 0, pitch: 0, zoom: 1, panX: 0, panY: 0, panZ: 0 }
+const { clamp, lerp, smoothstep } = THREE.MathUtils
 
 class ViewOffset {
   private readonly target = { ...neutral }
@@ -47,6 +47,28 @@ class ViewOffset {
     t.zoom = clamp(t.zoom * Math.exp(zoom), this.minZoom, this.maxZoom)
   }
 
+  pan(x: number, y: number, z = 0) {
+    this.target.panX += x
+    this.target.panY += y
+    this.target.panZ += z
+  }
+
+  limitPan(x: number, y?: number) {
+    for (const view of [this.target, this.current]) {
+      if (y !== undefined) {
+        view.panX = clamp(view.panX, -x, x)
+        view.panY = clamp(view.panY, -y, y)
+      } else {
+        const length = Math.hypot(view.panX, view.panY, view.panZ)
+        if (length > x) {
+          view.panX *= x / length
+          view.panY *= x / length
+          view.panZ *= x / length
+        }
+      }
+    }
+  }
+
   // 轨道臂长与仰角随构图变化，输入时也使用最近一帧的边界，避免反向拖动出现死区。
   setBounds(minPitch: number, maxPitch: number, minZoom: number, maxZoom: number) {
     this.minPitch = minPitch
@@ -66,6 +88,9 @@ class ViewOffset {
     const delta = t.yaw - c.yaw
     c.yaw += Math.atan2(Math.sin(delta), Math.cos(delta)) * rotation
     c.pitch = lerp(c.pitch, t.pitch, rotation)
+    c.panX = lerp(c.panX, t.panX, rotation)
+    c.panY = lerp(c.panY, t.panY, rotation)
+    c.panZ = lerp(c.panZ, t.panZ, rotation)
     if (c.zoom !== t.zoom) c.zoom = Math.exp(lerp(Math.log(c.zoom), Math.log(t.zoom), 1 - Math.exp(-dt / .08)))
     return c
   }
@@ -164,15 +189,23 @@ export class LunarCameraRig {
   private readonly pad = perspective(46, false)
   private readonly heatmap = new THREE.OrthographicCamera(-32, 32, 32, -32, 0.1, 300)
   private readonly listeners = new AbortController()
-  private pointer?: { id: number; x: number; y: number }
+  private readonly pointers = new Map<number, { x: number; y: number }>()
+  private panning = false
+  private panScale = 0
+  private globeBlend = 0
+  private samplingTime?: number
+  private samplingManual = false
+  private followManual = false
+  private wideReduction = 0
   private reducedMotion = false
-  private stage?: ReturnType<typeof lunarCameraStage>
+  private stage?: ReturnType<typeof lunarCameraStage> | 'sampling'
   private previous?: THREE.PerspectiveCamera
   private readonly lastAnchor = new THREE.Vector3()
   private transition?: { position: THREE.Vector3; rotation: THREE.Quaternion; fov: number; elapsed: number }
   private readonly offsets = {
     LCAM: new ViewOffset(LUNAR_LENS_LIMITS.LCAM),
     FOLLOW: new ViewOffset(),
+    HEATMAP: new ViewOffset(),
     SURFACE: new ViewOffset(),
     DOCKING_OPTICAL: new ViewOffset(LUNAR_LENS_LIMITS.DOCKING_OPTICAL),
     PAD_LOOKBACK: new ViewOffset(),
@@ -182,6 +215,7 @@ export class LunarCameraRig {
   private readonly radialUp = new THREE.Vector3()
   private readonly highFollow = new THREE.Vector3()
   private readonly lcamLook = new THREE.Vector3()
+  private readonly panShift = new THREE.Vector3()
   private readonly cameras = {
     DOCKING_OPTICAL: this.optical, PAD_LOOKBACK: this.pad, FOLLOW: this.follow, LCAM: this.lcam, HEATMAP: this.heatmap, SURFACE: this.surface, ORBIT: this.orbit,
   }
@@ -198,25 +232,46 @@ export class LunarCameraRig {
   constructor(private readonly model: Pick<Change4Model, 'getLandingCameraPose'>, private readonly element?: HTMLElement) {
     this.heatmap.up.set(0, 0, -1)
     this.heatmap.layers.enable(LUNAR_HDA_LAYER)
+    this.offsets.HEATMAP.setBounds(0, 0, .25, 1.5)
     this.offsets.PAD_LOOKBACK.setBounds(-.25, .5, .35, 2)
     if (!element) return
     const { signal } = this.listeners
+    element.addEventListener('contextmenu', event => {
+      if (this.canPan && this.acceptsInput(event)) event.preventDefault()
+    }, { signal })
     element.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || this.pointer || !this.acceptsInput(event)) return
-      this.pointer = { id: event.pointerId, x: event.clientX, y: event.clientY }
+      if (!this.acceptsInput(event) || this.pointers.size >= 2 || (this.pointers.size && event.pointerType !== 'touch')) return
+      const pan = event.button === 1 || event.button === 2 || (event.button === 0 && event.shiftKey)
+      if (event.button !== 0 && !(pan && this.canPan)) return
+      this.panning = this.mode === 'HEATMAP' || (pan && this.canPan)
+      if (this.panning) event.preventDefault()
+      this.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
       element.setPointerCapture(event.pointerId)
     }, { signal })
     element.addEventListener('pointermove', event => {
-      const drag = this.pointer
-      if (!drag || drag.id !== event.pointerId) return
-      const scale = 2 * Math.PI / this.getActiveCameras()[0].viewport.height
-      this.applyViewInput((event.clientX - drag.x) * scale, (event.clientY - drag.y) * scale, 0)
+      const drag = this.pointers.get(event.pointerId)
+      if (!drag) return
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y
+      if (!dx && !dy) return
+      if (this.pointers.size === 2) {
+        const [a, b] = this.pointers.values()
+        const other = a === drag ? b : a
+        const prev = Math.hypot(drag.x - other.x, drag.y - other.y)
+        const next = Math.hypot(event.clientX - other.x, event.clientY - other.y)
+        if (prev && next) this.applyViewInput(0, 0, Math.log(prev / next))
+        this.pan(dx / 2, dy / 2)
+      } else if (this.panning) {
+        this.pan(dx, dy)
+      } else {
+        const scale = 2 * Math.PI / this.getActiveCameras()[0].viewport.height
+        this.applyViewInput(dx * scale, dy * scale, 0)
+      }
       drag.x = event.clientX
       drag.y = event.clientY
     }, { signal })
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
       element.addEventListener(type, event => {
-        if (event.pointerId === this.pointer?.id) this.endDrag()
+        this.endDrag(event.pointerId)
       }, { signal })
     }
     element.addEventListener('wheel', event => {
@@ -228,14 +283,43 @@ export class LunarCameraRig {
   }
 
   private get offset() {
-    if (this.mode === 'HEATMAP') return
     return this.offsets[this.mode === 'SPLIT' ? 'FOLLOW' : this.mode]
   }
 
-  applyViewInput(yawDeltaRad: number, pitchDeltaRad: number, zoomDelta: number): void {
-    if (!this.offset) return
+  private get canPan() {
+    return this.mode === 'HEATMAP' || this.mode === 'FOLLOW' || this.mode === 'SPLIT'
+      || this.mode === 'ORBIT' && this.globeBlend < 1
+  }
+
+  private takeControl() {
     this.transition = undefined
-    this.offset.apply(yawDeltaRad, pitchDeltaRad, zoomDelta)
+    if (this.samplingTime !== undefined) this.samplingManual = true
+    if (this.offset === this.offsets.FOLLOW) this.followManual = true
+  }
+
+  private pan(dx: number, dy: number) {
+    if (!this.canPan) return
+    this.takeControl()
+    // 拖动时把屏幕位移转成世界位移，随后旋转仍绕新焦点。
+    const shift = this.panShift.set(-dx * this.panScale, dy * this.panScale, 0)
+    if (this.mode !== 'HEATMAP') shift.applyQuaternion(this.getActiveCameras()[0].camera.quaternion)
+    this.offset.pan(shift.x, shift.y, shift.z)
+  }
+
+  private panCamera(camera: THREE.PerspectiveCamera, offset: typeof neutral, distance: number, fov: number) {
+    this.panScale = 2 * distance * Math.tan(fov * Math.PI / 360) / this.getActiveCameras()[0].viewport.height
+    this.panShift.set(offset.panX, offset.panY, offset.panZ)
+    this.target.add(this.panShift)
+    camera.position.add(this.panShift)
+  }
+
+  applyViewInput(yawDeltaRad: number, pitchDeltaRad: number, zoomDelta: number): void {
+    if (!yawDeltaRad && !pitchDeltaRad && !zoomDelta) return
+    this.takeControl()
+    if (this.mode === 'HEATMAP') {
+      this.offset.pan(yawDeltaRad * this.heatmap.top, pitchDeltaRad * this.heatmap.top)
+      this.offset.apply(0, 0, zoomDelta)
+    } else this.offset.apply(yawDeltaRad, pitchDeltaRad, zoomDelta)
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -244,16 +328,18 @@ export class LunarCameraRig {
   }
 
   private acceptsInput(event: MouseEvent): boolean {
-    if (this.mode !== 'SPLIT') return !!this.offset
+    if (this.mode !== 'SPLIT') return true
     const rect = this.element!.getBoundingClientRect()
     return event.clientX - rect.left < (rect.width || this.full.width) * this.left.width / this.full.width
       && event.clientY - rect.top < (rect.height || this.full.height) * this.left.height / this.full.height
   }
 
-  private endDrag(): void {
-    const drag = this.pointer
-    this.pointer = undefined
-    if (drag && this.element?.hasPointerCapture(drag.id)) this.element.releasePointerCapture(drag.id)
+  private endDrag(pointerId?: number): void {
+    for (const id of this.pointers.keys()) {
+      if (pointerId !== undefined && pointerId !== id) continue
+      this.pointers.delete(id)
+      if (this.element?.hasPointerCapture(id)) this.element.releasePointerCapture(id)
+    }
   }
 
   setMode(mode: LunarCameraMode): void {
@@ -298,17 +384,32 @@ export class LunarCameraRig {
   }
 
   update(frame: LunarRenderFrame, terrain: Pick<TerrainField, 'heightAt'>, anchor = new THREE.Vector3(), showingGhosts = false, wallDt = 0): void {
-    const stage = lunarCameraStage(frame)
+    const stage = frame.sampling ? 'sampling' : lunarCameraStage(frame)
     if (this.stage && this.stage !== stage) {
       this.offsets.FOLLOW.reset(true)
+      this.offsets.ORBIT.limitPan(0)
+      this.offsets.HEATMAP.limitPan(0)
+      this.followManual = false
+      this.wideReduction = 0
+      this.endDrag()
       this.transition = undefined
     }
     this.stage = stage
     const dt = this.reducedMotion ? 0 : wallDt
     const range = lunarCameraRange(frame)
-    const globe = this.mode === 'ORBIT' && range.fullDescent && range.altitude > 6000
-    this.updatePose(frame, terrain, anchor, showingGhosts, dt, range, globe)
-    const camera = globe || this.mode === 'SPLIT' || this.mode === 'HEATMAP' ? undefined : this.cameras[this.mode]
+    this.globeBlend = this.mode === 'ORBIT' && range.fullDescent ? smoothstep(range.altitude, 4000, 15000) : 0
+    const sample = frame.sampling
+    if (!sample) {
+      this.samplingTime = undefined
+      this.samplingManual = false
+    } else if (!this.samplingManual) {
+      const seconds = sample.stage === 'DRILL' ? sample.progress * 30 : sample.stage === 'SCOOP' ? 10 + 14 * sample.armProgress
+        : sample.stage === 'FLAG' ? 24 + sample.flagProgress : 25
+      this.samplingTime = dt > 0 && this.samplingTime !== undefined
+        ? lerp(this.samplingTime, seconds, 1 - Math.exp(-dt / .12)) : seconds
+    }
+    this.updatePose(frame, terrain, anchor, showingGhosts, dt, range)
+    const camera = this.globeBlend > 0 || this.mode === 'SPLIT' || this.mode === 'HEATMAP' ? undefined : this.cameras[this.mode]
     this.previous = camera
     this.lastAnchor.copy(anchor)
     const from = this.transition
@@ -326,8 +427,28 @@ export class LunarCameraRig {
     camera.updateProjectionMatrix()
   }
 
+  private aimSampling(t: number, attitude: LunarRenderFrame['attitude'], arm: THREE.Vector3) {
+    const drill = smoothstep(t, 0, 3), scoop = smoothstep(t, 8, 13)
+    const lift = smoothstep(t, 15, 19), deliver = smoothstep(t, 19, 23)
+    const flag = smoothstep(t, 21, 24.4)
+    // Y 向上。钻杆在 (-1.4, .47, -.38)，臂从 -Z 侧抬升，展旗正面方位为 -2.36。
+    const rotation = new THREE.Quaternion(attitude.x, attitude.z, -attitude.y, attitude.w)
+    const centre = this.highFollow.set(lerp(-1.4, -.3, scoop), -.35 + .48 * scoop + .96 * lift,
+      lerp(-.38, -2.15 + 1.4 * deliver, scoop)).lerp(this.panShift.set(-.6, 1, .58), flag)
+    this.target.addScaledVector(centre.applyQuaternion(rotation), drill)
+    this.target.y -= .88 * drill
+    const bearing = lerp(-1.86 - .17 * scoop - .15 * lift, -2.36, flag)
+    const elevation = lerp(.15 + .13 * scoop + .24 * lift, .14, smoothstep(t, 23, 25))
+    const distance = lerp(4.2 + 3.5 * scoop, 10.8, flag)
+    const width = lerp(2.2 + 5 * scoop, 10.2, flag)
+    arm.lerp(centre.setFromSphericalCoords(Math.max(distance, width / this.follow.aspect), Math.PI / 2 - elevation, bearing)
+      .applyQuaternion(rotation), drill)
+    this.follow.up.lerp(centre.set(0, 1, 0).applyQuaternion(rotation), drill).normalize()
+  }
+
   private updatePose(frame: LunarRenderFrame, terrain: Pick<TerrainField, 'heightAt'>, anchor: THREE.Vector3,
-    showingGhosts: boolean, dt: number, range: ReturnType<typeof lunarCameraRange>, globe: boolean) {
+    showingGhosts: boolean, dt: number, range: ReturnType<typeof lunarCameraRange>) {
+    const globeBlend = this.globeBlend
     const rv = frame.rendezvous
     if (rv && this.mode === 'DOCKING_OPTICAL') {
       const offset = this.offsets.DOCKING_OPTICAL.update(dt)
@@ -336,12 +457,14 @@ export class LunarCameraRig {
     }
     if (rv && this.mode === 'FOLLOW' && rv.stage !== 'FAR_PHASING') {
       this.offsets.FOLLOW.setBounds(-1.42, 1.1, .45, 6)
-      const offset = this.offsets.FOLLOW.update(dt)
       const q = rv.orbiterAttitude
       const orientation = new THREE.Quaternion(q.x, q.z, -q.y, q.w)
       const approach = THREE.MathUtils.smoothstep(rv.rangeM, 0, 18)
       const wide = THREE.MathUtils.smoothstep(rv.rangeM, 0, 2)
-      const distance = (3.6 + 9 * wide + 2 * approach) * offset.zoom * Math.max(1, 1.35 / this.follow.aspect)
+      const base = (3.6 + 9 * wide + 2 * approach) * Math.max(1, 1.35 / this.follow.aspect)
+      this.offsets.FOLLOW.limitPan(Math.min(.85 * base, 25))
+      const offset = this.offsets.FOLLOW.update(dt)
+      const distance = base * offset.zoom
       const portrait = 1 - THREE.MathUtils.smoothstep(this.follow.aspect, .45, 1.45)
       const bearing = offset.yaw - .16 - (.98 + .29 * portrait) * approach
       // At contact look between claws 0 and 1 to keep the moving canister in view.
@@ -352,10 +475,11 @@ export class LunarCameraRig {
       this.follow.position.set(Math.sin(elevation), Math.cos(elevation) * Math.sin(bearing), Math.cos(elevation) * Math.cos(bearing))
         .applyQuaternion(orientation).multiplyScalar(distance).add(this.target)
       this.follow.up.set(1, 0, 0).applyQuaternion(orientation)
-      this.follow.lookAt(this.target)
       this.follow.near = .03
       this.follow.far = 6_000_000
       this.follow.fov = 45
+      this.panCamera(this.follow, offset, distance, this.follow.fov)
+      this.follow.lookAt(this.target)
       this.follow.updateProjectionMatrix()
       return
     }
@@ -367,6 +491,7 @@ export class LunarCameraRig {
     const { x, y, z } = frame.position
     const radius = MOON_BODY.equatorialRadius
     const { fullDescent, altitude, high, orbital, near, far } = range
+    const orbitFov = globeBlend > 0 ? lerp(43, THREE.MathUtils.radToDeg(2 * Math.atan(.11 / Math.min(1, this.orbit.aspect))), globeBlend) : 43
     let focusHeight = altitude
     const stack = frame.vehicle === 'CHANGE5'
     this.target.set(x, z + (frame.ascent ? .36 : stack ? .88 : .42), -y).sub(anchor)
@@ -387,8 +512,11 @@ export class LunarCameraRig {
         this.follow.up.lerp(this.radialUp, high).normalize()
       }
       // Pull away continuously during pitch-up to frame both the exposure and its ground footprint.
-      const wide = fullDescent && !frame.ascent ? (1 - THREE.MathUtils.smoothstep(altitude, 2400, 5500))
-        * THREE.MathUtils.smoothstep(altitude, 110, 450) : 0
+      const exit = clamp((altitude - 110) / 340, 0, 1)
+      const envelope = exit ** 3 * (10 - 15 * exit + 6 * exit ** 2)
+      this.wideReduction = lerp(this.wideReduction, this.followManual ? .25 : 0, dt > 0 ? 1 - Math.exp(-dt / .35) : 1)
+      const wide = fullDescent && !frame.ascent ? (1 - smoothstep(altitude, 2400, 5500))
+        * envelope * (1 - this.wideReduction) : 0
       this.follow.position.x -= 0.66 * altitude * wide
       this.follow.position.y += 0.44 * altitude * wide
       this.follow.position.z -= 1.42 * altitude * wide
@@ -408,12 +536,7 @@ export class LunarCameraRig {
       this.surface.position.lerp(this.highFollow, high)
     }
     if (this.mode === 'ORBIT') {
-      if (globe) {
-        // A long lens normal to the orbit keeps the 15 km perilune outside the apparent lunar limb.
-        this.target.set(0, -radius, 0).sub(anchor)
-        this.orbit.position.set(0, 0, -20_000_000)
-      } else this.orbit.position.set(-5.7, 1.8, -6.2)
-      this.orbit.position.add(this.target)
+      this.orbit.position.set(-5.7, 1.8, -6.2).add(this.target)
     }
     const mode = this.mode === 'SPLIT' ? 'FOLLOW' : this.mode
     if (mode === 'FOLLOW' || mode === 'ORBIT' || mode === 'SURFACE') {
@@ -421,21 +544,50 @@ export class LunarCameraRig {
       // 每帧在默认取景的切平面上叠加用户输入，锚点平移不会累积到视角。
       const arm = camera.position.sub(this.target)
       // Keep the extended arm and raised flag in both narrow and split views.
-      if (stack && !globe && this.mode !== 'SURFACE') arm.multiplyScalar(Math.max(1.08, 1.55 / camera.aspect))
+      if (stack && this.mode !== 'SURFACE') arm.multiplyScalar(Math.max(1.08, 1.55 / camera.aspect))
+      if (this.mode === 'FOLLOW' && this.samplingTime !== undefined) {
+        this.aimSampling(this.samplingTime, frame.attitude, arm)
+        focusHeight = altitude + this.target.y + anchor.y - z
+      }
+      const localDist = arm.length()
+      if (globeBlend > 0) {
+        // A long lens normal to the orbit keeps the 15 km perilune outside the apparent lunar limb.
+        const length = Math.exp(lerp(Math.log(localDist), Math.log(20_000_000), globeBlend))
+        arm.normalize().lerp(this.highFollow.set(0, 0, -1), globeBlend).setLength(length)
+      }
       const base = arm.length(), vertical = arm.dot(camera.up)
       const elevation = Math.asin(THREE.MathUtils.clamp(vertical / base, -1, 1))
       const limit = Math.PI / 2 - .005
-      const max = globe ? 45_000_000 : Math.max(120, 4 * base, 15 * altitude * orbital)
-      this.offsets[mode].setBounds(-limit - elevation, limit - elevation, (globe ? radius + 150_000 : 3.8) / base, max / base)
+      const localMax = Math.max(120, 4 * localDist, 15 * altitude * orbital)
+      const max = Math.exp(lerp(Math.log(localMax), Math.log(45_000_000), globeBlend))
+      const min = Math.exp(lerp(Math.log(2.1), Math.log(radius + 150_000), globeBlend))
+      this.offsets[mode].setBounds(-limit - elevation, limit - elevation, min / base, max / base)
+      this.offsets[mode].limitPan(Math.min(.85 * base, 25) * (1 - globeBlend))
       const offset = this.offsets[mode].update(dt)
       const distance = base * offset.zoom
+      if (globeBlend > 0) {
+        // 对数拉远的前半程臂长仍只有几十米。按基准臂长推迟焦点下沉，避免穿过月面。
+        const centre = this.highFollow.set(0, -radius, 0).sub(anchor)
+        this.target.lerp(centre, globeBlend * smoothstep(base, 0, 2 * radius))
+      }
       // 广角时焦点已下移，沿当地法线最多下降到焦点下方的月面切平面。
-      const floor = globe ? -distance : Math.min(3, focusHeight * .003) - focusHeight
+      const floor = lerp(Math.min(3, focusHeight * .003) - focusHeight, -distance, globeBlend)
       const lift = Math.max(distance * Math.sin(elevation + offset.pitch), floor)
       arm.addScaledVector(camera.up, -vertical).applyAxisAngle(camera.up, offset.yaw)
         .setLength(Math.sqrt(distance ** 2 - lift ** 2)).addScaledVector(camera.up, lift).add(this.target)
+      if (mode !== 'SURFACE') this.panCamera(camera, offset, distance, mode === 'FOLLOW' ? 43 + 9 * high : orbitFov)
+      if (globeBlend > 0 && globeBlend < 1) {
+        const radial = this.panShift.copy(arm).sub(this.highFollow)
+        if (radial.length() < radius + 1) arm.copy(radial.setLength(radius + 1)).add(this.highFollow)
+      }
+      // 偏心特写绕到焦点背面时，2.1 m 的臂长不再保证相机位于机身外。
+      if (frame.sampling || offset.panX || offset.panY || offset.panZ) {
+        const body = this.highFollow.set(x, z, -y).sub(anchor)
+        const delta = this.panShift.copy(arm).sub(body)
+        if (delta.length() < 1.21) arm.copy(delta.setLength(1.21)).add(body)
+      }
       const east = arm.x + anchor.x, north = -arm.z - anchor.z
-      if (!globe && arm.y + anchor.y > -radius && Math.max(Math.abs(east), Math.abs(north)) <= LUNAR_HORIZON_EDGE_M) {
+      if (globeBlend < 1 && arm.y + anchor.y > -radius && Math.max(Math.abs(east), Math.abs(north)) <= LUNAR_HORIZON_EDGE_M) {
         arm.y = Math.max(arm.y, horizonHeight(terrain, east, north) + .5 - anchor.y)
       }
       camera.lookAt(this.target)
@@ -471,13 +623,17 @@ export class LunarCameraRig {
       const spacing = source?.spacingM ?? 1
       const width = grid?.width ?? optical?.resolution ?? 59
       const height = grid?.height ?? optical?.resolution ?? 59
-      const east = source ? source.originX + (width - 1) * spacing / 2 : 0
-      const north = source ? source.originY + (height - 1) * spacing / 2 : 0
       const spanX = (width - (source && coarse ? 0 : 1)) * spacing
       const spanY = (height - (source && coarse ? 0 : 1)) * spacing
+      const ghosts = showingGhosts && !coarse
+      this.offsets.HEATMAP.limitPan(ghosts ? 35 : spanX / 2, ghosts ? 35 : spanY / 2)
+      const offset = this.offsets.HEATMAP.update(dt)
+      const east = (source ? source.originX + (width - 1) * spacing / 2 : 0) + offset.panX
+      const north = (source ? source.originY + (height - 1) * spacing / 2 : 0) + offset.panY
       const ground = terrain.heightAt(east, north)
       const aspect = this.full.width / this.full.height
-      const halfH = showingGhosts && !coarse ? 35 * Math.max(1, 1 / aspect) : Math.max(spanX / aspect, spanY) * 0.59
+      const halfH = (ghosts ? 35 * Math.max(1, 1 / aspect) : Math.max(spanX / aspect, spanY) * .59) * offset.zoom
+      this.panScale = 2 * halfH / this.full.height
       this.heatmap.left = -(this.heatmap.right = aspect * halfH)
       this.heatmap.bottom = -(this.heatmap.top = halfH)
       this.heatmap.position.set(east, ground + (showingGhosts ? 225 : 150), -north).sub(anchor)
@@ -486,10 +642,9 @@ export class LunarCameraRig {
     }
     for (const { camera } of this.getActiveCameras()) {
       if (!(camera instanceof THREE.PerspectiveCamera)) continue
-      const fov = globe ? THREE.MathUtils.radToDeg(2 * Math.atan(.11 / Math.min(1, camera.aspect)))
-        : camera === this.follow ? 43 + 9 * high : camera === this.lcam ? (56 - 12 * high) * lcamZoom : camera === this.orbit ? 43 : 39
-      const clipNear = globe ? 1000 : near
-      const clipFar = globe ? this.orbit.position.distanceTo(this.target) + 2_100_000 : far
+      const fov = camera === this.follow ? 43 + 9 * high : camera === this.lcam ? (56 - 12 * high) * lcamZoom : camera === this.orbit ? orbitFov : 39
+      const clipNear = lerp(near, 1000, smoothstep(globeBlend, .32, .85))
+      const clipFar = globeBlend > 0 ? Math.max(far * (1 - globeBlend), this.orbit.position.distanceTo(this.target) + 2_100_000 * globeBlend) : far
       if (camera.near === clipNear && camera.far === clipFar && camera.fov === fov) continue
       camera.fov = fov
       camera.near = clipNear
@@ -501,6 +656,7 @@ export class LunarCameraRig {
   reset(): void {
     this.endDrag()
     this.transition = undefined
+    this.samplingManual = this.followManual = false
     for (const offset of Object.values(this.offsets)) offset.reset(offset !== this.offset)
   }
 

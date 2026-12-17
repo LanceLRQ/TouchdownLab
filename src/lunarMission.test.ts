@@ -77,6 +77,11 @@ it('画中画仅在飞行中展开且进入视口时跟随主视图刷新', () =
   intersect([{ isIntersecting: true }])
   mission.frame(.1, 60)
   expect(scene.renderCameraInset).toHaveBeenCalledWith(root.querySelector('.lunar-camera-inset canvas'), 'LCAM', expect.anything())
+  const swap = root.querySelector<HTMLButtonElement>('.lunar-camera-inset [aria-label="与主画面互换"]')!
+  swap.click()
+  expect(scene.setCameraMode).toHaveBeenLastCalledWith('LCAM')
+  swap.click()
+  expect(scene.setCameraMode).toHaveBeenLastCalledWith('FOLLOW')
   intersect([{ isIntersecting: false }])
   mission.frame(.1, 60)
   intersect([{ isIntersecting: true }])

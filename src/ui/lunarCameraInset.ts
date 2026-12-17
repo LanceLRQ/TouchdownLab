@@ -1,16 +1,16 @@
 import type { LunarPhase, LunarRendezvous } from '@/core/lunar/types'
 import { clamp } from '@/core/math'
 import { bi } from '@/i18n'
-import { dockingProjection, LUNAR_LENS_LIMITS } from '@/render/lunar/lunarCameras'
+import { dockingProjection, LUNAR_LENS_LIMITS, type LunarCameraMode } from '@/render/lunar/lunarCameras'
 import type { LunarInsetCameraMode, LunarOrbitInsetAngles } from '@/render/lunar/lunarSceneController'
 import { broadcastButton as button, numberText } from './broadcastUi'
-import { ChevronDown, createIcon } from './icons'
+import { ChevronDown, createIcon, Maximize2 } from './icons'
 import { bindLocale, el, setText } from './localizedDom'
 
 const INITIAL_ANGLES = { azimuth: 0, elevation: 0, zoom: 1 }
 const ORBIT_ANGLES = { azimuth: -.48, elevation: .28, zoom: 1 }
 
-export function createLunarCameraInset() {
+export function createLunarCameraInset(onSwapCamera: (next: LunarCameraMode) => LunarCameraMode) {
   const element = el('details', 'tw2-pip lunar-camera-inset')
   const summary = el('summary', 'tw2-pip__summary')
   summary.append(el('span', undefined, ['画中画相机', 'PiP camera']), createIcon(ChevronDown, { size: 13 }))
@@ -18,16 +18,24 @@ export function createLunarCameraInset() {
   modes.setAttribute('role', 'group')
   bindLocale(modes, ['相机模式', 'Camera mode'], 'aria-label')
   const pad = button(['着陆器回望', 'Pad view'], () => select('PAD_LOOKBACK'))
-  pad.dataset.mode = 'PAD_LOOKBACK'
   pad.hidden = true
   const optical = button(['光学靶标', 'Target'], () => select('DOCKING_OPTICAL'))
-  optical.dataset.mode = 'DOCKING_OPTICAL'
   optical.hidden = true
   const lcam = button(['机载下视 LCAM', 'LCAM'], () => select('LCAM'))
   const moon = button(['3D 环月', '3D Moon'], () => select('ORBIT_3D'))
-  lcam.dataset.mode = 'LCAM'
-  moon.dataset.mode = 'ORBIT_3D'
-  modes.append(lcam, pad, optical, moon)
+  const cameras = [['LCAM', lcam], ['PAD_LOOKBACK', pad], ['DOCKING_OPTICAL', optical], ['ORBIT_3D', moon]] as const
+  const swap = button(['与主画面互换', 'Swap with main view'], () => {
+    const previous = onSwapCamera(mode === 'ORBIT_3D' ? 'ORBIT' : mode)
+    const preferred = previous === 'ORBIT' ? 'ORBIT_3D' : previous
+    const available = cameras.filter(([, item]) => !item.hidden && !item.disabled).map(([name]) => name)
+    const next = available.find(name => name === preferred) ?? available.find(name => name !== mode)
+    if (next && next !== mode) select(next)
+  }, Maximize2, true)
+  for (const [name, item] of cameras) {
+    item.dataset.mode = name
+    modes.append(item)
+  }
+  modes.append(swap)
   const canvas = el('canvas')
   canvas.width = 288
   canvas.height = 180
@@ -62,7 +70,7 @@ export function createLunarCameraInset() {
     mode = next
     pointer = undefined
     reset()
-    for (const item of [lcam, pad, optical, moon]) item.setAttribute('aria-pressed', String(item.dataset.mode === mode))
+    for (const [name, item] of cameras) item.setAttribute('aria-pressed', String(name === mode))
     canvas.tabIndex = 0
     bindLocale(canvas, mode === 'LCAM'
       ? ['机载下视 LCAM，拖动或按方向键微调，滚轮变焦，双击或按 Home 复位', 'LCAM. Drag or use arrow keys to aim. Scroll to zoom. Double-click or press Home to reset.']

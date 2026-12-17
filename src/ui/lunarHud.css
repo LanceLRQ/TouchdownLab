@@ -217,9 +217,10 @@
 .lunar-orbit-inset__note { padding: 5px 8px; font: 500 11px/1.35 var(--font-display); text-align: center; text-wrap: balance; color: var(--ink-2); }
 .lunar-orbit-inset__note[data-parking='true'] { color: var(--warn); background: rgb(255 181 74 / .07); }
 .lunar-camera-inset { position: relative; }
-.lunar-camera-inset[open] > summary { width: calc(100% - 158px); white-space: nowrap; }
-.lunar-camera-inset__modes { position: absolute; top: 3px; right: 5px; display: flex; gap: 4px; }
-.lunar-hud .lunar-camera-inset__modes .ui-button { padding: 3px 7px; border-radius: 12px; min-height: 23px; font-size: 10px; letter-spacing: 0; }
+.lunar-camera-inset[open] > summary { width: fit-content; padding-right: 4px; white-space: nowrap; }
+.lunar-camera-inset__modes { position: absolute; top: 3px; right: 5px; display: flex; gap: 3px; }
+.lunar-hud .lunar-camera-inset__modes .ui-button { padding: 3px 4px; border-radius: 12px; min-height: 23px; font-size: 10px; letter-spacing: 0; }
+.lunar-hud .lunar-camera-inset__modes .ui-button--icon-only { min-width: 24px; padding: 2px; }
 .lunar-camera-inset__image { position: relative; }
 .lunar-camera-inset__image canvas { display: block; width: 100%; }
 .lunar-camera-inset .lunar-optical-overlay { position: absolute; inset: 0; pointer-events: none; background: transparent; }

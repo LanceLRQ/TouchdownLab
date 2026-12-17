@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LUNAR_FULL_DESCENT } from '@/core/lunar/lunarConstants'
 import { LUNAR_PROFILES, type LunarProfileId } from '@/core/lunar/types'
 import { aimDockingCamera } from '@/render/lunar/lunarCameras'
+import { LunarSceneController } from '@/render/lunar/lunarSceneController'
+import { ShadowRig } from '@/render/shadowRig'
 import { resetLocaleForTests, setLocale } from '@/i18n'
 import { createLunarSimulation } from '@/sim/lunarSimulation'
 import { defaultLunarSimConfig } from '@/vehicle/change4'
@@ -263,6 +265,91 @@ it('椭圆近月不弹停泊提示，环月小窗独立旋转复位，切回 200
   expect(camera.mode).toBe('LCAM')
   expect(camera.element.open).toBe(true)
   expect(get<HTMLDetailsElement>('.lunar-hazard-dock').open).toBe(true)
+})
+
+it.each([
+  ['CE4_FULL_DESCENT', 'LCAM'],
+  ['CE5_SURFACE_ASCENT', 'PAD_LOOKBACK'],
+  ['CE5_ORBITAL_RENDEZVOUS', 'DOCKING_OPTICAL'],
+] as const)('%s 互换同步主机位、底栏、飞控面板和画中画，避免重复机位', (profile, secondary) => {
+  const { hud, callbacks, get, update } = mount(profile)
+  const swap = get<HTMLButtonElement>('.lunar-camera-inset button[aria-label="与主画面互换"]')
+  expect(swap.title).toBe('与主画面互换')
+  expect(hud.cameraInset.mode).toBe(secondary)
+  function check(main: string, pip: string) {
+    swap.click()
+    update()
+    expect(callbacks.onCameraChange).toHaveBeenLastCalledWith(main)
+    expect(get('.lunar-cameras [aria-pressed="true"]').dataset.camera).toBe(main)
+    expect(get('.ui-controlhud__cameras [aria-pressed="true"]').textContent)
+      .toBe(get('.lunar-cameras [aria-pressed="true"]').textContent)
+    expect(hud.cameraInset.mode).toBe(pip)
+    expect(get('.lunar-camera-inset [aria-pressed="true"]').dataset.mode).toBe(pip)
+  }
+  check(secondary, 'ORBIT_3D')
+  check('ORBIT', secondary)
+  check(secondary, 'ORBIT_3D')
+  get('[data-mode=' + secondary + ']').click()
+  check('ORBIT', secondary)
+  setLocale('en')
+  expect(swap.title).toBe('Swap with main view')
+  expect(swap.getAttribute('aria-label')).toBe(swap.title)
+})
+
+it('只有 LCAM 可用时，再次互换回到原主机位', () => {
+  const { get, hud, click, callbacks } = mount()
+  get('[data-camera=HEATMAP]').click()
+  click('与主画面互换')
+  expect(callbacks.onCameraChange).toHaveBeenLastCalledWith('LCAM')
+  expect(hud.cameraInset.mode).toBe('LCAM')
+  click('与主画面互换')
+  expect(callbacks.onCameraChange).toHaveBeenLastCalledWith('HEATMAP')
+  expect(get('[data-camera=HEATMAP]').getAttribute('aria-pressed')).toBe('true')
+})
+
+it('画中画暂停时跳过渲染和像素回读，拖动或调整大小立即刷新，播放时按 33 ms 节流', () => {
+  const { hud, sim } = mount()
+  const { canvas, angles } = hud.cameraInset
+  const sun = new THREE.DirectionalLight()
+  const renderer = {
+    domElement: document.createElement('canvas'), shadowMap: {}, getRenderTarget: vi.fn(), setRenderTarget: vi.fn(),
+    getActiveCubeFace: vi.fn(), getActiveMipmapLevel: vi.fn(), render: vi.fn(), readRenderTargetPixels: vi.fn(),
+  }
+  const controller = new LunarSceneController({
+    scene: new THREE.Scene(), sun, shadowRig: new ShadowRig(sun, new THREE.Vector3(1, 1, 0)),
+    renderer: renderer as unknown as THREE.WebGLRenderer, setNightMode: vi.fn(), setLightingProfile: vi.fn(),
+    setQuality: vi.fn(), steelEnvironment: vi.fn(), resize: vi.fn(), dispose: vi.fn(),
+  }, { renderViewport: vi.fn(), releaseSlotsFrom: vi.fn(), setQuality: vi.fn(), dispose: vi.fn() })
+  dispose.push(() => controller.dispose())
+  Object.defineProperties(canvas, { clientWidth: { value: 288 }, clientHeight: { value: 180 } })
+  const drawing = { createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: vi.fn() }
+  vi.spyOn(canvas, 'getContext').mockReturnValue(drawing as unknown as CanvasRenderingContext2D)
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+  const draw = () => controller.renderCameraInset(canvas, hud.cameraInset.mode, angles)
+  controller.render(sim.frame)
+  expect(draw()).toBe(true)
+  clock.mockReturnValue(1000)
+  controller.render(sim.frame)
+  expect(draw()).toBe(false)
+  expect(renderer.render).toHaveBeenCalledOnce()
+  expect(renderer.readRenderTargetPixels).toHaveBeenCalledOnce()
+  canvas.setPointerCapture = vi.fn()
+  canvas.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1 }))
+  canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 10 }))
+  expect(draw()).toBe(true)
+  canvas.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 15 }))
+  expect(draw()).toBe(true)
+  canvas.width = 320
+  expect(draw()).toBe(true)
+  expect(renderer.readRenderTargetPixels.mock.lastCall![5]).toHaveLength(320 * 180 * 4)
+  controller.render({ ...sim.frame, t: 1 })
+  clock.mockReturnValue(1032)
+  expect(draw()).toBe(false)
+  clock.mockReturnValue(1033)
+  expect(draw()).toBe(true)
+  controller.render({ ...sim.frame, t: 1, phase: 'MAIN_BRAKING' })
+  expect(draw()).toBe(true)
+  expect(renderer.readRenderTargetPixels).toHaveBeenCalledTimes(6)
 })
 
 it('窄屏默认收起监视小窗，展开工程分析时自动避让', () => {
