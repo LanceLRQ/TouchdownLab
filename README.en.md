@@ -184,7 +184,7 @@ src/
 └── app/        Application bootstrap, routing & state coordination
 ```
 
-`src/` contains **302 TypeScript source files (74,470 lines) and 184 test files (40,045 lines), with 2,309 Vitest tests (2,280 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid and lunar physics and scenes, along with asteroid replay data, load on demand.
+`src/` contains **302 TypeScript source files (75,155 lines) and 184 test files (40,892 lines), with 2,350 Vitest tests (2,321 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid and lunar physics and scenes, along with asteroid replay data, load on demand.
 
 ---
 
