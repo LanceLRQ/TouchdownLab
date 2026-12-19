@@ -295,7 +295,8 @@ export class CloudLayer {
   }
   private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
 
-  constructor() {
+  constructor(sunDirection?: THREE.Vector3) {
+    if (sunDirection) this.uniforms.uCloudSunDirection = { value: sunDirection }
     const geometry = new THREE.BufferGeometry().setAttribute(
       'position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
     )

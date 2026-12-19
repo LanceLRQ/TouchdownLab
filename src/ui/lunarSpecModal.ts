@@ -40,6 +40,10 @@ export function createLunarSpecModal() {
         [['停泊点', 'Hold points'], '5000 → 1000 → 100 → 30 → 18 m'],
         [['K 型三抱爪', 'Three K-type claws'], '1 + 10 + 10 s'],
         [['样品转移', 'Sample transfer'], '626 mm / 1,731 g'],
+      ]], [['半弹道跳跃式再入', 'Skip reentry'], [
+        [['任务剖面', 'Mission profiles'], vehicle.annotation],
+        [['轨返分离 / 再入界面', 'Separation / entry interface'], '5,000 km / 120 km'],
+        [['地球返回', 'Earth return'], ['四子王旗 · 42.30°N 111.30°E', 'Siziwang · 42.30°N 111.30°E']],
       ]]] as const : []),
     ]
     for (const [title, rows] of groups) {

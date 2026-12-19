@@ -27,7 +27,7 @@ import { buildCornRanch, CORN_RANCH_APRON_DROP, CORN_RANCH_SHOULDER_DROP, CORN_R
 import { Linghangzhe } from './linghangzhe'
 import { LC2_APRON_DROP, buildWenchangCommercial } from './wenchangCommercial'
 import { OCEAN_WAVES_GLSL, oceanNormalChunk } from './ocean'
-import { applySiteNightMode } from './siteLighting'
+import { addFloodlight, applySiteNightMode, nightLampMaterial } from './siteLighting'
 import { CLOUD_DENSITY_GLSL, CLOUD_SHADOW_GLSL, CLOUD_UNIFORMS, cloudShadowCoordinates } from './clouds'
 import { WORLD_OFFSET_UNIFORM } from './floatingOrigin'
 import { ATMOSPHERE_SCATTER_GLSL, EARTH_MESH_SINK_M, SKY_MAX_LUMINANCE, SKY_SPACE_COLOR, SUN_DIRECTION } from './sky'
@@ -166,6 +166,7 @@ interface OffshoreFrame {
 }
 
 interface LandPatchSurface {
+  steppe?: true
   center: THREE.Vector3
   siteElevationM: number
   launchDistanceM: number
@@ -232,7 +233,7 @@ export class WorldScenery {
   private readonly starbase: Starbase | null = null
   private readonly jiuquan: JiuquanLaunchComplex | null = null
 
-  constructor(config: WorldSceneryConfig) {
+  constructor(config: WorldSceneryConfig, sunDirection = SUN_DIRECTION) {
     const { launch, target, vehicle } = scenerySites(config)
     const site = config.site ?? (vehicle === 'CZ10B' ? 'WENCHANG' : vehicle === 'NEW_GLENN' ? 'CAPE_LC36' : vehicle === 'NEW_SHEPARD' ? 'CORN_RANCH' : undefined)
     const starbase = site === 'STARBASE'
@@ -278,7 +279,7 @@ export class WorldScenery {
       uLandNoise: this.landNoise,
       uEarthNight: this.earthNight,
       uEarthCenterY: { value: this.earthCenterY },
-      uEarthSunDirection: { value: SUN_DIRECTION },
+      uEarthSunDirection: { value: sunDirection },
       uEarthSpaceColor: { value: SKY_SPACE_COLOR },
       uWorldOffset: WORLD_OFFSET_UNIFORM,
     }
@@ -308,6 +309,11 @@ export class WorldScenery {
     const trench = gobiLaunch && vehicle === 'zhuque3'
       ? LC96B_TRENCH_HALF_SCALE.clone().multiplyScalar(ZHUQUE3_SPEC.diameter) : undefined
     this.buildEarth(origin)
+    if (target.biome === 'steppe_snow') {
+      this.landPatch.steppe = true
+      this.buildSteppePatch()
+      return
+    }
     if (gobiLaunch || this.westTexasDesert) this.buildDesertPatch(this.landPatch, launch, trench)
     else this.buildLandPatch(site, origin)
     if (this.targetGobiPatch) this.buildDesertPatch(this.targetGobiPatch, target)
@@ -484,6 +490,7 @@ export class WorldScenery {
     // 由中心向外渐暗的耀斑形状、整体压在阈值以下。
     material.onBeforeCompile = (shader: THREE.WebGLProgramParametersWithUniforms) => {
       Object.assign(shader.uniforms, this.surfaceAtmosphere, CLOUD_UNIFORMS)
+      if (this.landPatch.steppe) shader.uniforms.uCloudSunDirection = this.surfaceAtmosphere.uEarthSunDirection
       shader.uniforms.uEnuToEcef = { value: enuToEcef }
       shader.uniforms.uEarthWaterMap = earthWaterMap
       shader.uniforms.uEarthSatellite = earthSatellite
@@ -624,6 +631,90 @@ export class WorldScenery {
         earthTextures[1] = texture
         waterMap.dispose()
       })
+    }
+  }
+
+  private buildSteppePatch(): void {
+    const material = new THREE.MeshStandardMaterial({ roughness: .96, transparent: true, fog: false })
+    material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, this.surfaceAtmosphere, CLOUD_UNIFORMS, {
+        uPatchCenter: { value: new THREE.Vector2() }, uPatchRadius: { value: LAND_PATCH_RADIUS },
+        uCloudSunDirection: this.surfaceAtmosphere.uEarthSunDirection,
+      })
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSteppe;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSteppe = position;')
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+          varying vec3 vSteppe;
+          ${LAND_PATCH_NOISE_GLSL}
+          ${CLOUD_DENSITY_GLSL}
+        `)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec2 p = vSteppe.xz;
+          float field = landFbm(p / 380.0, waveFootprint / 380.0);
+          float drifts = landFbm(p * vec2(0.032, 0.09), waveFootprint * 0.09);
+          float tufts = landFbm(p * vec2(2.0, 5.0), waveFootprint * 5.0);
+          float snow = smoothstep(0.47, 0.56, 0.43 * field + 0.42 * drifts + 0.15 * tufts);
+          vec3 grass = mix(vec3(0.21, 0.115, 0.045), vec3(0.57, 0.397, 0.172), tufts);
+          diffuseColor.rgb = mix(grass, vec3(0.78, 0.84, 0.92), snow) * (0.74 + 0.45 * drifts);
+          ${CLOUD_SHADOW_GLSL}
+        `)
+      injectSurfacePatch(shader, 'vSteppe')
+    }
+    const patch = new THREE.Mesh(buildLandPatchGeometry(this.landPatch), material)
+    patch.name = 'steppe-snow'
+    patch.receiveShadow = true
+    patch.renderOrder = SURFACE_PATCH_RENDER_ORDER
+    this.object.add(patch)
+    this.track(patch.geometry, material)
+
+    const target = new THREE.Group()
+    target.name = 'siziwang-target'
+    this.object.add(target)
+    const paint = new THREE.MeshStandardMaterial({ color: 0xe4441b })
+    const cube = new THREE.BoxGeometry()
+    const box = (parent: THREE.Group, mat: THREE.Material, x: number, y: number, z: number, w: number, h: number, d: number) => {
+      const mesh = new THREE.Mesh(cube, mat)
+      mesh.position.set(x, y, z)
+      mesh.scale.set(w, h, d)
+      parent.add(mesh)
+      this.track(cube, mat)
+    }
+    for (const radius of [6, 12]) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(radius - .45, radius, 80), paint)
+      ring.rotation.x = -Math.PI / 2
+      ring.position.y = .04
+      target.add(ring)
+      this.track(ring.geometry, paint)
+    }
+    box(target, paint, 0, .02, 0, 29, .02, .4)
+    box(target, paint, 0, .02, 0, .4, .02, 29)
+    const body = new THREE.MeshStandardMaterial({ color: 0xe6a126 })
+    const dark = new THREE.MeshStandardMaterial({ color: 0x202632 })
+    const lamp = nightLampMaterial(0xffecd0, .2, 12)
+    const beacon = nightLampMaterial(0xff4112, .3, 18)
+    const tyre = new THREE.CylinderGeometry(.48, .48, .32, 16).rotateZ(Math.PI / 2)
+    this.track(tyre, dark)
+    for (const side of [-1, 1]) {
+      const truck = new THREE.Group()
+      truck.name = 'rescue-truck'
+      truck.position.set(side * 22, 0, -14)
+      truck.rotation.y = -side * 1.05
+      this.object.add(truck)
+      box(truck, body, 0, 1, 0, 2.3, .9, 5.6)
+      box(truck, body, 0, 1.98, -.85, 2.25, 1.35, 3.7)
+      box(truck, dark, 0, 1.92, 1.83, 2.16, .84, 1.48)
+      box(truck, body, 0, 2.4, 1.83, 2.21, .14, 1.6)
+      box(truck, beacon, 0, 2.6, 1.8, .88, .24, .35)
+      box(truck, dark, 0, 3.4, -1, .14, 2.4, .14)
+      box(truck, lamp, 0, 4.65, -1, 1.5, .64, .4)
+      for (const x of [-1.1, 1.1]) for (const z of [-1.85, 1.85]) {
+        const wheel = new THREE.Mesh(tyre, dark)
+        wheel.position.set(x, .48, z)
+        truck.add(wheel)
+      }
+      addFloodlight(truck, new THREE.Vector3(0, 4.65, -.75), new THREE.Vector3(0, 0, 26), 6800, .5)
     }
   }
 
@@ -924,6 +1015,9 @@ export function groundEnuZ(distanceM: number, siteElevationM: number, targetElev
  * 布景与仿真共用站点解析。星舰基地的场站模型包含发射台与捕获塔。
  */
 function scenerySites(config: WorldSceneryConfig) {
+  if (config.targetSite?.biome === 'steppe_snow') {
+    return { launch: config.targetSite, target: config.targetSite, vehicle: undefined }
+  }
   const starbase = config.site === 'STARBASE'
   const sites = {
     ...config,
@@ -1005,12 +1099,18 @@ function landPatchHeightAt(patch: LandPatchSurface, x: number, z: number, localD
   const distanceM = Math.hypot(x, z)
   const elevation = simGroundElevation(distanceM, launchDistanceM, siteElevationM, targetElevationM)
   let y = center.y + groundEnuZ(localDistanceM, elevation, siteElevationM)
-  if (patch.gobi) {
+  if (patch.gobi || patch.steppe) {
     const radius = EARTH.equatorialRadius - EARTH_MESH_SINK_M
     const globeY = globeLevelY + Math.sqrt(Math.max(0, (radius - distanceM) * (radius + distanceM))) - EARTH.equatorialRadius
     // LC-96B 附近保持局部水平，随后接入区域曲率，外圈让高程和透明度一同归入底图。
     const regionalY = globeY + EARTH_MESH_SINK_M + elevation
     const edgeWeight = THREE.MathUtils.smoothstep(localDistanceM, LAND_PATCH_RADIUS * 0.6, LAND_PATCH_RADIUS)
+    if (patch.steppe) {
+      // 回收区沿等海拔面，远处缓丘与地块外缘一同回落至解析球。
+      const hills = (14 * Math.sin(x / 840) * Math.cos(z / 930) + 6 * Math.sin((x + z) / 515))
+        * THREE.MathUtils.smoothstep(distanceM, 3200, 6000)
+      return THREE.MathUtils.lerp(regionalY + hills, globeY, edgeWeight)
+    }
     if (patch.cornRanchPadRadius) {
       // 两处设施局部整平。场外沿等海拔曲面，伴飞舱在天然沙地触地。
       const launchGrade = THREE.MathUtils.lerp(y - CORN_RANCH_APRON_DROP, regionalY, THREE.MathUtils.smoothstep(localDistanceM, 70, 110))
@@ -1036,10 +1136,10 @@ function landPatchHeightAt(patch: LandPatchSurface, x: number, z: number, localD
 
 function buildLandPatchGeometry(patch: LandPatchSurface, trench?: THREE.Vector2): THREE.BufferGeometry {
   const { center } = patch
-  const ringCount = patch.gobi ? 42 : LAND_PATCH_RINGS
+  const ringCount = patch.steppe ? 84 : patch.gobi ? 42 : LAND_PATCH_RINGS
   const radii = Array.from({ length: ringCount }, (_, i) => {
     const fraction = (i + 1) / ringCount
-    return (patch.gobi ? fraction * Math.sqrt(fraction) : fraction) * LAND_PATCH_RADIUS
+    return (patch.gobi || patch.steppe ? fraction * Math.sqrt(fraction) : fraction) * LAND_PATCH_RADIUS
   })
   const angles = Array.from({ length: LAND_PATCH_SEGMENTS }, (_, i) => i / LAND_PATCH_SEGMENTS * Math.PI * 2)
   if (patch.cornRanchPadRadius) {

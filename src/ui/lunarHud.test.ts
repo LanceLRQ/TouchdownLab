@@ -34,7 +34,7 @@ function mount(profile: LunarProfileId = 'CE4_HOVER_HDA') {
   const callbacks = {
     onMuted: vi.fn(), onVolume: vi.fn(), onStrategyGhosts: vi.fn(),
     onSkipParking: vi.fn(), onSkipSampling: vi.fn(), onSkipFarPhasing: vi.fn(),
-    onHome: vi.fn(), onTogglePause: vi.fn(), onStep: vi.fn(), onRestart: vi.fn(), onRewind: vi.fn(),
+    onReturnToEarth: vi.fn(), onHome: vi.fn(), onTogglePause: vi.fn(), onStep: vi.fn(), onRestart: vi.fn(), onRewind: vi.fn(),
     onCameraChange: vi.fn(), onResetView: vi.fn(), onSpeed: vi.fn(), onObstacleEditor: vi.fn(),
     onToggleQuality: vi.fn(), onDisclaimer: vi.fn(), onTrajectoryVisible: vi.fn(), onHdaOverlayVisible: vi.fn(),
     onMonteCarlo: vi.fn(), alarms: { add: vi.fn(), toggle: vi.fn(), remove: vi.fn(), restore: vi.fn() },
@@ -752,6 +752,7 @@ it('近程画中画、链路、交会工程读数与顶部结果随阶段及语�
   update()
   const result = get('.lunar-result')
   expect(result.dataset.verdict).toBe('DOCKING_COMPLETE')
+  expect(get('.lunar-return').hidden).toBe(true)
   for (const text of ['对接与样品转移完成', '锁紧 21', '626', '1,731 g', '捕获偏差', '接触速度']) expect(result.textContent).toContain(text)
   setLocale('en')
   expect(result.textContent).toContain('Docking and sample transfer complete')
@@ -779,6 +780,12 @@ it('全流程跨段更新工具和远程导引提示，回退可还原月面仪�
   update()
   expect(callbacks.onCameraChange).toHaveBeenLastCalledWith('FOLLOW')
   expect(hud.cameraInset.mode).toBe('DOCKING_OPTICAL')
+  expect(get('.lunar-return').hidden).toBe(true)
+  sim.stepBy(4000)
+  update()
+  expect(get('.lunar-return').hidden).toBe(false)
+  get('.lunar-return').click()
+  expect(callbacks.onReturnToEarth).toHaveBeenCalledOnce()
   sim.rewindTo(4479)
   update()
   expect(hud.cameraInset.mode).toBe('LCAM')

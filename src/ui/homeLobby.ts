@@ -1,7 +1,8 @@
 import { heavyMissionForRecovery, heavyRecoveryForMission, type MissionModule } from '@/app/missionModules'
 import type { AsteroidProfileId, AsteroidSimConfig } from '@/core/asteroid/types'
-import { lunarVehicleOfProfile, lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
-import { LUNAR_PROFILES, type LunarProfileId, type LunarSimConfig } from '@/core/lunar/types'
+import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import type { SkipReentryConfig } from '@/core/reentry/types'
+import type { LunarSimConfig } from '@/core/lunar/types'
 import type { createLunarLobby } from './lunarLobby'
 import type { createAsteroidLobby } from './asteroidLobby'
 import { bi, CONFIGURE_MISSION_LABEL, type BilingualText } from '@/i18n'
@@ -10,7 +11,7 @@ import type { MissionDomain, MissionId, SimConfig, VehicleId } from '@/types'
 import { createCountryFlag } from './countryFlag'
 import { createUpcomingStage, lobbySvg, vehicleArtwork } from './homeLobbyArtwork'
 import { ASTEROID_PROFILES, ASTEROID_VEHICLE, LOBBY_DOMAINS, LOBBY_FILTERS, LUNAR_PROFILE_DETAILS, LUNAR_VEHICLES, PLANNED, VISIBLE_LOBBY_DOMAINS,
-  type HangarVehicle, type LobbyFilter, type ReadyLobbyDomain } from './homeLobbyDomains'
+  type HangarVehicle, type LobbyFilter, type ReadyLobbyDomain, type LunarLobbyConfig, LUNAR_LOBBY_PROFILES, lobbyVehicleOfProfile } from './homeLobbyDomains'
 import { PROJECT_GITHUB_URL } from './disclaimerModal'
 import {
   ArrowLeft,
@@ -80,7 +81,8 @@ export interface HomeLobbyOptions {
   callbacks: {
     onDomainChange?(domain: ReadyLobbyDomain): void
     onAsteroidProfileChange?(profile: AsteroidProfileId): void
-    onLunarProfileChange?(profile: LunarProfileId): void
+    onLunarProfileChange?(profile: LunarLobbyConfig['profile']): void
+    onSkipReentryConfigChange?(patch: Partial<SkipReentryConfig>): void
     onAsteroidConfigChange?(patch: Partial<AsteroidSimConfig>): void
     onLunarConfigChange?(patch: Partial<LunarSimConfig>): void
     onMissionChange(mission: MissionId): void
@@ -364,7 +366,7 @@ export function createHomeLobby({ model, vehicles, guideButton, disclaimerButton
   }))
   const asteroidRow = createVehicleRow(ASTEROID_VEHICLE, () => {})
   const lunarRows = LOBBY_DOMAINS.LUNAR_LANDING.vehicles.map(vehicle => createVehicleRow(vehicle, () => {
-    if (!lunarConfig || lunarVehicleOfProfile(lunarConfig.profile) !== vehicle.id) {
+    if (!lunarConfig || lobbyVehicleOfProfile(lunarConfig.profile) !== vehicle.id) {
       callbacks.onLunarProfileChange?.(lunarVehicleSpec(vehicle.id).profile)
     } else if (canUseSelection()) setStage('prepare')
   }))
@@ -492,7 +494,7 @@ export function createHomeLobby({ model, vehicles, guideButton, disclaimerButton
   let asteroidConfig: AsteroidSimConfig | null = null
   let asteroidProfile: AsteroidProfileId = 'TW2_SAMPLING'
   let asteroidLobby: ReturnType<typeof createAsteroidLobby> | undefined
-  let lunarConfig: LunarSimConfig | null = null
+  let lunarConfig: LunarLobbyConfig | null = null
   let lunarLobby: ReturnType<typeof createLunarLobby> | undefined
   let loading = false
   let prepareOrigin: HTMLButtonElement | undefined
@@ -776,7 +778,7 @@ export function createHomeLobby({ model, vehicles, guideButton, disclaimerButton
     syncStage()
   }
 
-  async function setLunarConfig(config: LunarSimConfig | null) {
+  async function setLunarConfig(config: LunarLobbyConfig | null) {
     lunarConfig = config
     if (!config && asteroidConfig) return
     sceneDomain = requestedSceneDomain = config ? 'LUNAR_LANDING' : 'EARTH_ROCKET'
@@ -900,16 +902,17 @@ export function createHomeLobby({ model, vehicles, guideButton, disclaimerButton
         callbacks.onAsteroidProfileChange?.(next)
       })
     } else if (domain === 'LUNAR_LANDING') {
-      const selected = lunarConfig?.profile ?? LUNAR_PROFILES[0]
+      const selected = lunarConfig?.profile ?? LUNAR_LOBBY_PROFILES[0]
       const details = LUNAR_PROFILE_DETAILS[selected]
-      const lunar = LUNAR_VEHICLES[lunarVehicleOfProfile(selected)]
+      const lunar = LUNAR_VEHICLES[lobbyVehicleOfProfile(selected)]
       vehicle = lunar
-      site = bi(lunar.site[0], lunar.site[1])
-      coordinates = lunar.coordinates
+      const returning = selected === 'CE5_SKIP_REENTRY'
+      site = returning ? bi('内蒙古 · 四子王旗', 'Siziwang · Inner Mongolia') : bi(lunar.site[0], lunar.site[1])
+      coordinates = returning ? '42.30°N · 111.30°E' : lunar.coordinates
       specsText = bi(lunar.summary[0], lunar.summary[1])
       target = bi(...details.description)
       profile = bi(...details.label)
-      syncProfiles(LUNAR_PROFILES.filter(id => lunarVehicleOfProfile(id) === lunar.id).map(id => ({ id, label: bi(...LUNAR_PROFILE_DETAILS[id].label) })), selected,
+      syncProfiles(LUNAR_LOBBY_PROFILES.filter(id => lobbyVehicleOfProfile(id) === lunar.id).map(id => ({ id, label: bi(...LUNAR_PROFILE_DETAILS[id].label) })), selected,
         next => { if (next !== lunarConfig?.profile) callbacks.onLunarProfileChange?.(next) })
     } else {
       const planned = plannedSelection.MARS_EDL

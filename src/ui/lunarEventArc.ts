@@ -1,7 +1,7 @@
 import { LUNAR_ASCENT, LUNAR_FULL_DESCENT, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
 import type { LunarPhase } from '@/core/lunar/types'
 import { lunarPhaseLabel, LUNAR_PHASE_LABELS, type LunarSimulation } from '@/sim/lunarSimulation'
-import { approachPlan } from '@/guidance/lunar/rendezvousGuidance'
+import { lunarApproachTiming } from '@/sim/lunarWarp'
 import { clamp } from '@/core/math'
 import { bi, type BilingualText } from '@/i18n'
 import { ARC, arcPoint, computeMinGap, computeTargetWindow, lowPassStep, pickShownLabels, thetaOf } from './eventArcGeometry'
@@ -64,15 +64,14 @@ export function lunarTimeline(flight: Flight) {
   let phases = stack ? STACK_DESCENT : DESCENT
   if (schedule.approachStartS !== undefined) {
     const { approachStartS, launchS = 0, farStartS = 0 } = schedule
-    const plan = approachPlan(schedule.startM ?? 100)
-    const contact = approachStartS + plan.contactS
+    const { finalCapture, contact, sampleTransfer, complete } = lunarApproachTiming(approachStartS, schedule.startM)
     phases = stack ? FULL : LOR
     Object.assign(estimates, {
       ASCENT_PREFLIGHT: launchS, ASCENT_VERTICAL: launchS + LUNAR_ASCENT.ignitionS,
       ASCENT_PITCH_TURN: launchS + LUNAR_ASCENT.turnS, ASCENT_ORBIT_INSERT: launchS + LUNAR_ASCENT.insertionS,
       ASCENT_COAST: farStartS - LUNAR_ASCENT.coastS, LOR_FAR_PHASING: farStartS,
-      LOR_APPROACH: approachStartS, LOR_FINAL_CAPTURE: approachStartS + plan.holds.at(-1)!.departS,
-      LOR_CLAW_LOCK: contact, LOR_SAMPLE_TRANSFER: contact + 21, MISSION_COMPLETE: contact + 33,
+      LOR_APPROACH: approachStartS, LOR_FINAL_CAPTURE: finalCapture,
+      LOR_CLAW_LOCK: contact, LOR_SAMPLE_TRANSFER: sampleTransfer, MISSION_COMPLETE: complete,
     })
   }
   let eta = state.t

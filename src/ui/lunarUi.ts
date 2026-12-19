@@ -8,6 +8,7 @@ export interface LunarHudCallbacks {
   onVolume(volume: number): void
   onStrategyGhosts(ghosts: readonly LunarStrategyGhost[]): void
   onHome(): void
+  onReturnToEarth?(): void
   onTogglePause(): void
   onStep(): void
   onSkipParking(): void

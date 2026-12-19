@@ -60,7 +60,7 @@ import { createDisclaimerModal } from './disclaimerModal'
 import { createVehicleSpecModal } from './vehicleSpecModal'
 import { createHudVisibility } from './hudVisibility'
 import type { AsteroidSimConfig } from '@/core/asteroid/types'
-import type { LunarSimConfig } from '@/core/lunar/types'
+import type { LunarLobbyConfig } from './homeLobbyDomains'
 import { createHomeLobby, type HomeLobbyModel, type HomeLobbyOptions, type SolveStatus, type ViewPreferences } from './homeLobby'
 import {
   Activity,
@@ -202,6 +202,7 @@ export interface UiRoot {
    * createRenderer 挂载 canvas。这样布局只有一处实现，不会 UI 与渲染各画一半。
    */
   readonly preferences: Readonly<ViewPreferences>
+  toggleNightMode(): void
   toggleQuality(): void
   readonly viewportElement: HTMLElement
   readonly cameraInput: CameraInputUi
@@ -215,7 +216,7 @@ export interface UiRoot {
   setContextLost(lost: boolean): void
   setSceneFading(fading: boolean): void
   setAsteroidConfig(config: AsteroidSimConfig | null): Promise<void>
-  setLunarConfig(config: LunarSimConfig | null): Promise<void>
+  setLunarConfig(config: LunarLobbyConfig | null): Promise<void>
   setLobbyLoading(loading: boolean, mission?: MissionId, error?: BilingualText): void
   setSolveStatus(status: SolveStatus | null): void
   openMonteCarlo(): void
@@ -1569,6 +1570,7 @@ export function createUi(
   return {
     viewportElement,
     get preferences() { return preferences },
+    toggleNightMode: () => onNightModeChange(!preferences.night),
     toggleQuality: () => onRenderQualityChange(preferences.quality === 'high' ? 'balanced' : 'high'),
     cameraInput: {
       getContext(target) {

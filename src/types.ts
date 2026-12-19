@@ -524,7 +524,7 @@ export interface GeodeticSite {
 }
 
 export interface Site extends GeodeticSite {
-  readonly biome: 'coastal' | 'gobi_desert' | 'west_texas_desert'
+  readonly biome: 'coastal' | 'gobi_desert' | 'west_texas_desert' | 'steppe_snow'
   readonly padShape?: 'circle' | 'square' | 'ship' | 'tower'
   /** 圆坪半径、方坪半边长、船舶半宽或塔台半宽 (m)。 */
   readonly padHalfSize?: number

@@ -451,7 +451,11 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   const retry = button(['重新模拟', 'Run again'], () => requestRestart(retry))
   const obstacles = button(['布放障碍再测', 'Test with obstacles'], () => callbacks.onObstacleEditor(obstacles))
   for (const item of [resultLog, retry, obstacles]) item.setAttribute('aria-haspopup', 'dialog')
-  resultActions.append(alternate, retry, button(['回退复盘', 'Review approach'], () => {
+  const returnButton = button(['月地返回与再入', 'Return to Earth'], () => callbacks.onReturnToEarth?.())
+  returnButton.classList.add('ui-button--primary', 'lunar-return')
+  returnButton.append(' →')
+  returnButton.hidden = true
+  resultActions.append(returnButton, alternate, retry, button(['回退复盘', 'Review approach'], () => {
     if (!flight?.outcome) return
     if (frame.rendezvous) return callbacks.onRewind(Math.max(0, (flight.events.find(e => e.code === 'CLAW_CAPTURE')?.t ?? frame.t) - 15))
     if (frame.ascent) return callbacks.onRewind(Math.max(0, (flight.estimatedSchedule.ascentCutoffS ?? frame.t) - 15))
@@ -742,6 +746,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
       visibility.setVisible('controlHud', false)
       visibility.setVisible('leftTelemetry', false)
     }
+    returnButton.hidden = config.profile !== 'CE5_FULL_MISSION' || outcome !== 'DOCKING_COMPLETE'
     result.hidden = !outcome || visibility.clean
     if (outcome) {
       result.dataset.verdict = outcome

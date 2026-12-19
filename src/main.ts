@@ -5,9 +5,11 @@ import { MISSION_MODULES, missionLobbyModel } from '@/app/missionModules'
 import type { AsteroidProfileId, AsteroidSimConfig } from '@/core/asteroid/types'
 import type { LunarSimConfig } from '@/core/lunar/types'
 import { lunarVehicleOfProfile } from '@/core/lunar/lunarVehicles'
+import type { SkipReentryConfig } from '@/core/reentry/types'
+import type { createSkipReentryMission } from './skipReentryMission'
 import type { createLunarMission } from './lunarMission'
 import type { createAsteroidMission } from './asteroidMission'
-import { DEFAULT_LUNAR_MISSION, isAsteroidProfile, isLunarProfile, type RoutedMission, pickRandomHomeMission, readViewLocation, rememberHomeMission, viewHash, type AppView } from '@/app/viewState'
+import { DEFAULT_LUNAR_MISSION, SKIP_REENTRY_PROFILE, isSkipReentryProfile, isAsteroidProfile, isLunarProfile, type RoutedMission, pickRandomHomeMission, readViewLocation, rememberHomeMission, viewHash, type AppView } from '@/app/viewState'
 import { createRocketAudio, type RocketAudioFrame } from '@/audio'
 import { BoosterSonicBoomTracker } from '@/audio/acoustics'
 import type { BilingualText } from '@/i18n'
@@ -57,7 +59,7 @@ const initialLocation = readViewLocation(initialHash)
 let booting = true
 let homeStorage: Storage | undefined
 try { homeStorage = window.sessionStorage } catch { /* Storage can be disabled. */ }
-const initialMission = isAsteroidProfile(initialLocation.mission) || isLunarProfile(initialLocation.mission) ? 'CZ10B_NET_CATCH'
+const initialMission = isAsteroidProfile(initialLocation.mission) || isLunarProfile(initialLocation.mission) || isSkipReentryProfile(initialLocation.mission) ? 'CZ10B_NET_CATCH'
   : initialLocation.mission ?? pickRandomHomeMission(homeStorage)
 let view: AppView = 'HOME'
 let config = missionConfig(initialMission)
@@ -93,6 +95,8 @@ let renderer: Renderer | undefined
 let asteroid: ReturnType<typeof createAsteroidMission> | undefined
 let lunar: ReturnType<typeof createLunarMission> | undefined
 let lunarDraft: LunarSimConfig | undefined
+let skipReentry: ReturnType<typeof createSkipReentryMission> | undefined
+let skipDraft: SkipReentryConfig | undefined
 let asteroidProfile: AsteroidProfileId = 'TW2_SAMPLING'
 const asteroidDrafts = new Map<AsteroidProfileId, AsteroidSimConfig>()
 let domainRevision = 0
@@ -109,7 +113,7 @@ const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
 
 function writeHash(replace = false): void {
   if (booting) return
-  const hash = viewHash(view, lunar && lunarDraft ? lunarDraft.profile : asteroid ? asteroidProfile : missionOf(config))
+  const hash = viewHash(view, skipReentry ? SKIP_REENTRY_PROFILE : lunar && lunarDraft ? lunarDraft.profile : asteroid ? asteroidProfile : missionOf(config))
   if (location.hash === hash) return
   if (replace) history.replaceState(null, '', hash)
   else history.pushState(null, '', hash)
@@ -394,8 +398,11 @@ const initialRenderQuality = defaultRenderQuality({
 })
 const bindings = createKeybindings()
 const ui = createUi(app, config, {
-  onNightModeChange(night: boolean) { renderer?.setNightMode(night) },
-  onRenderQualityChange(quality: RenderQuality) { (lunar?.scene ?? asteroid?.scene ?? renderer)?.setQuality(quality) },
+  onNightModeChange(night: boolean) { (skipReentry?.scene ?? renderer)?.setNightMode(night) },
+  onRenderQualityChange(quality: RenderQuality) {
+    if (skipReentry) skipReentry.scene.setQuality(quality === 'high' ? 'high' : 'fast')
+    else (lunar?.scene ?? asteroid?.scene ?? renderer)?.setQuality(quality)
+  },
   onCameraShakeChange(enabled) { renderer?.setCameraShakeEnabled(enabled) },
   onSootEnabledChange(enabled) { renderer?.setSootEnabled(enabled) },
   onAudioMutedChange: rocketAudio.setMuted,
@@ -554,11 +561,17 @@ const ui = createUi(app, config, {
   model: missionLobbyModel(config),
   callbacks: {
     onDomainChange(domain) {
-      if (!changingDomain && (domain === 'ASTEROID_SAMPLING' ? asteroid : domain === 'LUNAR_LANDING' ? lunar : renderer)) return
+      if (!changingDomain && (domain === 'ASTEROID_SAMPLING' ? asteroid : domain === 'LUNAR_LANDING' ? lunar ?? skipReentry : renderer)) return
       void navigateDomain(domain === 'LUNAR_LANDING' ? lunarDraft?.profile ?? DEFAULT_LUNAR_MISSION : domain === 'ASTEROID_SAMPLING' ? asteroidProfile : missionOf(config), 'HOME')
     },
     onLunarProfileChange(profile) {
-      if (profile !== lunarDraft?.profile || changingDomain) void navigateDomain(profile, 'HOME')
+      if (profile !== (skipReentry ? SKIP_REENTRY_PROFILE : lunarDraft?.profile) || changingDomain) void navigateDomain(profile, 'HOME')
+    },
+    onSkipReentryConfigChange(patch) {
+      if (!skipReentry || !skipDraft || changingDomain) return
+      const draft = { ...skipDraft, ...patch }
+      updateSkipDraft(draft)
+      if (patch.startMode) skipReentry.prepare(draft)
     },
     onLunarConfigChange(patch) {
       if (!lunar || !lunarDraft || changingDomain) return
@@ -599,6 +612,12 @@ const ui = createUi(app, config, {
     },
     onRestoreDefaults() {
       if (sceneSwitch || changingDomain) return
+      if (skipReentry) {
+        const draft = skipReentry.defaults()
+        updateSkipDraft(draft)
+        skipReentry.prepare(draft)
+        return
+      }
       if (lunar) {
         const defaults = lunar.defaults(lunarDraft?.profile)
         updateLunarDraft(defaults)
@@ -617,6 +636,7 @@ const ui = createUi(app, config, {
     },
     onLaunch() {
       if (changingDomain) return
+      if (skipReentry && skipDraft) { skipReentry.start(skipDraft, true); return }
       if (lunar && lunarDraft) { lunar.start(lunarDraft, true); return }
       if (asteroid) { asteroid.start(asteroidDrafts.get(asteroidProfile)!, true); return }
       if (!renderer || sceneSwitch) return
@@ -625,6 +645,7 @@ const ui = createUi(app, config, {
     },
     onMonteCarlo() {
       if (changingDomain) return
+      if (skipReentry && skipDraft) { skipReentry.openBatch(skipDraft); return }
       if (lunar && lunarDraft) { lunar.openBatch(lunarDraft); return }
       if (asteroid) { asteroid.openBatch(asteroidDrafts.get(asteroidProfile)!); return }
       if (!renderer || sceneSwitch) return
@@ -636,12 +657,12 @@ const ui = createUi(app, config, {
   },
 }, initialRenderQuality, bindings)
 
-const cameraUi = () => lunar?.cameraInput ?? ui.cameraInput
+const cameraUi = () => skipReentry?.cameraInput ?? lunar?.cameraInput ?? ui.cameraInput
 const cameraInput = createCameraInput({
   ...ui.cameraInput,
   getContext(target) { return asteroid || changingDomain ? 'blocked' : cameraUi().getContext(target) },
-  applyViewInput(yaw, pitch, zoom) { (lunar?.cameraInput ?? renderer)?.applyViewInput(yaw, pitch, zoom) },
-  resetView() { (lunar?.cameraInput ?? renderer)?.resetView() },
+  applyViewInput(yaw, pitch, zoom) { (skipReentry?.cameraInput ?? lunar?.cameraInput ?? renderer)?.applyViewInput(yaw, pitch, zoom) },
+  resetView() { (skipReentry?.cameraInput ?? lunar?.cameraInput ?? renderer)?.resetView() },
   cycleCamera(dir) { cameraUi().cycleCamera(dir) },
   toggleCleanView() { cameraUi().toggleCleanView() },
   stepTimeScale(dir) { cameraUi().stepTimeScale(dir) },
@@ -649,6 +670,7 @@ const cameraInput = createCameraInput({
   confirmReset() { cameraUi().confirmReset() },
   handleGamepadAction(action) { cameraUi().handleGamepadAction(action) },
   togglePlayback() {
+    if (skipReentry) return skipReentry.cameraInput.togglePlayback()
     if (lunar) return lunar.cameraInput.togglePlayback()
     rocketAudio.unlock()
     togglePause()
@@ -658,7 +680,7 @@ const cameraInput = createCameraInput({
 const bootLoader = document.querySelector<HTMLElement>('#boot-loader')
 ui.setLobbyLoading(true, initialMission)
 if (bootLoader) app.setAttribute('inert', '')
-if (initialLocation.view === 'HOME' && initialLocation.explicitMission && !isAsteroidProfile(initialLocation.mission) && !isLunarProfile(initialLocation.mission)) {
+if (initialLocation.view === 'HOME' && initialLocation.explicitMission && !isAsteroidProfile(initialLocation.mission) && !isLunarProfile(initialLocation.mission) && !isSkipReentryProfile(initialLocation.mission)) {
   rememberHomeMission(homeStorage, initialMission)
 }
 
@@ -699,8 +721,14 @@ function updateLunarDraft(draft: LunarSimConfig) {
   void ui.setLunarConfig(draft)
 }
 
+function updateSkipDraft(reentry: SkipReentryConfig) {
+  skipDraft = reentry
+  void ui.setLunarConfig({ profile: SKIP_REENTRY_PROFILE, reentry })
+}
+
 function showLunarHome() {
-  lunar!.home()
+  const active = skipReentry ?? lunar!
+  active.home()
   view = 'HOME'
   ui.setView('HOME')
   if (!changingDomain) writeHash()
@@ -714,7 +742,7 @@ function showLunarFlight() {
 }
 
 // 异步地球预热期间可能已有上下文。串行交接场景所有权，过期的导航跳过装配。
-function navigateDomain(mission: RoutedMission, destination: AppView, replace = false) {
+function navigateDomain(mission: RoutedMission, destination: AppView, replace = false, relay = false) {
   const revision = ++domainRevision
   changingDomain = true
   cancelSceneSwitch()
@@ -729,13 +757,41 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
     await Promise.allSettled(pendingSceneLoads)
     if (fade && shouldFadeScene()) await waitSceneFadeOut()
     if (revision !== domainRevision) return
+    if (!isSkipReentryProfile(mission) && skipReentry) {
+      skipReentry.dispose()
+      skipReentry = undefined
+      if (!isLunarProfile(mission)) await ui.setLunarConfig(null)
+    }
     if (!isLunarProfile(mission) && lunar) {
       lunar.dispose()
       lunar = undefined
-      await ui.setLunarConfig(null)
-      if (revision !== domainRevision) return
+      if (!isSkipReentryProfile(mission)) await ui.setLunarConfig(null)
     }
-    if (isLunarProfile(mission)) {
+    if (revision !== domainRevision) return
+    if (isSkipReentryProfile(mission)) {
+      if (!skipReentry) {
+        const assembly = await import('./skipReentryMission')
+        if (revision !== domainRevision) return
+        if (asteroid) {
+          asteroid.dispose()
+          asteroid = undefined
+          await ui.setAsteroidConfig(null)
+          if (revision !== domainRevision) return
+        }
+        renderer?.dispose()
+        renderer = undefined
+        if (relay || !skipDraft) skipDraft = assembly.defaultSkipReentryConfig()
+        skipReentry = assembly.createSkipReentryMission(ui.viewportElement, skipDraft, {
+          onHome: showLunarHome, onFlight: showLunarFlight, onConfigApplied: updateSkipDraft,
+          onToggleQuality: ui.toggleQuality, onToggleNight: ui.toggleNightMode,
+          getPreferences: () => ui.preferences, bindings, shared: ui.cameraInput,
+        })
+      }
+      await ui.setLunarConfig({ profile: mission, reentry: skipDraft! })
+      if (revision !== domainRevision) return
+      if (destination === 'SIMULATION') skipReentry.start(skipDraft!, relay)
+      else showLunarHome()
+    } else if (isLunarProfile(mission)) {
       if (!lunar) {
         const [render, assembly] = await Promise.all([import('@/render/lunar'), import('./lunarMission')])
         if (revision !== domainRevision) return
@@ -753,7 +809,8 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
         try {
           scene.setReducedMotion(reducedMotion?.matches ?? false)
           lunar = assembly.createLunarMission(ui.viewportElement, scene, lunarDraft,
-            showLunarHome, showLunarFlight, updateLunarDraft, ui.toggleQuality, ui.openDisclaimer, bindings, ui.cameraInput)
+            showLunarHome, showLunarFlight, updateLunarDraft, ui.toggleQuality, ui.openDisclaimer, bindings, ui.cameraInput,
+            () => { void navigateDomain(SKIP_REENTRY_PROFILE, 'SIMULATION', false, true) })
         } catch (error) { scene.dispose(); throw error }
       }
       const previous = lunarDraft!
@@ -815,6 +872,8 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
   }).catch(async error => {
     if (revision !== domainRevision) return
     console.error(error)
+    skipReentry?.dispose()
+    skipReentry = undefined
     lunar?.dispose()
     lunar = undefined
     await ui.setLunarConfig(null)
@@ -846,7 +905,7 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
 function readNavigation() {
   const route = readViewLocation(location.hash)
   const mission = route.mission ?? missionOf(config)
-  if (changingDomain || lunar || asteroid || isAsteroidProfile(mission) || isLunarProfile(mission)) {
+  if (changingDomain || skipReentry || lunar || asteroid || isAsteroidProfile(mission) || isLunarProfile(mission) || isSkipReentryProfile(mission)) {
     return navigateDomain(mission, route.view, true)
   }
   if (route.view === view && mission === missionOf(config)) {
@@ -871,7 +930,7 @@ function readNavigation() {
 async function boot(): Promise<void> {
   try {
     await yieldToNextFrame()
-    if (isAsteroidProfile(initialLocation.mission) || isLunarProfile(initialLocation.mission)) {
+    if (isAsteroidProfile(initialLocation.mission) || isLunarProfile(initialLocation.mission) || isSkipReentryProfile(initialLocation.mission)) {
       await navigateDomain(initialLocation.mission, initialLocation.view, true)
     } else {
       renderer = await createEarthScene(config)
@@ -902,7 +961,8 @@ async function boot(): Promise<void> {
   // 工程抽屉也会改变多箭画布宽度，门控与分屏尺寸都以画布为准。
   const resize = () => {
     const viewport = ui.viewportElement
-    if (lunar) lunar.scene.resize(Math.max(1, viewport.clientWidth), Math.max(1, viewport.clientHeight))
+    if (skipReentry) skipReentry.scene.resize(viewport.clientWidth, viewport.clientHeight)
+    else if (lunar) lunar.scene.resize(Math.max(1, viewport.clientWidth), Math.max(1, viewport.clientHeight))
     else if (asteroid) asteroid.scene.resize(Math.max(1, viewport.clientWidth), Math.max(1, viewport.clientHeight))
     else renderer?.resize()
   }
@@ -967,6 +1027,7 @@ function frame(nowMs: number): void {
     lastFpsUpdateMs = nowMs
   }
   if (changingDomain) return
+  if (skipReentry) { skipReentry.frame(wallDt); return }
   if (lunar) { lunar.frame(wallDt, currentFps); return }
   if (asteroid) { asteroid.frame(wallDt, currentFps); return }
   if (!renderer) return

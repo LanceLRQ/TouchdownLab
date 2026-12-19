@@ -3,7 +3,10 @@ import change5Thumbnail from '@/assets/vehicles/change5.svg'
 import tianwen2Thumbnail from '@/assets/vehicles/tianwen2.svg'
 import type { LobbyRecovery } from '@/app/missionModules'
 import type { AsteroidProfileId } from '@/core/asteroid/types'
-import type { LunarProfileId } from '@/core/lunar/types'
+import { SKIP_REENTRY_PROFILE } from '@/app/viewState'
+import { lunarVehicleOfProfile } from '@/core/lunar/lunarVehicles'
+import type { SkipReentryConfig } from '@/core/reentry/types'
+import { LUNAR_PROFILES, type LunarProfileId, type LunarSimConfig } from '@/core/lunar/types'
 import type { BilingualText } from '@/i18n'
 import type { MissionDomain } from '@/types'
 import type { CountryCode } from './countryFlag'
@@ -54,7 +57,13 @@ export const ASTEROID_PROFILES = [
     target: (): BilingualText => ['2026-11-20 · 548 帧实拍反演全程复盘', '2026-11-20 · Replay from 548 reconstructed frames'] },
 ] as const satisfies readonly { id: AsteroidProfileId; label: BilingualText; target(grams: number): BilingualText }[]
 
-export const LUNAR_PROFILE_DETAILS: Record<LunarProfileId, {
+export type LunarLobbyConfig = LunarSimConfig | { profile: typeof SKIP_REENTRY_PROFILE; reentry: SkipReentryConfig }
+export const LUNAR_LOBBY_PROFILES = [...LUNAR_PROFILES, SKIP_REENTRY_PROFILE] as const
+export function lobbyVehicleOfProfile(profile: LunarLobbyConfig['profile']) {
+  return profile === SKIP_REENTRY_PROFILE ? 'CHANGE5' : lunarVehicleOfProfile(profile)
+}
+
+const lunarDetails: Record<LunarProfileId, {
   label: BilingualText; description: BilingualText; propellantRangeKg: readonly [number, number]
 }> = {
   CE5_FULL_MISSION: {
@@ -105,6 +114,16 @@ export const LUNAR_PROFILE_DETAILS: Record<LunarProfileId, {
   },
 }
 
+export const LUNAR_PROFILE_DETAILS: typeof lunarDetails & {
+  [SKIP_REENTRY_PROFILE]: { label: BilingualText; description: BilingualText }
+} = {
+  ...lunarDetails,
+  [SKIP_REENTRY_PROFILE]: {
+    label: ['半弹道跳跃式再入 · 四子王旗', 'Skip Reentry · Siziwang'],
+    description: ['轨返分离 → 两次再入 → 四子王旗伞降回收', 'Separation → double entry → parachute recovery at Siziwang'],
+  },
+} as const
+
 export const LUNAR_VEHICLE = {
   id: 'CHANGE4',
   name: ['嫦娥四号着陆器', "Chang'e-4 Lander"],
@@ -127,7 +146,7 @@ const CHANGE5_VEHICLE = {
   name: ['嫦娥五号着上组合体', "Chang'e-5 Stack"],
   manufacturer: CNSA,
   artwork: { src: change5Thumbnail },
-  annotation: ['4 剖面', '4 profiles'],
+  annotation: ['5 剖面', '5 profiles'],
   site: ['风暴洋北部 · 吕姆克山北（天船基地）', 'North of Mons Rümker · Statio Tianchuan'],
   coordinates: '43.058°N · 51.916°W',
   specs: [
@@ -136,7 +155,7 @@ const CHANGE5_VEHICLE = {
     [['起飞倾角上限', 'Pad tilt limit'], '8°'],
     [['四腿缓冲行程', 'Leg stroke'], '28 cm'],
   ],
-  summary: ['3,780 kg · 着陆器 + 上升器 · 深空网直连', '3,780 kg · Lander + ascender · Direct DSN'],
+  summary: ['5 剖面 · 吕姆克山采样 → 四子王旗返回', '5 profiles · Mons Rümker → Siziwang return'],
 } as const
 
 export const LUNAR_VEHICLES = { CHANGE4: LUNAR_VEHICLE, CHANGE5: CHANGE5_VEHICLE }

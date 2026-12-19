@@ -31,6 +31,13 @@ export const LUNAR_RATES: Record<LunarProfileId, readonly number[]> = {
 
 export const LUNAR_START_HOLD_S = 15
 
+export function lunarApproachTiming(approachStartS: number, startM: 5000 | 100 = 100) {
+  const plan = approachPlan(startM)
+  const contact = approachStartS + plan.contactS
+  return { holds: plan.holds, finalCapture: approachStartS + plan.holds.at(-1)!.departS,
+    contact, sampleTransfer: contact + 21, complete: contact + 33 }
+}
+
 export function lunarAlarms(schedule: LunarSchedule): AlarmPreset[] {
   const start = { timeS: 0, label: '任务开始', labelEn: 'Mission start', holdS: LUNAR_START_HOLD_S }
   if (schedule.ascentCutoffS !== undefined) return [
@@ -63,17 +70,16 @@ export function lunarAlarms(schedule: LunarSchedule): AlarmPreset[] {
     }))
   }
   if (approachStartS !== undefined) {
-    const plan = approachPlan(schedule.startM ?? 100)
-    for (const hold of plan.holds) {
+    const { holds, contact, sampleTransfer } = lunarApproachTiming(approachStartS, schedule.startM)
+    for (const hold of holds) {
       const timeS = approachStartS + hold.arriveS
       if (timeS === 0) {
         start.label += ' · ' + hold.point + ' m 停泊'
         start.labelEn += ' · ' + hold.point + ' m hold'
       } else alarms.push({ timeS, label: hold.point + ' m 停泊', labelEn: hold.point + ' m hold' })
     }
-    const contact = approachStartS + plan.contactS
     alarms.push({ timeS: contact, label: '三抱爪捕获', labelEn: 'Claw capture', holdS: 21 },
-      { timeS: contact + 21, label: '样品转移', labelEn: 'Sample transfer', terminalHold: true })
+      { timeS: sampleTransfer, label: '样品转移', labelEn: 'Sample transfer', terminalHold: true })
   }
   return [
     start,

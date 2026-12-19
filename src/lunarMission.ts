@@ -25,6 +25,7 @@ export function createLunarMission(
   onHome: () => void, onFlight: () => void, onConfigApplied: (config: LunarSimConfig) => void,
   onToggleQuality: () => void, onDisclaimer: (trigger: HTMLElement) => void, bindings: KeybindingStore,
   shared: Pick<CameraInputUi, 'dismissOverlay' | 'handleGamepadAction'>,
+  onReturnToEarth?: () => void,
 ) {
   let simulation = createLunarSimulation(initial)
   const audio = createLunarAudio()
@@ -94,7 +95,7 @@ export function createLunarMission(
     start(next, true)
   })
   const hud = createLunarHud({
-    onHome, onToggleQuality, onDisclaimer,
+    onHome, onToggleQuality, onDisclaimer, onReturnToEarth,
     onMuted: audio.setMuted, onVolume: audio.setVolume,
     onStrategyGhosts: ghosts => scene.setStrategyGhosts(ghosts),
     onResetView: () => scene.resetView(),

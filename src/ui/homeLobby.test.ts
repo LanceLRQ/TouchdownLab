@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { MISSION_MODULES, missionLobbyModel } from '@/app/missionModules'
 import { resetLocaleForTests, setLocale } from '@/i18n'
+import { defaultSkipReentryConfig } from '@/core/reentry/change5Returner'
 import { defaultLunarSimConfig } from '@/vehicle/change4'
 import type { LunarProfileId, LunarSimConfig } from '@/core/lunar/types'
 import type { ReadyLobbyDomain } from './homeLobbyDomains'
@@ -706,7 +707,13 @@ it('两款月球载具分别展示对应剖面、技术参数和默认地形', a
   const panel = root.querySelector<HTMLElement>('.lunar-lobby')!
   expect(panel.textContent).toContain('43.058°N · 51.916°W')
   expect(panel.textContent).toContain('1,780 kg')
-  expect(panel.querySelectorAll('[data-profile]')).toHaveLength(4)
+  expect(panel.querySelectorAll('[data-profile]')).toHaveLength(5)
+  click(panel, '[data-profile="CE5_SKIP_REENTRY"]')
+  expect(callbacks.onLunarProfileChange).toHaveBeenLastCalledWith('CE5_SKIP_REENTRY')
+  await lobby.setLunarConfig({ profile: 'CE5_SKIP_REENTRY', reentry: defaultSkipReentryConfig() })
+  expect(panel.querySelector('[name="entryFpaOffsetDeg"]')).toMatchObject({ min: '-1.8', max: '1.2' })
+  expect(panel.querySelector<HTMLElement>('.lunar-lobby__obstacles')!.hidden).toBe(true)
+  expect(panel.querySelector<HTMLElement>('.lobby-monte-carlo')!.hidden).toBe(false)
   expect(panel.querySelector('[data-profile="CE5_LUNAR_DESCENT"]')).toBeTruthy()
   click(panel, '[data-profile="CE5_SURFACE_ASCENT"]')
   expect(callbacks.onLunarProfileChange).toHaveBeenLastCalledWith('CE5_SURFACE_ASCENT')

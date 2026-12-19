@@ -183,6 +183,10 @@ uniform float uMaxLuminance;
 uniform float uNight;
 uniform vec3 uSunDirection;
 uniform vec3 uSunDiskColor;
+uniform float uMoonVisible;
+uniform vec3 uMoonDirection;
+uniform float uMoonAngularRadius;
+uniform vec3 uMoonPhaseLightDir;
 ${ATMOSPHERE_SCATTER_GLSL}
 const vec3 LUMINANCE_WEIGHTS = vec3(0.2126, 0.7152, 0.0722);
 
@@ -227,7 +231,23 @@ void main() {
   float sunAngle = length(cross(viewDir, uSunDirection));
   float edge = max(fwidth(sunAngle), 1e-5);
   float disk = (1.0 - smoothstep(0.0052 - edge, 0.0052 + edge, sunAngle)) * step(0.0, sunCos);
-  if (!hitsEarth) linearColor += uSunDiskColor * disk;
+  if (!hitsEarth) linearColor += uSunDiskColor * disk * (1.0 - uNight * uMoonVisible);
+  if (uMoonVisible > 0.0) {
+    // 球面正交投影，法线与太阳光方向均为世界坐标。
+    float facing = dot(viewDir, uMoonDirection);
+    vec3 tangent = (viewDir - facing * uMoonDirection) / sin(uMoonAngularRadius);
+    float r = length(tangent);
+    float aa = max(fwidth(r), 0.001);
+    if (!hitsEarth && facing > 0.0 && r < 1.0 + aa) {
+      vec3 n = normalize(tangent - uMoonDirection * sqrt(max(0.0, 1.0 - r*r)));
+      float lit = max(0.0, dot(n, uMoonPhaseLightDir));
+      float maria = sin(7.0*n.x + 3.0*n.z) * sin(9.0*n.y - n.x)
+        + 0.45 * sin(dot(n, vec3(16.0, 11.0, -14.0))) + 0.18 * sin(39.0*n.z);
+      float albedo = mix(1.0, 0.48, smoothstep(0.06, 0.49, maria));
+      vec3 moon = vec3(1.75, 1.69, 1.55) * albedo * (0.025 + sqrt(lit));
+      linearColor = mix(linearColor, moon * transmittance, 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r));
+    }
+  }
   gl_FragColor = vec4(linearColor, 1.0);
 }
 `
@@ -248,6 +268,10 @@ export class SkyAtmosphere {
     uNight: { value: 0 },
     uSunDirection: { value: SUN_DIRECTION.clone() },
     uSunDiskColor: { value: SUN_DISK_COLOR.clone() },
+    uMoonVisible: { value: 0 },
+    uMoonDirection: { value: new THREE.Vector3(0, 1, 0) },
+    uMoonAngularRadius: { value: .0095 },
+    uMoonPhaseLightDir: { value: SUN_DIRECTION.clone() },
   }
 
   private readonly geometry = new THREE.BufferGeometry().setAttribute(
@@ -263,7 +287,8 @@ export class SkyAtmosphere {
     uniforms: this.uniforms,
   })
 
-  constructor() {
+  constructor(sunDirection = SUN_DIRECTION) {
+    this.uniforms.uSunDirection.value.copy(sunDirection)
     const background = new THREE.Mesh(this.geometry, this.material)
     // r185 先按 Group.renderOrder 排不透明队列；只在深度仍为清屏值 1 的像素积分。
     this.object.renderOrder = 10_000
@@ -282,6 +307,14 @@ export class SkyAtmosphere {
 
   /** 兼容旧调用。球心相对向量已在 update 中恢复为全局坐标。 */
   setWorldOffset(_offset: THREE.Vector3): void {}
+
+  setMoon(options: { visible: boolean; direction?: THREE.Vector3; angularRadius?: number; phaseLightDir?: THREE.Vector3 }): void {
+    const u = this.uniforms
+    u.uMoonVisible.value = options.visible ? 1 : 0
+    if (options.direction) u.uMoonDirection.value.copy(options.direction).normalize()
+    if (options.phaseLightDir) u.uMoonPhaseLightDir.value.copy(options.phaseLightDir).normalize()
+    u.uMoonAngularRadius.value = options.angularRadius ?? .0095
+  }
 
   setNightMode(night: boolean): void {
     this.uniforms.uNight.value = night ? 1 : 0
