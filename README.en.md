@@ -46,7 +46,7 @@
   </tr>
 </table>
 
-TouchdownLab simulates rocket recovery, asteroid sampling, lunar landing and sample return in the browser. Its **11 vehicles and 24 mission profiles** include 13 recovery profiles for 8 Earth vehicles, 3 Tianwen-2 profiles at asteroid 2016 HO3 (469219 Kamoʻoalewa), 4 Chang'e-4 far-side landing profiles and 4 Chang'e-5 profiles covering lunar descent through orbital sample transfer.
+TouchdownLab simulates rocket recovery, asteroid sampling, lunar landing, sample return and skip reentry in the browser. Its **11 vehicles and 25 mission profiles** include 13 recovery profiles for 8 Earth vehicles, 3 Tianwen-2 profiles at asteroid 2016 HO3 (469219 Kamoʻoalewa), 4 Chang'e-4 far-side landing profiles and 5 Chang'e-5 profiles covering lunar descent, orbital sample transfer and Earth skip reentry.
 
 **It is about closed-loop guidance, not scripted animation.** Every trajectory is integrated in real time with 6-DOF variable-mass rigid-body dynamics, multi-phase closed-loop guidance and attitude control, actuator rate/saturation limits, and a live decision log that exposes *why* the guidance computer commands every maneuver at every cycle—zero scripts, zero keyframes.
 
@@ -120,12 +120,13 @@ pnpm preview      # Preview production build
 | **Chang'e-5** | `CE5_LUNAR_DESCENT` | 200 km circular lunar orbit | Mons Rümker landing | Two-stage hazard avoidance, 8° launch limit, sampling and flag deployment |
 | **Chang'e-5** | `CE5_SURFACE_ASCENT` | Lander deck | Lunar surface ascent | 3,000 N engine, tilt and thrust bias experiments, adaptive or open-loop guidance |
 | **Chang'e-5** | `CE5_ORBITAL_RENDEZVOUS` | 100 m or 5 km | Lunar orbit rendezvous | LVLH approach, sensor handovers, 21 s claw sequence and 626 mm transfer |
+| **Chang'e-5** | `CE5_SKIP_REENTRY` | 5,000 km separation or 120 km EI | Semi-ballistic skip reentry to Siziwang | Online NPC bank-angle skip guidance, lateral S-reversals, dual blackouts, two-stage chute recovery and live altitude–time inset |
 
 ---
 
 ## Key Features
 
-- **Chang'e-5 lunar sample return** starts in a 200 km circular orbit. After drilling, scooping and flag deployment at Mons Rümker, the ascender inherits the lander's position and tilt. Adaptive explicit guidance targets a 15 × 180 km orbit before four phasing burns. Start at 100 m or 5 km to experiment with lateral and attitude offsets. The optical inset shows three claws capturing, aligning and locking in 21 seconds. The mission ends when the canister travels 626 mm to deliver 1,731 g of regolith to the return capsule.
+- **Chang'e-5 lunar sample return & skip reentry** covers the full return chain from a 200 km circular lunar orbit back to Siziwang Banner. After drilling, scooping and flag deployment at Mons Rümker, the ascender inherits the lander's position and tilt, climbs into a 15 × 180 km orbit via adaptive explicit guidance, completes four phasing burns and docks via the 21-second three-claw lock and 626 mm sample transfer. From the completion banner—or directly from the lobby—`CE5_SKIP_REENTRY` continues from 5,000 km orbiter separation or 120 km entry interface with online numerical predictor-corrector (NPC) bank-angle guidance, lateral S-reversals, dual blackouts, skip vs direct-ballistic comparison, day/snow-night Siziwang lighting, multi-Worker Monte Carlo sweeps, and a live altitude–time skip-profile inset.
 
 - **Lunar soft landing and autonomous hazard avoidance (Chang'e-4)** begins with a deorbit burn from a 100 km circular orbit and a nadir-pointing cruise in a 100 × 15 km parking orbit. Optical screening at 2 km hands off to 3D lidar at 100 m. Place obstacles manually or scatter them by seed, then compare four HDA strategies on the same terrain with one click. Overlay their ghost trails and touchdown sites in 3D. Orbit, LCAM / 3D Moon and hazard insets follow the descent through elastoplastic compression of the four legs. Queqiao telemetry and synthesized structure-borne sound can be toggled independently.
 
@@ -184,7 +185,7 @@ src/
 └── app/        Application bootstrap, routing & state coordination
 ```
 
-`src/` contains **302 TypeScript source files (75,155 lines) and 184 test files (40,892 lines), with 2,350 Vitest tests (2,321 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid and lunar physics and scenes, along with asteroid replay data, load on demand.
+`src/` contains **327 TypeScript source files (78,856 lines) and 198 test files (42,405 lines), with 2,418 Vitest tests (2,389 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid, lunar, and skip-reentry physics and scenes, along with asteroid replay data, load on demand.
 
 ---
 
@@ -204,6 +205,7 @@ src/
   - [docs/19-change4-full-descent.md](./docs/19-change4-full-descent.md) · Powered descent from 15 km and optical hazard avoidance
   - [docs/20-change4-orbital-descent-and-ui.md](./docs/20-change4-orbital-descent-and-ui.md) · Lunar orbits, HUD, Queqiao, lander audio and HDA comparison
   - [docs/21-change5-sample-return.md](./docs/21-change5-sample-return.md) · Chang'e-5 sampling, ascent, orbital rendezvous and sample transfer
+  - [docs/22-change5-skip-reentry.md](./docs/22-change5-skip-reentry.md) · Chang'e-5 5,000 km separation, semi-ballistic skip reentry NPC guidance and Siziwang recovery
 
 ---
 

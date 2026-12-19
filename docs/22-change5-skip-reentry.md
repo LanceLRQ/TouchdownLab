@@ -1,6 +1,6 @@
 # 嫦娥五号半弹道跳跃式再入（太空打水漂）与四子王旗回收设计方案
 
-> **状态**：方案定稿，待分期实施（归属嫦娥五号 `CHANGE5` 第 5 个任务剖面 `CE5_SKIP_REENTRY`，并与 `CE5_FULL_MISSION` 终局一键接力）
+> **状态**：**已实施**（归属嫦娥五号 `CHANGE5` 第 5 个任务剖面 `CE5_SKIP_REENTRY`，并与 `CE5_FULL_MISSION` 终局一键接力）
 > **编制日期**：2026-12-19
 > **关联文档**：[21-change5-sample-return.md](./21-change5-sample-return.md)、[04-architecture.md](./04-architecture.md)、[13-starship-tower-catch.md](./13-starship-tower-catch.md)、[17-new-shepard-recovery.md](./17-new-shepard-recovery.md)
 
@@ -190,6 +190,15 @@ ORBITER_SEPARATION (5,000 km 组合体巡航 → T+15 s 解锁分离 + 轨道器
 | **Phase 1：物理内核、NPC 制导与蒙特卡洛** | 纯计算层（无渲染/UI 依赖） | `core/reentry/*`、`physics/heating.ts` 扩展、`physics/reentryAtmosphere.ts`、`physics/skipReentryDynamics.ts`、`guidance/skipEntryPredictor.ts`、`guidance/skipEntryGuidance.ts`、`control/skipEntryRcs.ts`、`sim/skipReentrySimulation.ts`、`sim/skipReentryMonteCarlo*.ts` | 标称 5,000 km & 120 km 均精准着陆四子王旗（误差 < 3 km、谷底 ~60 km、跃出 > 105 km、峰值过载 < 5.5 g、触地 ≤ 13 m/s）；过浅弹飞/过陡超限/直接弹道对比复现；蒙特卡洛串并行逐位一致；地球 `golden.test.ts` 与月球全部现有单测 0 回归 |
 | **Phase 2：3D 模型、四子王旗地景、远景月球与镜头声学** | 渲染层与音频层 | `render/reentry/change5ReturnerModel.ts`、`skipReentryCameras.ts`、`skipReentryScene.ts`、`world.ts` 草原扩展、`sky.ts` 月相远景扩展、`audio/reentryAudio.ts` | 5,000 km 轨返分离规避 + 远景月球可见、120→60→120 km 激波/碳化大底/两级伞渲染正常、四子王旗昼夜切换无接缝、5 机位阻尼/交互与资源 `dispose()` 单元测试全通过 |
 | **Phase 3：广播 HUD、高度-时间画中画、路由集成与全流程 QA** | 交互 UI、路由装配与接力 | `ui/skipProfileInset.ts`（高度-时间/星下点/地月总览）、`skipReentryHud.ts`、`skipReentryCharts.ts`、`skipReentryParamEditor.ts`、`skipReentryMission.ts`、大厅 `CHANGE5` 第 5 剖面、`CE5_FULL_MISSION` 终局接力按钮 | `pnpm typecheck`、`pnpm build`、`VITEST_MAX_WORKERS=3 pnpm test` 全绿；Chromium（1440×900）实机跑通 5,000 km 分离 → 高度-时间水漂波形实时渲染 → 黑障 → 四子王旗开伞着陆、直接再入对比、蒙特卡洛与 `CE5_FULL_MISSION` 接力跳转，0 控制台报错 |
+
+### 6.1 实测验收记录与广播 UI 统一（已验收）
+
+- **标称与边界弹道实测**：
+  - `SEPARATION_5000KM` 与 `ENTRY_120KM` 双起点均精准收敛至四子王旗：首次下潜谷底 **62.86 km**（**5.43 g**）、跃出最高点 **117.10 km**、二次峰值过载 **4.21 g**、总航程 **6,650.32 km**、距四子王旗目标误差 **332 m**、高原稳态触地速度 **11.36 m/s**（`SAFE_TOUCHDOWN`），两段黑障之间在开普勒跃出段正常恢复通信；
+  - 走廊与对比验证：过浅再入（`+0.9°`）复现 `SKIP_ESCAPE`，过陡（`-1.6°`）复现 `OVERLOAD_EXCEEDED`（11.68 g），`DIRECT_BALLISTIC` 直接弹道模式无跃出且峰值达 **11.64 g**（验证跳跃式再入削峰约 53%）；
+  - 128 次多 Worker 蒙特卡洛打靶：**100% 安全着陆**，CEP50 **0.59 km**、CEP90 **2.26 km**，串行与多 Worker 逐位一致。
+- **广播级 UI 统一重构**：提炼共享组件 `src/ui/broadcastHeader.ts`、`src/ui/broadcastPlayback.ts`、`src/ui/broadcastEventArc.ts` 与 `src/ui/skipReentryInstruments.ts`，与月球 / 地球 / 天问二号保持 1:1 直播布局（顶栏 6 图标工具栏 + 底部旋转事件弧/大字时钟/双表盘/四列无边框遥测 + 左上可折叠「高度—时间」打水漂剖面画中画 + 默认收起的 `F` 飞行控制与 `G` 制导叠层），并补齐夜间探照灯照明与 50 m² 主伞顶部净空构图。
+- **全量验证与实机 QA**：`pnpm typecheck`、`pnpm build` 与 `VITEST_MAX_WORKERS=3 pnpm test`（197 默认测试文件、2,389 项测试全绿，0 失败）；架构单向依赖检查 0 违规；真实 Chromium（`1440×900`）全流程交互与昼夜视觉验收通过，0 控制台/页面报错。
 
 ---
 
