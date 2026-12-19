@@ -120,6 +120,8 @@ export class SkipReentryScene {
   readonly cameras = new SkipReentryCameraRig()
   readonly trajectory = new FlightPath()
   private readonly plume = avoidancePlume()
+  private readonly rescue = new THREE.SpotLight(0xfff1dc, 0, 54, .55, .52)
+  private night = false
   private readonly context: SceneContext
   private readonly pipeline: PostProcessingPipeline
   private readonly origin: FloatingOrigin
@@ -144,6 +146,8 @@ export class SkipReentryScene {
     this.context.shadowRig.setSunDirection(sunlight)
     this.sky.setMoon({ visible: false, direction: moon, phaseLightDir: sunlight })
     scene.add(this.sky.object, this.clouds.object, this.world.object, this.returner.object, object, this.trajectory.object)
+    this.rescue.name = 'skip-rescue-light'
+    scene.add(this.rescue, this.rescue.target)
     this.origin = new FloatingOrigin(scene)
     renderer.domElement.style.touchAction = 'none'
     this.cameras.attachPointerControls(renderer.domElement)
@@ -163,6 +167,8 @@ export class SkipReentryScene {
   }
 
   setNightMode(night: boolean) {
+    this.night = night
+    if (!night) this.rescue.intensity = 0
     this.context.setNightMode(night)
     this.world.setNightMode(night)
     this.sky.setNightMode(night)
@@ -220,6 +226,13 @@ export class SkipReentryScene {
     const camera = this.cameras.update(frame, wallDt, reducedMotion)
     const { shadowRig, sun } = this.context
     const target = this.returner.object.position
+    // 偏离标靶时仍照向舱体和伞衣之间，灯与目标共用浮动原点。
+    const light = this.rescue
+    light.intensity = this.night ? 2100 * (1 - smoothstep(frame.altitudeAglM, 900, 1500)) : 0
+    if (light.intensity > 0) {
+      light.position.set(target.x + 5, target.y + 18, target.z + 19)
+      light.target.position.set(target.x, target.y + 6, target.z)
+    }
     setSunShadowForAltitude(sun, frame.altitudeAglM)
     shadowRig.update(target, camera.position.distanceTo(target))
     this.clouds.updateForCamera(camera.position, this.world.earthCenterY)
@@ -239,6 +252,7 @@ export class SkipReentryScene {
     this.world.dispose()
     this.clouds.dispose()
     this.sky.dispose()
+    this.rescue.dispose()
     this.origin.root.clear()
     this.origin.root.removeFromParent()
     this.pipeline.dispose()

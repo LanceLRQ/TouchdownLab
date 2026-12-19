@@ -65,9 +65,12 @@ it('实时 NPC 路径、星下点、走廊、地月总览与折叠切换', () =>
   expect(root.textContent).toContain('弹飞上界')
   tabs[2].click()
   expect(root.querySelector('#skip-cislunar svg')?.textContent).toContain('112 h')
-  const collapse = root.querySelector<HTMLButtonElement>('[aria-expanded]')!
+  expect(root.matches('details.tw2-inset.skip-profile-inset.tw2-pip[open]')).toBe(true)
+  const collapse = root.querySelector('summary.tw2-pip__summary') as HTMLElement
   collapse.click()
-  expect(collapse.getAttribute('aria-expanded')).toBe('false')
+  expect(root.open).toBe(false)
   collapse.click()
-  expect(collapse.getAttribute('aria-expanded')).toBe('true')
+  expect(root.open).toBe(true)
+  expect(tabs[2].getAttribute('aria-selected')).toBe('true')
+  expect(root.querySelectorAll('.skip-summary strong')).toHaveLength(4)
 })

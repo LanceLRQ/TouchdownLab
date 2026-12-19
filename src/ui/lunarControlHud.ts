@@ -1,8 +1,8 @@
-import { bi } from '@/i18n'
+import { bi, type BilingualText } from '@/i18n'
 import { parseRewindTime, REWIND_PAUSE_HINT, REWIND_PRESETS, STEP_SECONDS } from './playback'
 import './controlHud.css'
 import { X, RotateCcw, StepForward } from './icons'
-import { lunarPhaseLabel, type LunarSimulation } from '@/sim/lunarSimulation'
+import { attachTooltip } from './tooltip'
 import { broadcastButton as button, clockText } from './broadcastUi'
 import type { LunarHudCallbacks } from './lunarUi'
 import { bindLocale, el, setText } from './localizedDom'
@@ -15,6 +15,7 @@ export function createLunarControlHud(id: string, callbacks: Pick<LunarHudCallba
   const panel = el('section', 'ui-controlhud__panel')
   bindLocale(panel, ['飞行控制', 'Flight controls'], 'aria-label')
   const close = button(['关闭飞行控制', 'Close flight controls'], onClose, X, true)
+  attachTooltip(close, ['关闭飞行控制', 'Close flight controls'], { shortcut: 'F' })
   const header = el('header', 'ui-controlhud__header')
   header.append(el('h2', undefined, ['飞行控制', 'Flight controls']), close)
   const playback = el('section', 'ui-controlhud__section')
@@ -22,11 +23,14 @@ export function createLunarControlHud(id: string, callbacks: Pick<LunarHudCallba
   const time = el('time'), phase = el('span')
   summary.append(time, phase)
   const actions = el('div', 'ui-controlhud__actions')
-  const step = button([`单步 +${STEP_SECONDS}s`, `Step +${STEP_SECONDS}s`], callbacks.onStep, StepForward)
+  const stepLabel = [`单步 +${STEP_SECONDS}s`, `Step +${STEP_SECONDS}s`] as const
+  const step = button(stepLabel, callbacks.onStep, StepForward)
   step.setAttribute('aria-keyshortcuts', '.')
   const restart = button(['重跑', 'Restart'], () => requestRestart(restart), RotateCcw)
   restart.setAttribute('aria-keyshortcuts', 'R')
   restart.setAttribute('aria-haspopup', 'dialog')
+  attachTooltip(step, stepLabel, { shortcut: '.' })
+  attachTooltip(restart, ['重跑', 'Restart'], { shortcut: 'R' })
   actions.append(step, restart)
   playback.append(summary, actions)
 
@@ -106,6 +110,7 @@ export function createLunarControlHud(id: string, callbacks: Pick<LunarHudCallba
   const cameraControls = el('section', 'ui-controlhud__section')
   const reset = button(['视角复位', 'Reset view'], callbacks.onResetView, RotateCcw)
   reset.setAttribute('aria-keyshortcuts', '0 Home')
+  attachTooltip(reset, ['视角复位', 'Reset view'], { shortcut: '0' })
   view.prepend(reset)
   cameraControls.append(el('h3', undefined, ['机位与显示', 'Cameras & view']), cameras, view)
   panel.append(header, playback, rewind, cameraControls)
@@ -123,12 +128,11 @@ export function createLunarControlHud(id: string, callbacks: Pick<LunarHudCallba
         if (element.contains(document.activeElement) || document.activeElement === document.body) returnFocus?.focus({ preventScroll: true })
       }
     },
-    update({ state, paused, outcome, config }: LunarSimulation) {
-      currentTime = state.t
+    update(t: number, [zh, en]: BilingualText, paused: boolean, finished: boolean) {
+      currentTime = t
       setText(time, clockText(currentTime))
-      const [zh, en] = lunarPhaseLabel(state.phase, config.profile)
-      setText(phase, paused && !outcome ? bi(`${zh} · 已暂停`, `${en} · Paused`) : bi(zh, en))
-      step.disabled = Boolean(outcome)
+      setText(phase, paused && !finished ? bi(`${zh} · 已暂停`, `${en} · Paused`) : bi(zh, en))
+      step.disabled = finished
       slider.disabled = currentTime <= 0
       if (!scrubbing) {
         slider.max = String(currentTime)

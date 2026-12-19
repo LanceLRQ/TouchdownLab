@@ -19,9 +19,9 @@ vi.mock('@/audio/reentryAudio', () => ({ createReentryAudio: () => audio }))
 const config = defaultSkipReentryConfig()
 const get = <T extends HTMLElement = HTMLElement>(selector: string) => document.querySelector<T>(selector)!
 const current = () => scene.render.mock.lastCall![0]
-const speed = () => Number(get<HTMLSelectElement>('.skip-rate').value)
+const speed = () => Number(get<HTMLSelectElement>('.skip-hud [data-speed]').value)
 const press = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }))
-const onConfigApplied = vi.fn()
+const onConfigApplied = vi.fn(), onDisclaimer = vi.fn()
 let mission: ReturnType<typeof createSkipReentryMission>
 beforeEach(() => {
   vi.clearAllMocks()
@@ -29,7 +29,7 @@ beforeEach(() => {
   document.body.append(viewport)
   mission = createSkipReentryMission(viewport, config, {
     bindings: createKeybindings(), getPreferences: () => ({ night: false, quality: 'high' }),
-    onConfigApplied, onFlight: vi.fn(), onHome: vi.fn(), onToggleNight: vi.fn(), onToggleQuality: vi.fn(),
+    onConfigApplied, onDisclaimer, onFlight: vi.fn(), onHome: vi.fn(), onToggleNight: vi.fn(), onToggleQuality: vi.fn(),
     shared: { dismissOverlay: vi.fn(), handleGamepadAction: vi.fn() },
   })
 })
@@ -49,7 +49,7 @@ it('开局 15 秒保持 1×，巡航达到 64×，在所有节点前降速并触
   expect(rows).toHaveLength(9)
   let observed = 0
   for (let i = 0; !current().outcome && i < 2200; i++) {
-    mission.frame(.1)
+    mission.frame(.1, 60)
     rates.add(speed())
     if (i < 150) {
       expect(speed()).toBe(1)
@@ -70,13 +70,13 @@ it('快捷入口、暂停单步、自动倍速切换、手柄桥接与释放', (
   expect(mission.cameraInput.getContext()).toBe('blocked')
   mission.start({ ...config, startMode: 'ENTRY_120KM' }, false)
   expect(current().orbiter).toBeNull()
-  mission.frame(.1)
+  mission.frame(.1, 60)
   expect(current().t).toBe(0)
   press('.')
   expect(current().t).toBe(.5)
   const input = mission.cameraInput
   expect(input.getContext()).toBe('SIMULATION')
-  expect(input.getContext(get('.skip-rate'))).toBe('blocked')
+  expect(input.getContext(get('.skip-hud [data-speed]'))).toBe('blocked')
   input.applyViewInput(1, 2, 3)
   expect(scene.cameras.applyViewInput).toHaveBeenCalledWith(1, 2, 3)
   input.cycleCamera(-1)
@@ -91,11 +91,11 @@ it('快捷入口、暂停单步、自动倍速切换、手柄桥接与释放', (
   expect(speed()).toBe(2)
   get('.skip-hud .ui-autowarp-toggle').click()
   input.togglePlayback()
-  mission.frame(.1)
+  mission.frame(.1, 60)
   expect(current().t).toBeCloseTo(.6)
   expect(speed()).toBe(1)
   press(' ')
-  mission.frame(.1)
+  mission.frame(.1, 60)
   expect(current().t).toBeCloseTo(.6)
   input.handleGamepadAction('toggleDecisionLog')
   expect(input.getContext()).toBe('overlay')
@@ -127,6 +127,52 @@ it('参数编辑校验偏差边界，应用后更新草稿并从新起点播放'
   get('.skip-settings .ui-button--primary').click()
   expect(onConfigApplied).toHaveBeenCalledWith({ ...config, startMode: 'ENTRY_120KM', entryFpaOffsetDeg: -.15 })
   expect(current().orbiter).toBeNull()
-  mission.frame(.1)
+  mission.frame(.1, 60)
   expect(current().t).toBeCloseTo(.1)
+})
+
+it('平滑帧率在暂停中仍更新，F/G/E 互不串键，回退重算后暂停并保留机位', () => {
+  mission.start(config, false)
+  mission.frame(.1, 58.7)
+  expect(get('.tw2-fps').textContent).toBe('59 FPS')
+  const disclaimer = get('.ui-top__actions > button:last-child')
+  disclaimer.click()
+  expect(onDisclaimer).toHaveBeenCalledWith(disclaimer)
+  press('g')
+  expect(get('.lunar-guidance').hidden).toBe(false)
+  press('g')
+  press('f')
+  expect(get('.lunar-flight-control').hidden).toBe(false)
+  press('e')
+  expect(get('.lunar-drawer').hidden).toBe(false)
+  press('5')
+  get('.tw2-rates__quick button:last-child').click()
+  press(' ')
+  mission.frame(.1, 60)
+  expect(current().t).toBeGreaterThan(3)
+  const slider = get<HTMLInputElement>('[data-rewind]')
+  slider.value = '2'
+  slider.dispatchEvent(new Event('change'))
+  mission.frame(.1, 60)
+  expect(current().t).toBe(2)
+  expect(get('.tw2-live').dataset.paused).toBe('true')
+  expect(get('[data-camera=SURFACE]').getAttribute('aria-pressed')).toBe('true')
+  press('.')
+  expect(current().t).toBe(2.5)
+})
+
+it('观察窗可以跳过，手动倍速退出自动加速并显示统一提醒', () => {
+  mission.start(config, true)
+  get('[name=profileInset]').click()
+  for (let i = 0; i < 500 && !document.querySelector('.ui-alarm-toast__skip'); i++) mission.frame(.1, 60)
+  const skip = get('.ui-alarm-toast__skip')
+  expect(skip.textContent).toContain('立即加速')
+  skip.click()
+  expect(document.querySelector('.ui-alarm-toast__skip')).toBeNull()
+  mission.frame(.1, 60)
+  expect(speed()).toBeGreaterThan(1)
+  get('.tw2-rates__quick button').click()
+  expect(speed()).toBe(1)
+  expect(get('.ui-alarm-toast').textContent).toContain('自动加速已关闭')
+  expect(get('.ui-autowarp-toggle').getAttribute('aria-pressed')).toBe('false')
 })

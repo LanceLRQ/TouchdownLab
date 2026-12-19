@@ -1,59 +1,33 @@
 .skip-hud {
-  --footer-h: 138px;
-  --edge: clamp(12px, 1.6vw, 28px);
+  --lunar-side-w: min(calc(100vw - 32px), clamp(304px, 25vw, 376px));
   --cyan: #62e4ff;
   --gold: #ffb367;
-  --instrument-top: calc(var(--lunar-header) + 22px);
 }
-.skip-link {
-  border: 1px solid currentColor;
-  border-radius: 20px;
-  padding: 4px 10px;
-  color: var(--ok);
-  background: #091928b8;
-  font: 600 11px var(--font-display);
+.skip-hud .lunar-relay-chip[data-blackout='true'] {
+  color: #ffc18a;
+  background: #552347bf;
+  border-radius: 12px;
+  padding: 4px 8px;
+  box-shadow: 0 0 16px #c369fa57;
 }
-.skip-link[data-blackout='true'] { color: #ffbb78; background: #552347bf; box-shadow: 0 0 16px #c369fa57; }
+.skip-hud .lunar-relay-chip[data-blackout='true']::before { background: var(--gold); }
 .skip-hud .ui-top__tools-options { min-width: 210px; }
-.skip-hud .ui-top__actions input { width: 72px; }
 .skip-hud .skip-restore {
   position: absolute;
-  top: var(--edge);
-  right: var(--edge);
+  top: max(12px, var(--safe-top));
+  right: max(12px, var(--safe-right));
   pointer-events: auto;
   opacity: 0;
 }
 .skip-hud .skip-restore:is(:hover, :focus-visible) { opacity: 1; }
-.skip-inset, .skip-instruments {
-  position: absolute;
-  top: var(--instrument-top);
-  max-height: calc(100% - var(--instrument-top) - var(--footer-h) - 10px);
-  overflow: auto;
-  border-radius: 12px;
-  border: 1px solid #a8d5fa38;
-  background: linear-gradient(135deg, #12253ad9, #07111feb);
-  box-shadow: inset 0 1px #c6e8ff12, 0 12px 32px #03091035;
-  backdrop-filter: blur(18px) saturate(145%);
-  pointer-events: auto;
-  scrollbar-width: thin;
+.skip-hud:has(.skip-result:not([hidden])) .lunar-side-panels {
+  top: calc(var(--top-controls-top) + var(--skip-result-h, 100px) + 12px);
 }
-.skip-instruments { left: var(--edge); width: clamp(216px, 17vw, 264px); padding: 10px 14px 14px; }
-.skip-bank { display: flex; align-items: center; gap: 7px; }
-.skip-bank svg { width: 55%; fill: var(--ink-2); font: 11px var(--font-mono); }
-.skip-bank > div { display: grid; gap: 5px; font: 12px var(--font-mono); }
-.skip-bank strong { white-space: pre; color: var(--cyan); }
-.skip-bank strong + strong { color: var(--gold); }
-.skip-bank span, .skip-bank small { color: var(--ink-2); font: 11px var(--font-display); }
-.skip-bank [data-reversal='true'] { color: var(--gold); }
-.skip-gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 13px 8px; border-top: 1px solid var(--hair); padding-top: 12px; margin-top: 6px; }
-.skip-gauges .tw2-value { font-size: clamp(16px, 1.4vw, 22px); }
-.skip-gauges .tw2-caption { font-size: 12px; }
-.skip-inset { right: var(--edge); width: clamp(358px, 32vw, 490px); padding: 9px 11px; }
-.skip-inset-head, .skip-inset .skip-tabs, .skip-scale, .skip-summary, .skip-legend { display: flex; align-items: center; gap: 5px; }
-.skip-hud .skip-tabs .ui-button { flex: 1; min-width: 0; padding: 5px 3px; font-size: 12px; }
-.skip-inset .skip-tabs { flex: 1; }
-.skip-scale { margin-block: 8px 3px; justify-content: center; }
-.skip-hud .skip-scale .ui-button { font: 500 11px var(--font-display); border-radius: 18px; padding: 4px 10px; min-height: 24px; }
+.skip-profile-inset .skip-tabs, .skip-scale, .skip-summary, .skip-legend { display: flex; align-items: center; gap: 4px; }
+.skip-profile-inset .skip-tabs { padding: 6px 6px 0; }
+.skip-profile-inset .skip-tabs .ui-button { flex: 1; min-width: 0; padding: 5px 2px; font-size: 11px; white-space: nowrap; }
+.skip-scale { margin-block: 6px 3px; justify-content: center; }
+.skip-hud .skip-scale .ui-button { font: 500 11px var(--font-display); border-radius: 18px; padding: 4px 8px; min-height: 24px; }
 .skip-plot { display: block; width: 100%; font: 11px var(--font-mono); }
 .skip-glow { opacity: .7; stroke-linecap: round; }
 @media (prefers-reduced-motion: no-preference) {
@@ -65,26 +39,31 @@
 .skip-legend span:first-child::before { border-top: 1px dashed #b5cde393; }
 .skip-legend span:nth-child(2)::before { border-top: 2px dashed var(--cyan); }
 .skip-legend span:last-child::before { border-color: #ff994e; box-shadow: 0 0 5px 2px #bf6bff; }
-.skip-summary { justify-content: space-between; padding-top: 8px; margin-top: 9px; border-top: 1px solid var(--hair); color: var(--ink-2); font: 10px var(--font-mono); }
+.skip-summary {
+  justify-content: space-between;
+  padding: 6px;
+  margin-top: 6px;
+  border-top: 1px solid var(--hair);
+  color: var(--ink-2);
+  font: 9px var(--font-mono);
+  white-space: nowrap;
+}
 .skip-summary strong { color: var(--ink); font-weight: 500; }
-.skip-hud .lunar-control-rail :is(button, select) { pointer-events: auto; }
-.skip-hud .lunar-control-rail { flex-wrap: wrap; }
-.skip-hud .lunar-control-rail time { min-width: 8ch; margin-inline: 5px; font: 600 16px var(--font-mono); }
-.skip-countdown { color: var(--gold); font: 12px var(--font-mono); }
-.skip-rate { font: 13px var(--font-mono); }
-.skip-timeline { display: flex; padding: 0; margin: 0; list-style: none; }
-.skip-timeline li { position: relative; flex: 1; text-align: center; color: #bacbdb; font: 600 12px var(--font-display); }
-.skip-timeline li::before { content: ''; display: block; margin: 6px auto 8px; border-top: 2px solid currentColor; opacity: .45; }
-.skip-timeline li::after { content: ''; position: absolute; top: 2px; left: calc(50% - 5px); width: 8px; height: 8px; border: 1px solid currentColor; border-radius: 50%; background: #0b192b; }
-.skip-timeline li[data-status='reached'] { color: var(--cyan); }
-.skip-timeline li[data-status='reached']::after { background: currentColor; box-shadow: 0 0 8px #4cdcff88; }
-.skip-timeline li[data-status='skipped'] { opacity: .5; }
-.skip-timeline time { display: block; margin-top: 2px; font: 10px var(--font-mono); }
-.skip-hud .skip-result { width: min(720px, calc(100% - var(--hud-inset) - 30px)); }
-.skip-result .tw2-result-values { flex-basis: 100%; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.skip-hud:has(.skip-result:not([hidden])) { --instrument-top: calc(var(--lunar-header) + 151px); }
-.skip-hud .lunar-drawer { mask-image: none; }
-.skip-hud .lunar-tabs { grid-template-columns: repeat(4, 1fr); }
+
+.skip-hud .ui-arc__dot[tabindex] { cursor: pointer; }
+.skip-hud .tw2-dial__center { font: 600 9px var(--font-mono); letter-spacing: 0; }
+.skip-hud .tw2-dial__center:first-of-type { font-size: 13px; fill: var(--ink); }
+.skip-hud [data-reading='BANK'] { color: var(--cyan); }
+.skip-hud [data-reading='BANK'] :is(.tw2-dial__readout, [data-reversal='true']) { color: var(--gold); fill: var(--gold); }
+.skip-hud .lunar-readouts [data-reading='SHIELD'] { display: flex; gap: 3px; align-items: baseline; margin-top: 3px; white-space: nowrap; }
+.skip-hud .lunar-readouts [data-reading='SHIELD'] .tw2-value { font-size: 12px; min-width: 0; }
+.skip-hud [data-reading='SHIELD'] .tw2-caption > :not(.tw2-code) { display: none; }
+.skip-hud .lunar-corner .tw2-main-readings { grid-template-columns: repeat(2, max-content); }
+.skip-hud .tw2-guidance__metrics > :first-child { grid-column: 1 / -1; }
+.skip-hud .tw2-card { color: var(--ink-2); font: 12px/1.5 var(--font-display); }
+.skip-hud .skip-result { width: min(660px, calc(100% - var(--hud-inset) - 24px)); padding-block: 7px; gap: 5px 10px; }
+.skip-result .lunar-result-values { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.skip-hud .lunar-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .skip-charts figure { margin: 0 0 10px; background: #091729cc; border: 1px solid var(--hair); border-radius: 8px; padding: 6px; }
 .skip-charts figcaption { color: var(--ink); font: 12px var(--font-display); }
 .skip-charts figcaption span:first-child { color: var(--cyan); }
@@ -105,34 +84,19 @@
 .skip-target [data-trial]:hover { stroke: #fff; stroke-width: 2; }
 .skip-runs { display: grid; gap: 4px; max-height: 300px; overflow: auto; }
 .skip-runs button { text-align: left; font: 12px var(--font-mono); }
-@media (max-width: 1020px) {
-  .skip-hud .ui-top__actions input, .skip-hud .lunar-cameras kbd { display: none; }
-  .skip-inset { width: 37vw; min-width: 306px; }
-  .skip-summary strong { display: block; }
-  .skip-hud { --footer-h: 180px; }
-  .skip-hud .lunar-control-rail { justify-content: center; }
+
+@media (max-width: 840px) {
+  .skip-hud .lunar-readouts [data-reading='SHIELD'] .tw2-code { display: none; }
+  .skip-hud .lunar-readouts [data-reading='SHIELD'] .tw2-value { font-size: 10px; }
 }
 @media (max-width: 720px) {
-  .skip-hud { --edge: 7px; --footer-h: 170px; --instrument-top: calc(var(--lunar-header) + 8px); }
-  .skip-hud .lunar-top .tw2-top__mission { display: contents; }
-  .skip-hud .lunar-top .lunar-title { max-width: 100%; grid-column: 1; grid-row: 2; }
-  .skip-hud .lunar-top .ui-top__return { grid-area: 1 / 1; justify-self: start; }
-  .skip-hud .ui-top__actions { grid-area: 1 / 2; }
-  .skip-hud .skip-link { grid-area: 2 / 2; justify-self: end; padding: 1px 7px; }
-  .skip-hud .tw2-phase { grid-area: 1 / 1; justify-self: end; }
-  .skip-inset { width: min(72vw, 342px); min-width: min(290px, 94vw); max-height: 34dvh; }
-  .skip-instruments { top: auto; bottom: var(--footer-h); width: calc(100% - 14px); padding: 6px; display: flex; gap: 8px; }
-  .skip-bank { width: 38%; }
-  .skip-bank > div { font-size: 10px; }
-  .skip-bank small, .skip-timeline time { display: none; }
-  .skip-gauges { flex: 1; grid-template-columns: repeat(3, 1fr); padding: 0; margin: 0; border: 0; gap: 4px; }
-  .skip-gauges .tw2-value { font-size: 11px; }
-  .skip-gauges .tw2-caption, .skip-gauges .tw2-unit, .skip-timeline li { font-size: 9px; }
-  .skip-hud .tw2-actions { justify-content: center; }
-  .skip-hud .lunar-cameras .ui-button { font-size: 10px; padding-inline: 3px; }
-  .skip-hud[data-drawer='open'] .skip-instruments, .skip-hud:has(.skip-result:not([hidden])) .skip-inset { visibility: hidden; }
+  .skip-hud .lunar-side-panels { max-height: 36dvh; }
+  .skip-hud .lunar-readouts { gap: 4px; }
+  .skip-hud .lunar-broadcast-strip .lunar-readouts .tw2-value { font-size: clamp(10px, 3vw, 17px); }
+  .skip-hud .lunar-readouts [data-reading='SHIELD'] { gap: 0; margin-top: 0; }
+  .skip-hud .lunar-readouts [data-reading='SHIELD'] .tw2-value { font-size: 9px; }
+  .skip-hud .skip-result .ui-button { padding-inline: 5px; font-size: 11px; }
 }
-@media (max-height: 530px) {
-  .skip-hud .skip-instruments { width: min(210px, 28vw); bottom: auto; top: var(--instrument-top); }
-  .skip-hud .skip-inset { width: min(320px, 40vw); min-width: 0; }
+@container (max-width: 330px) {
+  .skip-result .lunar-result-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

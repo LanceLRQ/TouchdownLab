@@ -19,6 +19,7 @@ export { defaultSkipReentryConfig }
 
 interface MissionOptions {
   onHome(): void
+  onDisclaimer(trigger: HTMLElement): void
   onFlight(): void
   onConfigApplied(config: SkipReentryConfig): void
   onToggleNight(): void
@@ -60,11 +61,11 @@ export function createSkipReentryMission(viewport: HTMLElement, initial: SkipRee
   })
   let flight = createSkipReentrySimulation(initial)
   let presets: AlarmPreset[] = []
-  let flying = false, paused = true, rate = 1, lastHudTime = -1
+  let flying = false, paused = true, rate = 1, lastHudTime = -1, fps = 0
   let alert: { text: BilingualText; expires: number } | undefined
   const batch = createSkipReentryMonteCarloPanel(restart)
   const hud = createSkipReentryHud({
-    onHome: options.onHome,
+    onHome: options.onHome, onDisclaimer: options.onDisclaimer,
     onToggleNight() { options.onToggleNight(); draw(true) },
     onToggleQuality() { options.onToggleQuality(); draw(true) },
     onMuted: audio.setMuted, onVolume: audio.setVolume,
@@ -79,16 +80,17 @@ export function createSkipReentryMission(viewport: HTMLElement, initial: SkipRee
       draw(true)
     },
     onStep() {
-      if (!paused || flight.outcome) return
+      if (flight.outcome) return
+      paused = true
       flight.stepBy(STEP_SECONDS)
       clock.seekTo(flight.state.t)
       draw(true)
     },
-    onRewind() {
-      const time = Math.max(0, flight.state.t - 15)
+    onRewind(time) {
       prepare(flight.config)
       flight.stepBy(time)
       clock.seekTo(flight.state.t)
+      rate = warp.tick({ timeS: flight.state.t, wallDt: 0, alarms: clock.alarms, liftoffGraceSeconds: 15 }) ?? rate
       draw(true)
     },
     onSpeed(speed) {
@@ -100,11 +102,19 @@ export function createSkipReentryMission(viewport: HTMLElement, initial: SkipRee
       rate = speed
       draw(true)
     },
-    onAutoWarp() {
-      warp.setEnabled(!warp.enabled)
-      rate = 1
-      alert = undefined
-      draw(true)
+    autoWarp: {
+      onToggle() {
+        warp.setEnabled(!warp.enabled)
+        rate = warp.enabled ? warp.snapshot.config.watchRate : 1
+        alert = undefined
+        draw(true)
+      },
+      onConfigChange(patch) {
+        warp.updateConfig(patch)
+        if (warp.enabled) rate = warp.snapshot.rate
+        draw(true)
+      },
+      onSkipObservation() { warp.skipObservation(); alert = undefined; draw(true) },
     },
     alarms: {
       add(timeS, label) { clock.addAlarm(timeS, label || 'T+' + timeS); draw(true) },
@@ -113,7 +123,7 @@ export function createSkipReentryMission(viewport: HTMLElement, initial: SkipRee
       restore() { clock.presetAlarms(presets); clock.seekTo(flight.state.t); draw(true) },
     },
     onMonteCarlo(trigger) { paused = true; draw(true); batch.open(flight.config, trigger) },
-  }, options.bindings)
+  }, options.bindings, viewport)
   hud.element.hidden = true
   viewport.parentElement!.append(hud.element, batch.element)
 
@@ -124,7 +134,7 @@ export function createSkipReentryMission(viewport: HTMLElement, initial: SkipRee
     if (paused) audio.silence(true)
     else audio.update({ ...frame, timeScale: rate })
     if (force || frame.t - lastHudTime >= .095 || frame.outcome && lastHudTime !== frame.t) {
-      hud.update({ flight, frame, paused, rate, warp: warp.snapshot, alarms: clock.alarms, alert: alert?.text,
+      hud.update({ flight, frame, fps, paused, rate, warp: warp.snapshot, alarms: clock.alarms, alert: alert?.text,
         ...options.getPreferences() })
       lastHudTime = frame.t
     }
@@ -146,7 +156,7 @@ export function createSkipReentryMission(viewport: HTMLElement, initial: SkipRee
     presets = flightAlarms(flight)
     clock.presetAlarms(presets)
     warp.setEnabled(true)
-    warp.tick({ timeS: 0, wallDt: 0, alarms: clock.alarms, liftoffGraceSeconds: 15 })
+    rate = warp.tick({ timeS: 0, wallDt: 0, alarms: clock.alarms, liftoffGraceSeconds: 15 }) ?? rate
     flying = true
     paused = !play
     if (play) audio.unlock()
@@ -166,10 +176,11 @@ export function createSkipReentryMission(viewport: HTMLElement, initial: SkipRee
     prepare(flight.config)
     draw(false)
   }
-  function frame(wallDt: number) {
+  function frame(wallDt: number, currentFps: number) {
     const now = performance.now()
-    let refresh = !!alert && now >= alert.expires
-    if (refresh) alert = undefined
+    let refresh = currentFps !== fps
+    fps = currentFps
+    if (alert && now >= alert.expires) { alert = undefined; refresh = true }
     if (flying && !paused && !flight.outcome) {
       const dt = Math.min(TIMING.maxFrameTime, wallDt)
       const timeS = flight.state.t

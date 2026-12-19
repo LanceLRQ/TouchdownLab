@@ -69,6 +69,9 @@ it('着陆场只含解析球、薄雪草原、标靶和搜救车，几何外缘�
   expect(positions.getY(positions.count - 1)).toBeCloseTo(outerY, 3)
   expect(world.surfaceHeightAt(7000, 0)).not.toBeCloseTo(world.surfaceHeightAt(-7000, 0), 1)
   const lamps = world.object.getObjectsByProperty('name', 'site-floodlight') as THREE.SpotLight[]
+  const beacons = world.object.getObjectsByProperty('name', 'siziwang-beacon') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[]
+  expect(beacons).toHaveLength(4)
+  expect(beacons[0].material.emissiveIntensity).toBeLessThan(1)
   expect(lamps).toHaveLength(2)
   expect(lamps[0].intensity).toBe(0)
   const shader = { ...THREE.ShaderLib.standard, uniforms: {} } as THREE.WebGLProgramParametersWithUniforms
@@ -76,13 +79,52 @@ it('着陆场只含解析球、薄雪草原、标靶和搜救车，几何外缘�
   expect(shader.fragmentShader).toContain('float snow')
   expect(shader.fragmentShader).toContain('edgeKeep * distanceKeep')
   scene.setNightMode(true)
-  expect(lamps.every(l => l.intensity > 0)).toBe(true)
+  expect(lamps.every(l => l.intensity > 6800 && l.penumbra > .5)).toBe(true)
+  expect(beacons.every(b => b.material.emissiveIntensity > 1)).toBe(true)
   expect(shader.uniforms.uEarthNight.value).toBe(1)
   expect(uniforms(sky).uNight.value).toBe(1)
   scene.setNightMode(false)
   expect(lamps[0].intensity).toBe(0)
   expect(uniforms(sky).uNight.value).toBe(0)
+  expect(beacons[0].material.emissiveIntensity).toBeLessThan(1)
   scene.dispose()
+})
+
+it('低空搜救灯在雪夜渐亮，跟随和地面长焦均覆盖偏离标靶的舱体与伞顶，切回日间及释放时清理', () => {
+  const scene = new SkipReentryScene(document.createElement('div'))
+  const light = scene.returner.object.parent!.getObjectByName('skip-rescue-light') as THREE.SpotLight
+  const landing = frame({ phase: 'TOUCHDOWN', outcome: 'SAFE_TOUCHDOWN', t: 2734.48, mainInflation: 1,
+    coverSeparated: true, altitudeM: 1050, altitudeAglM: 0, heatFluxWpm2: 0, positionEnu: { x: 128, y: 306, z: 0 } })
+  scene.render(landing)
+  expect(light.intensity).toBe(0)
+  scene.setNightMode(true)
+  scene.render({ ...landing, altitudeAglM: 1500 })
+  expect(light.intensity).toBe(0)
+  scene.render({ ...landing, altitudeAglM: 1350, positionEnu: { x: 210, y: 420, z: 1350 } })
+  const fading = light.intensity
+  expect(fading).toBeGreaterThan(0)
+  expect(light.target.position.y).toBeGreaterThan(1350)
+  for (const mode of ['FOLLOW', 'SURFACE'] as const) {
+    scene.setMode(mode)
+    scene.render(landing)
+    expect(light.intensity).toBeGreaterThan(fading)
+    const axis = light.target.position.clone().sub(light.position)
+    const canopy = scene.returner.main.object.getObjectByName('canopy-0')!
+    const top = canopy.localToWorld(new THREE.Vector3(0, .6, 0))
+    for (const point of [scene.returner.object.position, top]) {
+      const ray = point.clone().sub(light.position)
+      expect(ray.angleTo(axis)).toBeLessThan(light.angle)
+      expect(ray.length()).toBeLessThan(light.distance)
+      expect(ray.dot(point.clone().sub(scene.cameras.camera.position))).toBeGreaterThan(0)
+    }
+  }
+  scene.setNightMode(false)
+  expect(light.intensity).toBe(0)
+  const dispose = vi.spyOn(light, 'dispose')
+  scene.dispose()
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(light.parent).toBeNull()
+  expect(light.target.parent).toBeNull()
 })
 
 it('远月默认关闭，分离与开普勒段月盘在视场内，轨道器随 ENU 推开并点火，远离后隐藏', () => {

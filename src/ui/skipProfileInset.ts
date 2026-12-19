@@ -5,8 +5,9 @@ import type {
 } from '@/core/reentry/types'
 import { bi, type BilingualText } from '@/i18n'
 import { broadcastButton as button, clockText, numberText, svg } from './broadcastUi'
-import { ChevronDown, ChevronUp, createIcon } from './icons'
+import { ChevronDown, createIcon } from './icons'
 import { bindLocale, el, setText } from './localizedDom'
+import './asteroidCompareDock.css'
 
 type Scale = 'full' | 'focus'
 type XY = [number, number]
@@ -247,21 +248,22 @@ function cislunarPlot(plot: SVGSVGElement, frame: Frame) {
 }
 
 export function createSkipProfileInset() {
-  const element = el('aside', 'skip-inset')
+  const element = el('details', 'tw2-inset skip-profile-inset tw2-pip')
+  element.id = 'skip-profile-inset'
+  element.open = true
+  const heading = el('summary', 'tw2-pip__summary')
+  heading.append(el('span', '', ['再入剖面', 'Reentry profile']), createIcon(ChevronDown, { size: 13 }))
   const panels = ['altitude', 'track', 'cislunar'].map(name => {
     const panel = el('section')
     panel.id = 'skip-' + name
     return panel
   })
-  let tab = 0, corridorView = false, collapsed = false, manual: Scale | undefined
+  let tab = 0, corridorView = false, manual: Scale | undefined
   let lowest = Infinity
   let latest: { frame: Frame; samples: readonly Sample[]; events: readonly SkipReentryEvent[]; mode: SkipReentryStartMode } | undefined
   const titles: readonly BilingualText[] = [['高度-时间', 'Altitude–Time'], ['航迹 / 走廊', 'Track / H–V'], ['地月总览', 'Cislunar']] as const
-  const tabs = createSkipTabs(titles, panels, i => { tab = i; collapsed = false; draw() })
+  const tabs = createSkipTabs(titles, panels, i => { tab = i; draw() })
   bindLocale(tabs, ['再入视图', 'Entry views'], 'aria-label')
-  const toggle = button(['折叠剖面', 'Collapse profile'], () => { collapsed = !collapsed; draw() }, ChevronUp, true)
-  const heading = el('div', 'skip-inset-head')
-  heading.append(tabs, toggle)
   const focus = button(['再入聚焦 0–150 km', 'Entry 0–150 km'], () => { manual = 'focus'; draw() })
   const full = button(['全程 0–5,000 km', 'Full 0–5,000 km'], () => { manual = 'full'; draw() })
   const ground = button(['星下点航迹', 'Ground track'], () => { corridorView = false; draw() })
@@ -282,21 +284,11 @@ export function createSkipProfileInset() {
     summary.append(row)
     return value
   })
-  const body = el('div')
-  body.append(...panels, legend, summary)
-  element.append(heading, body)
+  element.append(heading, tabs, ...panels, legend, summary)
+  element.addEventListener('toggle', draw)
 
   function draw() {
-    if (!latest) return
-    if (body.hidden !== collapsed || !toggle.hasAttribute('aria-expanded')) {
-      body.hidden = collapsed
-      toggle.setAttribute('aria-expanded', String(!collapsed))
-      const copy = collapsed ? ['展开剖面', 'Expand profile'] as const : ['折叠剖面', 'Collapse profile'] as const
-      bindLocale(toggle, copy, 'aria-label')
-      bindLocale(toggle, copy, 'title')
-      toggle.replaceChildren(createIcon(collapsed ? ChevronDown : ChevronUp))
-    }
-    if (collapsed || element.hidden) return
+    if (!latest || !element.open || element.hidden) return
     const { frame, samples, events, mode } = latest
     const flown = samples.at(-1)?.t === frame.t ? samples : [...samples, frame]
     if (plot.parentElement !== panels[tab]) panels[tab].append(plot)
@@ -316,8 +308,8 @@ export function createSkipProfileInset() {
       if (corridorView) corridorPlot(plot, frame, flown)
       else groundPlot(plot, frame, flown)
     } else cislunarPlot(plot, frame)
-    const values = [(frame.altitudeM / 1000).toFixed(1) + ' km', frame.verticalSpeedMps.toFixed(1) + ' m/s',
-      frame.distanceToTargetKm.toFixed(1) + ' km', frame.gLoad.toFixed(2) + ' g']
+    const values = [(frame.altitudeM / 1000).toFixed(1) + 'km', numberText(frame.verticalSpeedMps, 0) + 'm/s',
+      numberText(frame.distanceToTargetKm, frame.distanceToTargetKm < 100 ? 1 : 0) + 'km', frame.gLoad.toFixed(2) + 'g']
     stats.forEach((v, i) => setText(v, values[i]))
   }
 

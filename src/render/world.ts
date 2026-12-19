@@ -680,6 +680,7 @@ export class WorldScenery {
       mesh.scale.set(w, h, d)
       parent.add(mesh)
       this.track(cube, mat)
+      return mesh
     }
     for (const radius of [6, 12]) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(radius - .45, radius, 80), paint)
@@ -692,8 +693,12 @@ export class WorldScenery {
     box(target, paint, 0, .02, 0, .4, .02, 29)
     const body = new THREE.MeshStandardMaterial({ color: 0xe6a126 })
     const dark = new THREE.MeshStandardMaterial({ color: 0x202632 })
-    const lamp = nightLampMaterial(0xffecd0, .2, 12)
-    const beacon = nightLampMaterial(0xff4112, .3, 18)
+    const lamp = nightLampMaterial(0xffecd0, .2, 16)
+    const beacon = nightLampMaterial(0xff5118, .3, 24)
+    for (const x of [-10, 10]) for (const z of [-10, 10]) {
+      box(target, dark, x, .38, z, .12, .76, .12)
+      box(target, beacon, x, .88, z, .28, .24, .28).name = 'siziwang-beacon'
+    }
     const tyre = new THREE.CylinderGeometry(.48, .48, .32, 16).rotateZ(Math.PI / 2)
     this.track(tyre, dark)
     for (const side of [-1, 1]) {
@@ -714,7 +719,9 @@ export class WorldScenery {
         wheel.position.set(x, .48, z)
         truck.add(wheel)
       }
-      addFloodlight(truck, new THREE.Vector3(0, 4.65, -.75), new THREE.Vector3(0, 0, 26), 6800, .5)
+      const light = addFloodlight(truck, new THREE.Vector3(0, 4.65, -.75), new THREE.Vector3(0, 0, 26), 11200, .34)
+      light.penumbra = .68
+      light.distance = 65
     }
   }
 

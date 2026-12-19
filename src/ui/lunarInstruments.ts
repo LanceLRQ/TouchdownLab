@@ -7,7 +7,7 @@ import { clamp, RAD } from '@/core/math'
 import { lunarMotion } from '@/sim/lunarSimulation'
 import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import { LUNAR_ASCENT_LABELS, LUNAR_CLAW_LABELS } from './lunarLabels'
-import { reading, svg, numberText } from './broadcastUi'
+import { createDial, reading, svg, numberText } from './broadcastUi'
 import { bindLocale, el, refreshLocalized, setText } from './localizedDom'
 import './asteroidInstruments.css'
 
@@ -99,23 +99,6 @@ export function createRendezvousReadings(view: 'guidance' | 'strip' | 'result') 
       progress.value = rv.clawProgress
     }
   } }
-}
-
-function createDial(label: readonly [string, string]) {
-  const element = el('div', 'tw2-dial lunar-dial')
-  const face = svg('svg', { viewBox: '0 0 100 100', role: 'img' })
-  bindLocale(face, label, 'aria-label')
-  face.append(svg('circle', { class: 'tw2-dial__face', cx: 50, cy: 50, r: 45 }))
-  for (let i = 0; i < 48; i++) {
-    face.append(svg('line', { class: 'tw2-dial__tick', x1: 50, y1: 8, x2: 50, y2: i % 4 ? 11 : 14,
-      transform: `rotate(${i * 7.5} 50 50)` }))
-  }
-  const ring = svg('circle', { class: 'tw2-dial__ring', cx: 50, cy: 50, r: 45, pathLength: 100,
-    transform: 'rotate(-90 50 50)' })
-  face.append(ring)
-  const readout = el('div', 'tw2-dial__readout')
-  element.append(face, readout)
-  return { element, face, readout, ring }
 }
 
 export function createLunarInstruments() {

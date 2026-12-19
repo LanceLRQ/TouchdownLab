@@ -48,6 +48,23 @@ export function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<
   return node
 }
 
+export function createDial(label: BilingualText) {
+  const element = el('div', 'tw2-dial lunar-dial')
+  const face = svg('svg', { viewBox: '0 0 100 100', role: 'img' })
+  bindLocale(face, label, 'aria-label')
+  face.append(svg('circle', { class: 'tw2-dial__face', cx: 50, cy: 50, r: 45 }))
+  for (let i = 0; i < 48; i++) {
+    face.append(svg('line', { class: 'tw2-dial__tick', x1: 50, y1: 8, x2: 50, y2: i % 4 ? 11 : 14,
+      transform: `rotate(${i * 7.5} 50 50)` }))
+  }
+  const ring = svg('circle', { class: 'tw2-dial__ring', cx: 50, cy: 50, r: 45, pathLength: 100,
+    transform: 'rotate(-90 50 50)' })
+  face.append(ring)
+  const readout = el('div', 'tw2-dial__readout')
+  element.append(face, readout)
+  return { element, face, readout, ring }
+}
+
 export function canvasSurface(canvas: HTMLCanvasElement, fallbackHeight: number) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return

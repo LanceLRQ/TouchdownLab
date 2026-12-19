@@ -15,7 +15,26 @@ const titles = [
 ] as const
 const cyan = '#58e5ff', gold = '#ffba69', violet = '#d59aff'
 
-export function createSkipReentryCharts() {
+export function createSkipExportButtons(getFlight: () => Flight) {
+  const actions = el('div', 'tw2-actions')
+  for (const format of ['JSON', 'CSV']) {
+    const button = broadcastButton([format, format], () => {
+      const { config, telemetry, events, decisions, extrema, outcome } = getFlight()
+      const name = 'CE5-' + config.guidanceMode + '-' + config.seed
+      if (format === 'JSON') {
+        triggerDownload(name + '.json', 'application/json', JSON.stringify({ config, telemetry, events, decisions, extrema, outcome }))
+      } else {
+        const keys = Object.keys(telemetry[0]) as (keyof Sample)[]
+        triggerDownload(name + '.csv', 'text/csv;charset=utf-8', [keys.join(','),
+          ...telemetry.map(row => keys.map(k => row[k]).join(','))].join('\r\n'))
+      }
+    }, Download)
+    actions.append(button)
+  }
+  return actions
+}
+
+export function createSkipReentryCharts(getFlight: () => Flight) {
   const element = el('div', 'skip-charts')
   const charts = titles.map((copy, i) => {
     const figure = el('figure')
@@ -31,26 +50,9 @@ export function createSkipReentryCharts() {
     canvas.dataset.chart = ['altitude', 'corridor', 'load', 'bank'][i]
     return canvas
   })
-  let flight: Flight
-  const actions = el('div', 'tw2-actions')
-  for (const format of ['JSON', 'CSV']) {
-    const button = broadcastButton([format, format], () => {
-      const { config, telemetry, events, decisions, extrema, outcome } = flight
-      const name = 'CE5-' + config.guidanceMode + '-' + config.seed
-      if (format === 'JSON') {
-        triggerDownload(name + '.json', 'application/json', JSON.stringify({ config, telemetry, events, decisions, extrema, outcome }))
-      } else {
-        const keys = Object.keys(telemetry[0]) as (keyof Sample)[]
-        triggerDownload(name + '.csv', 'text/csv;charset=utf-8', [keys.join(','),
-          ...telemetry.map(row => keys.map(k => row[k]).join(','))].join('\r\n'))
-      }
-    }, Download)
-    actions.append(button)
-  }
-  element.append(actions)
+  element.append(createSkipExportButtons(getFlight))
 
-  function update(simulation: Flight, frame: SkipReentryRenderFrame) {
-    flight = simulation
+  function update(flight: Flight, frame: SkipReentryRenderFrame) {
     const { telemetry, events } = flight
     const step = Math.ceil(telemetry.length / 1999)
     const data = telemetry.filter((_, i) => i % step === 0)

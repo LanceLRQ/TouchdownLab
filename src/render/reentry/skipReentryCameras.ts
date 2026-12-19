@@ -128,8 +128,9 @@ export class SkipReentryCameraRig {
           .lerp(scratch.set(.15, -.55, .824), high)
           .lerp(scratch.set(.76, .24, .61), low).normalize()
         focus.addScaledVector(flow, -1.35 * fire)
-        focus.y += 5.8 * main + 2 * drogue
-        distance = 4.6 + 4.7 * fire + 5 * drogue + 17 * main
+        // 抬高焦点抵消俯视透视，让充满的伞衣与舱底落在结果横幅和仪表带之间。
+        focus.y += 7.1 * main + 2 * drogue
+        distance = 4.6 + 4.7 * fire + 5 * drogue + 25 * main
         if (orbiter && high > 0) {
           const delta = enuToThreeVector3(orbiter.relativePositionEnu, scratch)
           const separation = delta.length()

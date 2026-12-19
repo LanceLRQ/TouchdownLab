@@ -783,7 +783,7 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
         if (relay || !skipDraft) skipDraft = assembly.defaultSkipReentryConfig()
         skipReentry = assembly.createSkipReentryMission(ui.viewportElement, skipDraft, {
           onHome: showLunarHome, onFlight: showLunarFlight, onConfigApplied: updateSkipDraft,
-          onToggleQuality: ui.toggleQuality, onToggleNight: ui.toggleNightMode,
+          onToggleQuality: ui.toggleQuality, onToggleNight: ui.toggleNightMode, onDisclaimer: ui.openDisclaimer,
           getPreferences: () => ui.preferences, bindings, shared: ui.cameraInput,
         })
       }
@@ -1027,7 +1027,7 @@ function frame(nowMs: number): void {
     lastFpsUpdateMs = nowMs
   }
   if (changingDomain) return
-  if (skipReentry) { skipReentry.frame(wallDt); return }
+  if (skipReentry) { skipReentry.frame(wallDt, currentFps); return }
   if (lunar) { lunar.frame(wallDt, currentFps); return }
   if (asteroid) { asteroid.frame(wallDt, currentFps); return }
   if (!renderer) return

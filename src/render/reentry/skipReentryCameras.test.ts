@@ -87,6 +87,34 @@ it('伞绳竖直、主伞不出画、伞载相机位于伞下，地面站固定�
   m.dispose()
 })
 
+it('1440×900 标称触地时跟随镜头为结果横幅、底栏留白，主伞和舱底居中', () => {
+  const model = new Change5ReturnerModel()
+  const rig = new SkipReentryCameraRig()
+  rig.resize(1440, 900)
+  const canopy = model.main.object.getObjectByName('canopy-0') as THREE.Mesh
+  const vertices = canopy.geometry.attributes.position
+  const point = new THREE.Vector3()
+  for (const t of [2720, 2725, 2730, 2734.48]) {
+    const landing = frame({ ...ground, t, phase: 'TOUCHDOWN', outcome: 'SAFE_TOUCHDOWN',
+      positionEnu: { x: 128.43, y: 306.37, z: 0 }, altitudeM: 1050, altitudeAglM: 0 })
+    model.update(landing)
+    model.object.updateMatrixWorld(true)
+    const camera = rig.update(landing, 0)
+    let top = 900
+    for (let i = 0; i < vertices.count; i++) {
+      point.fromBufferAttribute(vertices, i).applyMatrix4(canopy.matrixWorld).project(camera)
+      top = Math.min(top, (1 - point.y) * 450)
+    }
+    const bottom = (1 - enuToThreeVector3(landing.positionEnu).project(camera).y) * 450
+    expect(top).toBeGreaterThan(180)
+    expect(bottom).toBeLessThan(720)
+    expect((top + bottom) / 2).toBeGreaterThan(440)
+    expect((top + bottom) / 2).toBeLessThan(475)
+    expect(bottom - top).toBeGreaterThan(450)
+  }
+  model.dispose()
+})
+
 it('抽伞、张绳与充气全过程均容纳舱底和伞顶，切伞不突变', () => {
   const model = new Change5ReturnerModel()
   const rig = new SkipReentryCameraRig()

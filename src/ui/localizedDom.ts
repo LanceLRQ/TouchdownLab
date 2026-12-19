@@ -9,6 +9,7 @@ export function setText(node: Element, text: string): void {
 }
 
 function writeCopy(node: Element, text: BilingualText, attribute?: string): void {
+  if (attribute === 'title' && node.hasAttribute('data-tooltip')) return
   const copy = bi(...text)
   if (attribute === undefined) node.textContent = copy
   else node.setAttribute(attribute, copy)

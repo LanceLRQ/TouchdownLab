@@ -10,12 +10,14 @@ import type { AutoWarpSnapshot } from '@/sim/autoWarp'
 import { LUNAR_OUTCOME_LABELS, lunarPhaseLabel, lunarMotion, type LunarSimulation } from '@/sim/lunarSimulation'
 import { LUNAR_RATES } from '@/sim/lunarWarp'
 import { broadcastButton as button, clockText, reading, numberText } from './broadcastUi'
-import { bindLocale, createLanguageToggle, el, refreshLocalized, setText } from './localizedDom'
-import { createIcon, ArrowLeft, ChevronDown, ChevronUp, Crosshair, FileText, Info, PanelLeft, PanelRight,
-  Pause, Play, SlidersHorizontal, Sparkles, Square, Wrench, X } from './icons'
+import { bindLocale, el, refreshLocalized, setText } from './localizedDom'
+import { createIcon, ChevronDown, ChevronUp, Crosshair, FileText, PanelLeft,
+  SlidersHorizontal, Sparkles, X } from './icons'
 import { createHudVisibility } from './hudVisibility'
 import { createInfoModal } from './infoModal'
-import { createAlarmToast, createAutoWarpToggle } from './autoWarpControls'
+import { createAlarmToast } from './autoWarpControls'
+import { createBroadcastHeader } from './broadcastHeader'
+import { createBroadcastPlayback } from './broadcastPlayback'
 import { createLunarCameraInset } from './lunarCameraInset'
 import { createLunarSparklines } from './lunarCharts'
 import { createLunarControlHud } from './lunarControlHud'
@@ -29,7 +31,6 @@ import { LUNAR_ASCENT_LABELS, LUNAR_CLAW_LABELS, LUNAR_SENSOR_LABELS, LUNAR_STRA
 import { createLunarStrategyCompareModal } from './lunarStrategyCompareModal'
 import { createLunarSpecModal } from './lunarSpecModal'
 import type { LunarHudCallbacks } from './lunarUi'
-import { attachTooltip } from './tooltip'
 import './asteroidHud.css'
 import './lunarHud.css'
 
@@ -41,7 +42,6 @@ const CAMERAS = [
 ] as const
 const ASCENT_CAMERAS = [CAMERAS[0], ['PAD_LOOKBACK', ['着陆器回望', 'Pad lookback']], CAMERAS[3], CAMERAS[4]] as const
 const DOCKING_CAMERAS = [CAMERAS[0], ['DOCKING_OPTICAL', ['光学靶标', 'Optical target']], CAMERAS[4]] as const
-const PINNED_SPEEDS = [1, 2, 4, 16, 64]
 const CAM_ACTIONS: readonly KeyboardAction[] = ['cameraChase', 'cameraOnboard', 'cameraPad', 'cameraOrbit', 'cameraSplit', 'cameraTower']
 let nextId = 0
 
@@ -186,33 +186,8 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   }
   const dialogs = [log, spec, restart, compare]
 
-  const header = el('header', 'ui-top ui-topbar lunar-top tw2-top')
-  const left = el('div', 'ui-top__left tw2-top__mission')
-  const back = button(['返回大厅', 'Lobby'], callbacks.onHome, ArrowLeft)
-  bindLocale(back, ['返回大厅', 'Lobby'], 'aria-label')
-  back.classList.add('ui-top__return')
-  const live = el('span', 'ui-top__live tw2-live', 'LIVE')
-  const missionName = el('strong', 'tw2-title lunar-title', "CHANG'E-4 · VON KÁRMÁN")
-  const phase = el('span', 'tw2-phase lunar-phase')
-  phase.dataset.phase = ''
-  const count = el('span', 'tw2-phase-count')
-  const fpsLabel = el('small', 'tw2-fps')
-  const status = el('div', 'tw2-top__status lunar-status')
-  const relay = el('small', 'lunar-relay-chip')
-  status.append(phase, count, fpsLabel, relay)
-  left.append(back, live, missionName, status)
-  const topActions = el('div', 'ui-top__actions')
-  const drawerToggle = button(['工程数据面板', 'Engineering panel'], () => toggle('drawer'), PanelRight, true)
-  drawerToggle.classList.add('ui-top__drawer')
-  drawerToggle.setAttribute('aria-controls', id + '-drawer')
-  drawerToggle.setAttribute('aria-keyshortcuts', 'E')
-  attachTooltip(drawerToggle, ['工程数据面板', 'Engineering panel'], { shortcut: 'E' })
-  const tools = el('details', 'ui-top__tools')
-  const toolsTrigger = el('summary', 'ui-button ui-button--icon-only')
-  toolsTrigger.append(createIcon(Wrench, { size: 16 }))
-  bindLocale(toolsTrigger, ['任务工具', 'Mission tools'], 'aria-label')
-  bindLocale(toolsTrigger, ['任务工具', 'Mission tools'], 'title')
-  const toolsOptions = el('div', 'ui-top__tools-options')
+  const { header, live, missionName, phase, count, fpsLabel, relay, drawerToggle, tools, toolsTrigger, toolsOptions } =
+    createBroadcastHeader("CHANG'E-4 · VON KÁRMÁN", id + '-drawer', visibility, spec, callbacks)
   const place = button(['布放月面障碍', 'Place lunar obstacles'], () => {
     tools.open = false
     callbacks.onObstacleEditor(toolsTrigger)
@@ -245,15 +220,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     return { group, mute, volume }
   })
   toolsOptions.append(place, batch, compareButton(), compare.tools, sound[0].group, logTool, button(['切换画质', 'Toggle quality'], callbacks.onToggleQuality, Sparkles), toolsExports)
-  tools.append(toolsTrigger, toolsOptions)
-  const specTrigger = button(['参数说明书', 'Technical dossier'], () => spec.open(specTrigger), FileText, true)
-  const disclaimerTrigger = button(['免责声明', 'Disclaimer'], () => callbacks.onDisclaimer(disclaimerTrigger), Info, true)
-  specTrigger.setAttribute('aria-haspopup', 'dialog')
-  specTrigger.setAttribute('aria-controls', spec.element.id)
-  disclaimerTrigger.setAttribute('aria-haspopup', 'dialog')
-  topActions.append(drawerToggle, visibility.menu, tools, createLanguageToggle(), specTrigger, disclaimerTrigger)
   const alarmToast = createAlarmToast(callbacks.autoWarp.onSkipObservation, viewport)
-  header.append(left, topActions)
 
   const parking = el('aside', 'lunar-parking-notice')
   parking.setAttribute('role', 'status')
@@ -303,30 +270,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
 
   const footer = el('footer', 'ui-broadcast-footer lunar-bottom')
   const rail = el('div', 'ui-overlay-bottom tw2-control-rail lunar-control-rail')
-  const playback = el('div', 'tw2-playback tw2-actions lunar-playback')
-  const play = button(['暂停', 'Pause'], callbacks.onTogglePause, Pause, true)
-  play.setAttribute('aria-keyshortcuts', 'Space')
-  let playState: string | undefined
-  const speedSelect = el('select', 'tw2-speed tw2-select')
-  speedSelect.dataset.speed = ''
-  bindLocale(speedSelect, ['播放倍速', 'Playback speed'], 'aria-label')
-  speedSelect.onchange = () => setSpeed(Number(speedSelect.value))
-  const speedMenu = el('details', 'tw2-rates')
-  const speedSummary = el('summary', 'ui-button')
-  const speedReadout = el('span')
-  bindLocale(speedSummary, ['展开播放倍速', 'Expand playback speeds'], 'aria-label')
-  speedSummary.append(speedReadout, createIcon(ChevronDown, { size: 12 }))
-  const moreRates = el('div', 'tw2-rates__more')
-  speedMenu.append(speedSummary, moreRates)
-  function setSpeed(rate: number) {
-    speedMenu.open = false
-    callbacks.onSpeed(rate)
-  }
-  const speedButtons = new Map<number, HTMLButtonElement>()
-  const quickRates = el('div', 'tw2-rates__quick')
-  playback.append(play, quickRates, speedMenu, speedSelect)
-  const autoWarp = createAutoWarpToggle(callbacks.autoWarp.onToggle)
-  playback.append(autoWarp.element)
+  const { element: playback, speedMenu, setSpeed, update: updatePlayback } = createBroadcastPlayback(callbacks)
 
   const cameras = el('div', 'tw2-cameras tw2-actions lunar-cameras')
   const cameraGrid = el('div', 'ui-controlhud__cameras')
@@ -668,15 +612,6 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     relay.title = rv ? bi(...LUNAR_SENSOR_LABELS[rv.sensor]) : bi(link.station[0], link.station[1]) + ' · ' + link.band + ' · ' + bi('单向', 'One way') + ' ' + link.oneWayS.toFixed(3) + ' s · ' + link.signalDbm.toFixed(1) + ' dBm'
     setText(fpsLabel, Math.round(fps) + ' FPS')
     live.dataset.paused = String(paused || !!outcome)
-    const nextPlay = outcome ? 'stop' : paused ? 'play' : 'pause'
-    if (nextPlay !== playState) {
-      playState = nextPlay
-      play.replaceChildren(createIcon(outcome ? Square : paused ? Play : Pause, { size: 16 }))
-      const copy: BilingualText = outcome ? ['已结束', 'Stopped'] : paused ? ['开始', 'Play'] : ['暂停', 'Pause']
-      bindLocale(play, copy, 'aria-label')
-      bindLocale(play, copy, 'title')
-    }
-    play.disabled = Boolean(outcome)
     const nextModes = rv ? DOCKING_CAMERAS : frame.ascent ? ASCENT_CAMERAS : CAMERAS
     const nextStage = lunarCameraStage(frame)
     if (config.profile !== lastProfile || cameraStage !== nextStage) {
@@ -707,27 +642,9 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
         bindLocale(b, [`${name[0]}（${index + 1}）`, `${name[1]} (${index + 1})`], 'title')
       }))
       availableSpeeds = LUNAR_RATES[config.profile]
-      speedSelect.replaceChildren(...availableSpeeds.map(rate => new Option(rate + '×', String(rate))))
-      speedButtons.clear()
-      quickRates.replaceChildren()
-      moreRates.replaceChildren()
-      for (const rate of availableSpeeds) {
-        const b = button([rate + '×', rate + '×'], () => setSpeed(rate))
-        speedButtons.set(rate, b)
-        const group = PINNED_SPEEDS.includes(rate) ? quickRates : moreRates
-        group.append(b)
-      }
-      speedMenu.hidden = !moreRates.childElementCount
     }
-    if (speedSelect.value !== String(timeScale)) speedSelect.value = String(timeScale)
-    const inMore = !PINNED_SPEEDS.includes(timeScale)
-    setText(speedReadout, inMore ? timeScale + '×' : bi('更多', 'More'))
-    speedSummary.dataset.active = String(inMore)
-    for (const [rate, b] of speedButtons) {
-      const pressed = String(rate === timeScale)
-      if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed)
-    }
-    if (!control.element.hidden || force) control.update(flight)
+    updatePlayback(availableSpeeds, timeScale, paused, !!outcome, latestAutoWarp)
+    if (!control.element.hidden || force) control.update(t, lunarPhaseLabel(state.phase, config.profile), paused, !!outcome)
     const motion = lunarMotion(state, !!frame.profile)
     if (!guidance.element.hidden) guidance.update(flight, frame, motion.horizontalSpeed, force)
     if (!strip.hidden) {
@@ -772,8 +689,6 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
     syncPanels()
     if (!orbitInset.element.hidden && orbitInset.element.open) orbitInset.update(flight, frame)
     if (!frame.ascent && !rv && (force || !dock.element.hidden && dock.element.open)) dock.update(flight, frame, force)
-    autoWarp.update(latestAutoWarp)
-    autoWarp.element.disabled = !!outcome
     alarmToast.update(latestAlarmToast, outcome ? undefined : latestAutoWarp)
     drawer.update(force || t < previousTime, latestAlarms, latestAutoWarp, frame)
     log.update(force)
