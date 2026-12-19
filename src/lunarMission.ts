@@ -48,6 +48,7 @@ export function createLunarMission(
   }
   const autoWarp: AutoWarpCallbacks = {
     onToggle() {
+      if (simulation.manualSite.status === 'AWAITING' || simulation.frame.rendezvous?.manualControl) return
       alert = undefined
       warp.setEnabled(!warp.enabled)
       if (warp.enabled && simulation.state.t === 0) syncAlarms()
@@ -85,6 +86,7 @@ export function createLunarMission(
     tickWarp(0)
   }
   let flying = false
+  let awaitingSite = false
   let fps = 0
   let lastHudTime = -1
   let alert: { expiresMs: number; text: ReturnType<typeof alarmReachedText> } | undefined
@@ -102,6 +104,29 @@ export function createLunarMission(
     onTrajectoryVisible: visible => scene.setTrajectoryVisible(visible),
     onHdaOverlayVisible: visible => scene.setHdaOverlayVisible(visible),
     onCameraChange: mode => scene.setCameraMode(mode),
+    onToggleManualDocking: toggleManualDocking,
+    onManualDockingInput(patch) {
+      simulation.setManualDockingInput(patch)
+      if (patch.fineMode !== undefined || patch.sasEnabled !== undefined) draw(true)
+    },
+    onSkipToHold30m() {
+      if (!simulation.skipToDockingHold30m()) return
+      stopWarp()
+      draw(true)
+    },
+    onRetryDocking() {
+      if (simulation.retryDockingFromTakeover()) afterRewind()
+    },
+    onToggleManualMode(enabled) { simulation.setManualSitePick(enabled); draw(true) },
+    onManualHover: (x, y) => simulation.evaluateManualSiteAt(x, y),
+    onManualPick: previewSite,
+    onToggleAiHint(show) { simulation.setShowAiHint(show); draw(true) },
+    onConfirmManualSite() { if (simulation.confirmManualSite()) draw(true) },
+    onDeferManualSite() { if (simulation.deferManualSiteToAi()) draw(true) },
+    onRetryManualSite() { if (simulation.retryManualSite()) afterRewind() },
+    onWatchAiSite() {
+      if (simulation.watchAiSite()) { warp.disable(); afterRewind() }
+    },
     onTogglePause() { simulation.setPaused(!simulation.paused); draw(true) },
     onStep() {
       simulation.setPaused(true)
@@ -150,17 +175,7 @@ export function createLunarMission(
         draw(true)
       },
     },
-    onRewind(t) {
-      alert = undefined
-      audio.silence(true)
-      simulation.rewindTo(t)
-      warp.reset()
-      syncAlarms()
-      if (warp.enabled) simulation.setTimeScale(warp.snapshot.config.watchRate)
-      scene.reset()
-      if (hud.ghosts.length) scene.setStrategyGhosts(hud.ghosts)
-      draw(true)
-    },
+    onRewind(t) { simulation.rewindTo(t); afterRewind() },
     onRestart(config) {
       if (config) onConfigApplied(config)
       start(config ?? { ...simulation.config, timeScale: simulation.timeScale }, true)
@@ -172,8 +187,58 @@ export function createLunarMission(
   viewport.parentElement!.append(hud.element, batch.element, editor.element)
   scene.setTerrain(simulation.terrain)
 
+  function stopWarp() {
+    warp.disable()
+    warp.reset()
+    finishOpening()
+    alert = undefined
+    simulation.setTimeScale(1)
+    clock.seekTo(simulation.state.t)
+  }
+
+  function toggleManualDocking(enabled: boolean) {
+    if (!simulation.setManualDocking(enabled)) return
+    hud.dockingHud.clearInput()
+    if (enabled) {
+      stopWarp()
+      hud.selectCamera(1)
+    }
+    draw(true)
+  }
+
+  function afterRewind() {
+    hud.dockingHud.clearInput()
+    alert = undefined
+    audio.silence(true)
+    scene.reset()
+    if (simulation.frame.rendezvous?.manualControl) {
+      stopWarp()
+      hud.selectCamera(1)
+    } else {
+      warp.reset()
+      syncAlarms()
+      if (warp.enabled) simulation.setTimeScale(warp.snapshot.config.watchRate)
+    }
+    if (hud.ghosts.length) scene.setStrategyGhosts(hud.ghosts)
+    draw(true)
+  }
+
+  function previewSite(x: number, y: number) {
+    simulation.setManualSitePreview(x, y)
+    draw(true)
+  }
+
   function draw(force = false, wallDt?: number) {
     const frame = simulation.frame
+    const awaiting = flying && !!frame.manualSite?.awaiting
+    if (awaiting && !awaitingSite) {
+      warp.disable()
+      warp.reset()
+      alert = undefined
+      clock.seekTo(frame.t)
+      force = true
+    }
+    awaitingSite = awaiting
     if (flying) {
       if (simulation.paused) audio.silence(true)
       else audio.update({
@@ -189,6 +254,7 @@ export function createLunarMission(
         lastHudTime = frame.t
       }
       scene.render({ ...frame, trajectory: simulation.telemetry }, wallDt)
+      if (frame.rendezvous) hud.dockingHud.draw(frame.rendezvous, scene.cameras?.dockingView)
       const inset = hud.cameraInset
       if (inset.visible && scene.renderCameraInset(inset.canvas, inset.mode, inset.angles) && frame.rendezvous) {
         inset.drawOptical(frame.rendezvous)
@@ -199,7 +265,7 @@ export function createLunarMission(
         ...(isOrbitalLunarProfile(frame.profile) ? { profile: undefined, referenceOrbits: undefined, attitude: Q.identity(), sphericalAltitudeM: height,
           opticalScan: undefined, opticalScanStartedAt: undefined, coarseHazardMap: undefined, coarseTarget: undefined } : {}),
         altitudeM: height, sampling: undefined, mainThrottle: 0, gammaCutoff: undefined, scan: undefined, scanStartedAt: undefined, hazardMap: undefined,
-        target: undefined, plannedPath: [], plannedPathBreaks: undefined, legCompression: [0, 0, 0, 0], rcsThrottle: { x: 0, y: 0, z: 0 } }, wallDt)
+        manualSite: undefined, target: undefined, plannedPath: [], plannedPathBreaks: undefined, legCompression: [0, 0, 0, 0], rcsThrottle: { x: 0, y: 0, z: 0 } }, wallDt)
     }
   }
 
@@ -288,6 +354,27 @@ export function createLunarMission(
     },
   }
 
+  function dockingKey(event: KeyboardEvent) {
+    const key = event.code ? event.code.replace(/^Key/, '') : event.key.toUpperCase()
+    if (event.type === 'keyup') {
+      hud.dockingHud.press(key, false)
+      return
+    }
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||
+      (simulation.state.phase !== 'LOR_APPROACH' && simulation.state.phase !== 'LOR_FINAL_CAPTURE') ||
+      cameraInput.getContext(event.target) !== 'SIMULATION') return
+    const rv = simulation.frame.rendezvous
+    if (!rv || simulation.outcome || rv.docked || key !== 'M' && (!rv.manualControl || key !== 'C' && !hud.dockingHud.hasKey(key))) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    if (event.repeat) return
+    if (key === 'M') toggleManualDocking(!rv.manualControl)
+    else if (key === 'C') {
+      simulation.setManualDockingInput({ fineMode: !rv.fineMode })
+      draw(true)
+    } else hud.dockingHud.press(key, true)
+  }
+
   function keyDown(event: KeyboardEvent) {
     if (!flying || event.defaultPrevented || event.repeat || event.isComposing || viewport.closest('[inert]')) return
     const dialog = document.querySelector('dialog[open]')
@@ -308,13 +395,37 @@ export function createLunarMission(
     const command = action ?? playbackSpeedShortcut(event)
     if (command && hud.handleShortcut(command)) event.preventDefault()
   }
+  let tap: PointerEvent | undefined
+  function beginPick(event: PointerEvent) {
+    tap = awaitingSite && event.button === 0 && event.isPrimary && event.target instanceof HTMLCanvasElement ? event : undefined
+  }
+  function cancelPick() { tap = undefined }
+  function trackPick(event: PointerEvent) {
+    if (tap && Math.hypot(event.clientX - tap.clientX, event.clientY - tap.clientY) >= 6) cancelPick()
+  }
+  function finishPick(event: PointerEvent) {
+    trackPick(event)
+    const start = tap
+    cancelPick()
+    if (!start || !awaitingSite || event.button !== 0 || event.pointerId !== start.pointerId || event.target !== start.target) return
+    const point = scene.pickGroundPoint(event.clientX, event.clientY)
+    if (point) previewSite(point.x, point.y)
+  }
   function resetView(event: MouseEvent) {
     if (flying && event.target instanceof HTMLCanvasElement) scene.resetView()
   }
   function unlockAudio() { if (flying) audio.unlock() }
   window.addEventListener('click', unlockAudio, true)
   window.addEventListener('keydown', unlockAudio, true)
+  window.addEventListener('keydown', dockingKey, true)
+  window.addEventListener('keyup', dockingKey, true)
+  window.addEventListener('blur', hud.dockingHud.clearInput)
+  document.addEventListener('visibilitychange', hud.dockingHud.clearInput)
   window.addEventListener('keydown', keyDown)
+  viewport.addEventListener('pointerdown', beginPick)
+  viewport.addEventListener('pointermove', trackPick)
+  viewport.addEventListener('pointerup', finishPick)
+  viewport.addEventListener('pointercancel', cancelPick)
   viewport.addEventListener('dblclick', resetView)
 
   return {
@@ -348,8 +459,16 @@ export function createLunarMission(
     dispose() {
       window.removeEventListener('click', unlockAudio, true)
       window.removeEventListener('keydown', unlockAudio, true)
+      window.removeEventListener('keydown', dockingKey, true)
+      window.removeEventListener('keyup', dockingKey, true)
+      window.removeEventListener('blur', hud.dockingHud.clearInput)
+      document.removeEventListener('visibilitychange', hud.dockingHud.clearInput)
       audio.dispose()
       window.removeEventListener('keydown', keyDown)
+      viewport.removeEventListener('pointerdown', beginPick)
+      viewport.removeEventListener('pointermove', trackPick)
+      viewport.removeEventListener('pointerup', finishPick)
+      viewport.removeEventListener('pointercancel', cancelPick)
       viewport.removeEventListener('dblclick', resetView)
       hud.dispose()
       batch.dispose()

@@ -34,6 +34,26 @@ function ring(x: number, y: number, radius: number, count: number, dashed = fals
   return points
 }
 
+function crosshair(target: LunarCandidate) {
+  const points = ring(target.x, target.y, 0.85, 36)
+  points.push(
+    [target.x - 0.52, target.y], [target.x + 0.52, target.y],
+    [target.x, target.y - 0.52], [target.x, target.y + 0.52],
+  )
+  return points
+}
+
+function footprints(target: LunarCandidate, footpadRadiusM: number) {
+  const pads: GroundXY[] = [[target.x, target.y],
+    [target.x + 2.75 * Math.cos(target.yawRad), target.y + 2.75 * Math.sin(target.yawRad)]]
+  for (const angle of LUNAR_FOOT_ANGLES) {
+    const x = target.x + footpadRadiusM * Math.cos(angle + target.yawRad)
+    const y = target.y + footpadRadiusM * Math.sin(angle + target.yawRad)
+    pads.push(...ring(x, y, 0.23, 16))
+  }
+  return pads
+}
+
 export class HdaVisualizer {
   readonly object = new THREE.Group()
   private readonly sheet = new THREE.Mesh(new THREE.BufferGeometry(),
@@ -108,6 +128,11 @@ export class HdaVisualizer {
   private readonly opticalFootprint = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xffcf78 }))
   private readonly opticalAim = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0xff5047 }))
   private readonly coarseTarget = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x64ffd5 }))
+  private readonly preview = new THREE.LineSegments(new THREE.BufferGeometry(),
+    new THREE.LineBasicMaterial({ color: 0xffaa1d, toneMapped: false, depthTest: false }))
+  private readonly comparison = new THREE.Group()
+  private previousPreview?: LunarCandidate
+  private previousAiPath?: readonly Vec3[]
   private readonly ghosts = new THREE.Group()
   private readonly path = new THREE.Group()
   private readonly initialPathMaterial = new THREE.LineDashedMaterial({
@@ -151,6 +176,9 @@ export class HdaVisualizer {
     this.object.name = 'lunar-hda'
     this.origin.name = 'lunar-nominal-site'
     this.target.name = 'lunar-target'
+    this.preview.name = 'lunar-manual-preview'
+    this.preview.renderOrder = 5
+    this.comparison.name = 'lunar-ai-comparison'
     this.margin.name = 'lunar-safety-margin'
     this.feet.name = 'lunar-footpad-preview'
     this.oldTarget.name = 'lunar-superseded-target'
@@ -203,7 +231,7 @@ export class HdaVisualizer {
       item.renderOrder = 2
       item.position.y = 1.2
     }
-    this.object.add(this.ghosts, this.sheet, this.gridLines, this.origin, this.target, this.margin, this.feet, this.oldTarget,
+    this.object.add(this.ghosts, this.comparison, this.preview, this.sheet, this.gridLines, this.origin, this.target, this.margin, this.feet, this.oldTarget,
       this.path, this.fan, this.fanEdge, this.cone, this.sweepBand, this.echoes,
       this.opticalFootprint, this.opticalAim, this.coarseTarget, this.coarseArc, this.opticalCone)
     for (const item of this.object.children) item.layers.set(LUNAR_HDA_LAYER)
@@ -251,7 +279,39 @@ export class HdaVisualizer {
       this.terrain = terrain
       this.setLine(this.origin, [[-1.4, -1.4], [1.4, 1.4], [-1.4, 1.4], [1.4, -1.4]], terrain)
     }
-    const { hazardMap, target, plannedPath, plannedPathBreaks, scan, scanStartedAt } = frame
+    const { hazardMap, manualSite, plannedPath, plannedPathBreaks, scan, scanStartedAt } = frame
+    const hideAi = manualSite?.awaiting && !manualSite.showAiHint
+    const target = hideAi ? undefined : manualSite?.awaiting ? manualSite.aiTarget : frame.target
+    this.ghosts.visible = this.ghosts.children.length > 0 && !hideAi
+    const { footpadRadiusM } = lunarVehicleSpec(frame.vehicle ?? 'CHANGE4')
+    const preview = manualSite?.preview
+    if (preview && (preview !== this.previousPreview || changed)) {
+      this.setLine(this.preview, [
+        ...crosshair(preview), ...ring(preview.x, preview.y, 2.15, 48, true), ...footprints(preview, footpadRadiusM),
+      ], terrain)
+    }
+    this.preview.visible = !!preview
+    this.previousPreview = preview
+    const ai = manualSite?.aiComparison
+    if (ai?.path !== this.previousAiPath || changed) {
+      this.clearGhosts(this.comparison)
+      this.previousAiPath = ai?.path
+      if (ai) {
+        const color = 0x46e8d4
+        const points = ai.path.map(({ x, y, z }) => new THREE.Vector3(x, z, -y))
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
+          new THREE.LineDashedMaterial({ color, dashSize: 1, gapSize: .55, toneMapped: false }))
+        line.computeLineDistances()
+        line.name = 'lunar-ai-path'
+        const marker = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, toneMapped: false }))
+        marker.name = 'lunar-ai-landing'
+        const { x, y } = ai.landingPosition
+        this.setLine(marker, ring(x, y, 1.35, 48, ai.outcome !== 'SAFE_TOUCHDOWN'), terrain)
+        for (const item of [line, marker]) item.layers.set(LUNAR_HDA_LAYER)
+        this.comparison.add(line, marker)
+      }
+    }
+    this.comparison.visible = !!ai
     // On rewind the frame can legitimately display an older map, target, or no scan.
     if (hazardMap !== this.previousMap || changed) {
       this.previousMap = hazardMap
@@ -263,26 +323,13 @@ export class HdaVisualizer {
     this.origin.visible = !frame.ascent && !(frame.opticalScan && frame.phase === 'COARSE_AVOIDANCE') && (frame.phase !== 'APPROACH_DESCENT' || Boolean(hazardMap))
 
     if (target && (target !== this.previousTarget || changed)) {
-      const points = ring(target.x, target.y, 0.85, 36)
-      points.push(
-        [target.x - 0.52, target.y], [target.x + 0.52, target.y],
-        [target.x, target.y - 0.52], [target.x, target.y + 0.52],
-      )
-      this.target.material.color.copy(target.safe ? safe : caution)
-      this.setLine(this.target, points, terrain)
+      this.target.material.color.copy(manualSite?.lockedByManual ? caution : target.safe ? safe : caution)
+      this.setLine(this.target, crosshair(target), terrain)
       if (target.marginM > 0 && Number.isFinite(target.marginM)) {
         this.setLine(this.margin, ring(target.x, target.y, target.marginM, 64, true), terrain)
       }
       if (target.padResidualM !== undefined) {
-        const pads: GroundXY[] = [[target.x, target.y],
-          [target.x + 2.75 * Math.cos(target.yawRad), target.y + 2.75 * Math.sin(target.yawRad)]]
-        const { footpadRadiusM } = lunarVehicleSpec(frame.vehicle ?? 'CHANGE4')
-        for (const angle of LUNAR_FOOT_ANGLES) {
-          const x = target.x + footpadRadiusM * Math.cos(angle + target.yawRad)
-          const y = target.y + footpadRadiusM * Math.sin(angle + target.yawRad)
-          pads.push(...ring(x, y, 0.23, 16))
-        }
-        this.setLine(this.feet, pads, terrain)
+        this.setLine(this.feet, footprints(target, footpadRadiusM), terrain)
       }
     }
     this.previousTarget = target
@@ -519,7 +566,7 @@ export class HdaVisualizer {
     this.path.clear()
   }
 
-  get showingGhosts(): boolean { return this.object.visible && this.ghosts.visible }
+  get showingGhosts(): boolean { return this.object.visible && (this.ghosts.visible || this.comparison.visible) }
 
   setStrategyGhosts(ghosts: readonly LunarStrategyGhost[], terrain: TerrainField): void {
     this.clearGhosts()
@@ -546,18 +593,20 @@ export class HdaVisualizer {
     this.ghosts.visible = ghosts.length > 0
   }
 
-  private clearGhosts(): void {
-    for (const item of this.ghosts.children) {
+  private clearGhosts(group = this.ghosts): void {
+    for (const item of group.children) {
       if (item instanceof THREE.Line) {
         item.geometry.dispose()
         item.material.dispose()
       }
     }
-    this.ghosts.clear()
+    group.clear()
   }
 
   reset(): void {
     this.clearGhosts()
+    this.clearGhosts(this.comparison)
+    this.previousPreview = this.previousAiPath = undefined
     this.previousMap = this.previousTarget = this.previousPath = this.previousScan = undefined
     this.previousOptical = this.previousCoarseTarget = this.previousCoarseMap = undefined
     this.previousBreaks = undefined
@@ -567,6 +616,7 @@ export class HdaVisualizer {
 
   dispose(): void {
     this.clearGhosts()
+    this.clearGhosts(this.comparison)
     this.projection.uniforms.hazard.value?.dispose()
     this.projection.dispose()
     this.coarseProjection.uniforms.hazard.value?.dispose()
@@ -579,7 +629,7 @@ export class HdaVisualizer {
     this.origin.material.dispose()
     this.target.geometry.dispose()
     this.target.material.dispose()
-    for (const item of [this.feet, this.margin, this.oldTarget, this.opticalFootprint, this.opticalAim, this.coarseTarget,
+    for (const item of [this.preview, this.feet, this.margin, this.oldTarget, this.opticalFootprint, this.opticalAim, this.coarseTarget,
       this.cone, this.sweepBand, this.opticalCone, this.coarseArc]) {
       item.geometry.dispose()
       item.material.dispose()

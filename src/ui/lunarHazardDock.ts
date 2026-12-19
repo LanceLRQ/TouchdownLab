@@ -1,7 +1,8 @@
-import { isOrbitalLunarProfile, type LunarRenderFrame } from '@/core/lunar/types'
+import { isOrbitalLunarProfile, type LunarRenderFrame, type ManualSiteAssessment, type ManualSiteFlag } from '@/core/lunar/types'
 import { bi, type BilingualText } from '@/i18n'
 import { lunarPhaseLabel, type LunarSimulation } from '@/sim/lunarSimulation'
-import { broadcastButton as button } from './broadcastUi'
+import { MANUAL_SITE_LABEL, type LunarSiteCallbacks } from './lunarUi'
+import { broadcastButton as button, numberText } from './broadcastUi'
 import { ChevronDown, PanelRight, createIcon } from './icons'
 import { bindLocale, el, setText } from './localizedDom'
 import { attachTooltip } from './tooltip'
@@ -16,7 +17,26 @@ const RADAR = {
 type RadarLayer = keyof typeof RADAR | 'optical'
 const layers: RadarLayer[] = ['optical', 'elevation', 'slopeRad', 'roughnessM', 'cost']
 
-export function createLunarRadar(compact = false) {
+const flagLabels: Record<ManualSiteFlag, BilingualText> = {
+  SAFE: ['安全', 'Safe'], OUT_OF_REACH: ['燃料不足', 'Out of reach'], STEEP_SLOPE: ['陡坡', 'Steep slope'],
+  ROUGH_TERRAIN: ['起伏过大', 'Rough terrain'], OCCLUDED: ['观测不足', 'Unobserved'],
+  NOZZLE_RISK: ['喷管风险', 'Nozzle risk'], PAD_SPREAD: ['四足高差过大', 'Pad spread'],
+}
+
+export function createManualSiteToggle(callbacks: LunarSiteCallbacks) {
+  const element = el('label', 'lunar-manual-mode')
+  const input = el('input')
+  input.type = 'checkbox'
+  input.name = 'manualSitePick'
+  input.onchange = () => callbacks.onToggleManualMode?.(input.checked)
+  element.append(input, el('span', undefined, MANUAL_SITE_LABEL))
+  return { element, update(flight: LunarSimulation, frame: LunarRenderFrame) {
+    input.checked = flight.manualSite.enabled
+    input.disabled = !!frame.hazardMap && !frame.manualSite?.awaiting
+  } }
+}
+
+export function createLunarRadar(compact = false, callbacks: LunarSiteCallbacks = {}) {
   const element = el('div', 'lunar-radar')
   const tabs = el('div', 'lunar-radar__tabs')
   tabs.setAttribute('role', 'group')
@@ -28,7 +48,23 @@ export function createLunarRadar(compact = false) {
   const pending = el('div', 'lunar-radar__pending')
   const phase = el('strong'), status = el('span')
   pending.append(phase, status)
-  element.append(tabs, radar, pending, legend)
+  const controls = el('div', 'lunar-site-controls')
+  controls.hidden = true
+  const details = el('output', 'lunar-site-details')
+  const badge = el('span', 'lunar-verdict')
+  const hintLabel = el('label', 'lunar-manual-mode')
+  const hint = el('input')
+  hint.type = 'checkbox'
+  hint.name = 'showAiHint'
+  hint.onchange = () => callbacks.onToggleAiHint?.(hint.checked)
+  hintLabel.append(hint, el('span', undefined, ['显示 AI 建议', 'Show AI suggestion']))
+  const confirm = button(['确认选址并下降', 'Confirm and descend'], () => callbacks.onConfirmManualSite?.())
+  confirm.classList.add('ui-button--primary')
+  confirm.disabled = true
+  const defer = button(['改由 AI 选址', 'Let AI choose'], () => callbacks.onDeferManualSite?.())
+  controls.append(details, badge, hintLabel, confirm, defer)
+  element.append(tabs, radar, pending, controls, legend)
+  let hover: ManualSiteAssessment | undefined
   let layer: RadarLayer = 'elevation'
   let flight: LunarSimulation | undefined
   let frame: LunarRenderFrame | undefined
@@ -41,6 +77,33 @@ export function createLunarRadar(compact = false) {
     tabs.append(item)
     return item
   })
+
+  function pointAt(event: MouseEvent) {
+    if (!frame?.manualSite?.awaiting || !frame.hazardMap) return
+    const { originX, originY, spacingM, width, height } = frame.hazardMap
+    const rect = radar.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const col = Math.floor((event.clientX - rect.left) / rect.width * width)
+    const row = height - 1 - Math.floor((event.clientY - rect.top) / rect.height * height)
+    if (col < 0 || col >= width || row < 0 || row >= height) return
+    return { x: originX + col * spacingM, y: originY + row * spacingM }
+  }
+  radar.onpointermove = event => {
+    const pt = pointAt(event)
+    if (!pt || hover?.candidate.x === pt.x && hover.candidate.y === pt.y) return
+    hover = callbacks.onManualHover?.(pt.x, pt.y) ?? flight?.evaluateManualSiteAt(pt.x, pt.y)
+    paint()
+  }
+  radar.onpointerleave = () => {
+    if (hover) { hover = undefined; paint() }
+  }
+  radar.onclick = event => {
+    const pt = pointAt(event)
+    if (pt) {
+      hover = undefined
+      callbacks.onManualPick?.(pt.x, pt.y)
+    }
+  }
 
   function paint() {
     if (!frame || !flight) return
@@ -65,9 +128,31 @@ export function createLunarRadar(compact = false) {
       low = Math.min(low, value)
       high = Math.max(high, value)
     }
-    const reach = optical ? flight.coarseReachM : selection?.reachableRadiusM
-    const center = optical ? image?.position : selection?.reachableCenter
-    const target = optical ? frame.coarseTarget : frame.target
+    const manual = frame.manualSite
+    const awaiting = !!manual?.awaiting
+    const reveal = !awaiting || !!manual?.showAiHint
+    const target = optical ? frame.coarseTarget : awaiting ? (reveal ? manual.aiTarget : undefined) : frame.target
+    const assessment = hover ?? flight.manualSite.preview
+    const reach = optical ? flight.coarseReachM : selection?.reachableRadiusM ?? assessment?.reachableRadiusM
+    const center = optical ? image?.position : selection?.reachableCenter ?? frame.position
+    if (awaiting) {
+      hint.checked = !!manual.showAiHint
+      confirm.disabled = !manual.preview
+      badge.hidden = !assessment
+      if (assessment) {
+        const { candidate: site, flags, inMap } = assessment
+        const value = (n: number, digits: number) => inMap ? numberText(n, digits) : '—'
+        setText(details, [
+          'E ' + numberText(site.x, 2) + ' · N ' + numberText(site.y, 2) + ' m',
+          bi('坡度 ', 'Slope ') + value(site.slopeRad * RADAR.slopeRad.scale, 1) + '°',
+          bi('粗糙度 ', 'Roughness ') + value(site.roughnessM, 2) + ' m',
+          bi('裕度 ', 'Margin ') + value(site.marginM, 1) + ' m',
+          bi('增耗 ', 'Extra fuel ') + numberText(site.fuelKg, 2) + ' kg',
+        ].join(' · '))
+        badge.dataset.safe = String(site.safe)
+        setText(badge, flags.map(flag => bi(...flagLabels[flag])).join(' · '))
+      } else setText(details, bi('点击地图选址', 'Select a landing site'))
+    }
     const notes: string[] = []
     if (layer !== 'optical' && Number.isFinite(low)) {
       const { scale, unit } = RADAR[layer]
@@ -75,7 +160,7 @@ export function createLunarRadar(compact = false) {
     }
     notes.push(bi('危险轮廓', 'Hazards'))
     if (reach !== undefined) notes.push(bi('可达 ', 'Reach ') + reach.toFixed(1) + ' m')
-    if (target) notes.push(bi('◎ 靶点', '◎ Target'))
+    if (target) notes.push(bi('◎\u00A0靶点', '◎\u00A0Target'))
     setText(legend, notes.join(' · '))
     const ctx = typeof CanvasRenderingContext2D === 'undefined' ? null : radar.getContext('2d')
     if (!ctx) return
@@ -125,7 +210,7 @@ export function createLunarRadar(compact = false) {
       ctx.moveTo(x + 8, y - 8)
       ctx.lineTo(x - 8, y + 8)
       ctx.stroke()
-    } else {
+    } else if (reveal) {
       for (const site of selection?.candidates.slice(0, 3) ?? []) {
         ctx.beginPath()
         ctx.arc(px(site.x), py(site.y), 6, 0, Math.PI * 2)
@@ -133,9 +218,22 @@ export function createLunarRadar(compact = false) {
       }
     }
     if (target) {
-      ctx.strokeStyle = style.getPropertyValue('--ok')
+      ctx.strokeStyle = style.getPropertyValue(manual?.lockedByManual && !optical ? '--warn' : '--ok')
       ctx.beginPath()
       ctx.arc(px(target.x), py(target.y), 13, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    if (awaiting) for (const site of [manual.preview, hover?.candidate]) {
+      if (!site) continue
+      const x = px(site.x), y = py(site.y), size = site === manual.preview ? 18 : 11
+      ctx.strokeStyle = style.getPropertyValue('--warn')
+      ctx.lineWidth = site === manual.preview ? 4 : 2
+      ctx.beginPath()
+      ctx.arc(x, y, size * .65, 0, Math.PI * 2)
+      ctx.moveTo(x - size, y)
+      ctx.lineTo(x + size, y)
+      ctx.moveTo(x, y - size)
+      ctx.lineTo(x, y + size)
       ctx.stroke()
     }
   }
@@ -145,26 +243,39 @@ export function createLunarRadar(compact = false) {
     const lidar = current.scanStartedAt !== undefined
     const full = isOrbitalLunarProfile(next.config.profile)
     if (reset || lidar && frame?.scanStartedAt === undefined) layer = full && !lidar ? 'optical' : 'elevation'
-    const changed = reset || force || frame?.hazardMap !== current.hazardMap || frame?.opticalScan !== current.opticalScan ||
+    const manual = current.manualSite
+    const awaiting = !!manual?.awaiting
+    if (reset || !awaiting) hover = undefined
+    if (awaiting && layer === 'optical') layer = 'elevation'
+    controls.hidden = !awaiting
+    const changed = reset || force || frame?.manualSite?.awaiting !== manual?.awaiting ||
+      frame?.manualSite?.preview !== manual?.preview || frame?.manualSite?.showAiHint !== manual?.showAiHint ||
+      frame?.target !== current.target || frame?.hazardMap !== current.hazardMap || frame?.opticalScan !== current.opticalScan ||
       frame?.scanStartedAt !== current.scanStartedAt || frame?.opticalScanStartedAt !== current.opticalScanStartedAt
     frame = current
     flight = next
-    buttons[0].disabled = !full
+    buttons[0].disabled = !full || awaiting
     if (!pending.hidden || changed) setText(phase, bi(...lunarPhaseLabel(current.phase, next.config.profile)))
     if (changed) paint()
   } }
 }
 
-export function createLunarHazardDock(id: string, defaultOpen: boolean, openAnalysis: () => void) {
+export function createLunarHazardDock(id: string, defaultOpen: boolean, openAnalysis: () => void, callbacks: LunarSiteCallbacks = {}) {
   const element = el('details', 'tw2-pip lunar-hazard-dock')
   element.id = id
   element.open = defaultOpen
   const summary = el('summary', 'tw2-pip__summary')
   summary.append(el('span', undefined, ['避障监视小窗', 'Hazard monitor']), createIcon(ChevronDown, { size: 13 }))
-  const radar = createLunarRadar(true)
+  const mode = createManualSiteToggle(callbacks)
+  summary.insertBefore(mode.element, summary.lastChild)
+  const radar = createLunarRadar(true, callbacks)
   const expand = button(['展开完整分析', 'Open full analysis'], openAnalysis, PanelRight, true)
   attachTooltip(expand, ['展开完整分析', 'Open full analysis'])
   radar.tabs.append(expand)
   element.append(summary, radar.element)
-  return { element, update: radar.update }
+  return { element, update(flight: LunarSimulation, frame: LunarRenderFrame, force = false) {
+    mode.update(flight, frame)
+    element.classList.toggle('is-selecting', !!frame.manualSite?.awaiting)
+    radar.update(flight, frame, force)
+  } }
 }

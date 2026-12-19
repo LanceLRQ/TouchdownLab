@@ -112,7 +112,7 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
   })
   panes[0].append(power, layout)
 
-  const radar = createLunarRadar()
+  const radar = createLunarRadar(false, callbacks)
   const table = el('table', 'lunar-candidates')
   table.append(el('caption', undefined, ['前三候选落点', 'Top three landing sites']))
   const headings = el('tr')
@@ -147,6 +147,7 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
   let draft: LunarSimConfig
   const editor = createLunarParamEditor(patch => {
     draft = { ...draft, ...patch }
+    if (patch.manualSitePick !== undefined && !editor.manual.disabled) callbacks.onToggleManualMode?.(patch.manualSitePick)
     apply.disabled = false
   })
   const apply = broadcastButton(['应用并重跑', 'Apply and rerun'], () => requestRestart(apply, draft))
@@ -230,6 +231,7 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
       if (current.rendezvous) docking.update(state, current.rendezvous)
       else if (current.ascent) ascent.update(state, current.ascent)
       else radar.update(flight, current, force)
+      scroll.hidden = detached || !!current.manualSite?.awaiting && !current.manualSite.showAiHint
       if (force || lastSelection !== selection) {
         lastSelection = selection
         paintCandidates(selection)
@@ -247,6 +249,12 @@ export function createLunarEngineering(id: string, callbacks: LunarHudCallbacks,
         original = draft = config
         editor.update(config)
         apply.disabled = true
+      }
+      editor.manualRow.hidden = detached
+      editor.manual.disabled = !!current.hazardMap && !current.manualSite?.awaiting
+      if (editor.manual.checked !== flight.manualSite.enabled) {
+        editor.manual.checked = flight.manualSite.enabled
+        draft = { ...draft, manualSitePick: editor.manual.checked }
       }
     }
   }

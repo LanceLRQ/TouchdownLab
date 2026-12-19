@@ -26,7 +26,7 @@ const { clamp, lerp, smoothstep } = THREE.MathUtils
 
 class ViewOffset {
   private readonly target = { ...neutral }
-  private readonly current = { ...neutral }
+  readonly current = { ...neutral }
   private minPitch: number
   private maxPitch: number
   private minZoom: number
@@ -284,6 +284,11 @@ export class LunarCameraRig {
 
   private get offset() {
     return this.offsets[this.mode === 'SPLIT' ? 'FOLLOW' : this.mode]
+  }
+
+  /** Use the rendered lens, not the drag target, for the optical overlay. */
+  get dockingView() {
+    return this.mode === 'DOCKING_OPTICAL' && !this.transition ? this.offsets.DOCKING_OPTICAL.current : undefined
   }
 
   private get canPan() {

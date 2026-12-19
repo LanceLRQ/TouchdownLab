@@ -28,6 +28,7 @@
 | [20-change4-orbital-descent-and-ui.md](./20-change4-orbital-descent-and-ui.md) | 嫦娥四号 100 km 环月轨道全流程降轨与统一广播级 UI 重构方案（**已实施**） | 100 km 环月降轨 / 椭圆轨进近 / 15 km 动力下降 / 200 m 悬停避障四剖面统一流程、全月球三平面贴图与 Floating Origin、全面复用项目广播级 HUD/事件轴/仪表/抽屉/快捷键/闹钟体系 |
 | [21-change5-sample-return.md](./21-change5-sample-return.md) | 嫦娥五号月球采样返回（着陆 · 采样 · 月面起飞 · 环月交会对接）方案（**已实施**） | 3.78 t 着上组合体 200 km 降轨与吕姆克山着陆、表钻双采样与 1 s 展旗、3000 N 无塔架倾斜起飞自适应显式制导入 15×180 km 轨道、4 次远程导引与 21 s K 型三抱爪交会对接及样品转移 |
 | [22-change5-skip-reentry.md](./22-change5-skip-reentry.md) | 嫦娥五号半弹道跳跃式再入与四子王旗回收方案（**已实施**） | 5,000 km 轨返分离与 120 km 切入双起点、地球解析球复用 + 天穹远景月球、数值预测-校正（NPC）倾侧角打水漂制导与横向 S 反转、双黑障与两级伞四子王旗回收、实时「高度—时间」打水漂剖面画中画 |
+| [23-lunar-interactive-gameplay.md](./23-lunar-interactive-gameplay.md) | 月球玩法交互深化方案：100 m 人工选址 vs AI & 30 m 手动 6-DOF 交会对接（**已实施**） | 100 m 激光首扫悬停待选闸门、避障雷达与 3D 月面双向选址、同起跑点 AI 基准快算对比与重选/观摩；嫦娥五号 30 m 手动 6-DOF RCS 对接（真实 CW 轨道耦合、SAS 姿稳、光学靶镜 HUD、四项捕获灯与键鼠双控） |
 
 ## 项目定位
 

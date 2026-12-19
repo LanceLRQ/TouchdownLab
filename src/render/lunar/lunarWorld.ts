@@ -58,6 +58,10 @@ export class LunarWorld implements WorldEnvironment {
     return (this.surface.children[0] as THREE.Mesh).geometry
   }
 
+  get groundMesh(): THREE.Mesh | undefined {
+    return this.surface.children[0] as THREE.Mesh | undefined
+  }
+
   setCurvedHorizon(enabled: boolean): void {
     if (enabled && !this.shell) {
       this.atlas = createImpactAtlas()

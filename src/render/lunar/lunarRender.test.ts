@@ -1168,3 +1168,66 @@ it('交会镜头跟踪双体、切换光学相机，离开交会后恢复着上�
   controller.dispose()
   expect(scene.children).toHaveLength(0)
 })
+
+it('用主视口相机反算月面 ENU，忽略辅助层和画布外点击', () => {
+  const scene = new THREE.Scene(), sun = new THREE.DirectionalLight()
+  const domElement = Object.assign(new EventTarget(), {
+    getBoundingClientRect: () => ({ left: 30, top: 20, width: 400, height: 200 }),
+  })
+  const controller = new LunarSceneController({
+    scene, sun, shadowRig: new ShadowRig(sun, new THREE.Vector3(1, 1, 0)),
+    renderer: { domElement, shadowMap: {} } as unknown as THREE.WebGLRenderer,
+    setNightMode: vi.fn(), setLightingProfile: vi.fn(), setQuality: vi.fn(),
+    steelEnvironment: vi.fn(), resize: vi.fn(), dispose: vi.fn(),
+  }, { renderViewport: vi.fn(), releaseSlotsFrom: vi.fn(), setQuality: vi.fn(), dispose: vi.fn() })
+  controller.resize(800, 400)
+  controller.setTerrain(createFlatPadTerrain())
+  expect(controller.pickGroundPoint(230, 120)).toBeUndefined()
+  for (const mode of ['HEATMAP', 'FOLLOW', 'SURFACE', 'ORBIT'] as const) {
+    controller.setCameraMode(mode)
+    controller.render(frame)
+    const camera = controller.cameras.getActiveCameras()[0].camera
+    camera.position.set(0, 40, 20)
+    camera.lookAt(0, 0, 0)
+    camera.updateMatrixWorld()
+    const ndc = new THREE.Vector3(3, 0, -4).project(camera)
+    const hit = controller.pickGroundPoint(230 + 200 * ndc.x, 120 - 100 * ndc.y)
+    expect(hit?.x).toBeCloseTo(3, 5)
+    expect(hit?.y).toBeCloseTo(4, 5)
+  }
+  expect(controller.pickGroundPoint(29, 120)).toBeUndefined()
+  controller.dispose()
+  expect(controller.pickGroundPoint(230, 120)).toBeUndefined()
+})
+
+it('人工靶环和脚印贴地，按需显示 AI 靶环，独立清理对比虚线和落点', () => {
+  const hda = new HdaVisualizer(), terrain = createFlatPadTerrain(2)
+  const target = { x: 4, y: 2, z: 0, safe: true, marginM: 2, cost: 0, padResidualM: .01,
+    yawRad: 0, slopeRad: .01, roughnessM: .01, fuelKg: 1 }
+  const site = { awaiting: true, preview: { ...target, x: -5 }, aiTarget: target }
+  const get = (name: string) => hda.object.getObjectByName(name) as THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>
+  hda.update({ ...frame, target, manualSite: site }, terrain)
+  const preview = get('lunar-manual-preview')
+  expect(preview.visible).toBe(true)
+  const points = preview.geometry.getAttribute('position')
+  expect(points.count).toBeGreaterThan(200)
+  expect(points.getY(0)).toBeCloseTo(2.21)
+  for (const key of ['lunar-target', 'lunar-footpad-preview', 'lunar-safety-margin']) expect(get(key).visible).toBe(false)
+  hda.update({ ...frame, manualSite: { ...site, showAiHint: true } }, terrain)
+  expect(get('lunar-target').visible && get('lunar-footpad-preview').visible).toBe(true)
+  const aiComparison = { path: [frame.position, V.zero()], landingPosition: V.zero(), outcome: 'SAFE_TOUCHDOWN' } as const
+  const release = vi.spyOn(preview.material, 'dispose')
+  for (const clear of [() => hda.update(frame, terrain), () => hda.reset(), () => hda.dispose()]) {
+    hda.update({ ...frame, manualSite: { awaiting: false, aiComparison } }, terrain)
+    hda.setStrategyGhosts([], terrain)
+    expect(preview.visible).toBe(false)
+    const line = get('lunar-ai-path'), marker = get('lunar-ai-landing')
+    expect(line.material).toBeInstanceOf(THREE.LineDashedMaterial)
+    expect(Array.from(line.geometry.attributes.position.array)).toEqual([1, 20, -2, 0, 0, 0])
+    const releases = [line, marker].flatMap(item => [vi.spyOn(item.geometry, 'dispose'), vi.spyOn(item.material, 'dispose')])
+    clear()
+    for (const spy of releases) expect(spy).toHaveBeenCalledOnce()
+    expect(line.parent).toBeNull()
+  }
+  expect(release).toHaveBeenCalledOnce()
+})

@@ -110,7 +110,7 @@ export function createLunarDecisionLogModal(getFlight: () => LunarSimulation | u
     last = events.at(-1)
     length = events.length
     const matching = lunarDecisions(flight).filter(event => (!phase.value || event.phase === phase.value) &&
-      (!avoidance.checked || /SCAN|TARGET/.test(event.code)))
+      (!avoidance.checked || /SCAN|TARGET|MANUAL_SITE/.test(event.code)))
     rows.replaceChildren(...matching.map(event => {
       const row = el('tr')
       row.dataset.logPhase = event.phase

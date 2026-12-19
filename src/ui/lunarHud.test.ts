@@ -32,6 +32,12 @@ afterEach(() => {
 function mount(profile: LunarProfileId = 'CE4_HOVER_HDA') {
   const sim = createLunarSimulation(defaultLunarSimConfig(profile))
   const callbacks = {
+    onToggleManualDocking: vi.fn(sim.setManualDocking), onManualDockingInput: vi.fn(sim.setManualDockingInput),
+    onSkipToHold30m: vi.fn(sim.skipToDockingHold30m), onRetryDocking: vi.fn(sim.retryDockingFromTakeover),
+    onManualHover: vi.fn(sim.evaluateManualSiteAt), onManualPick: vi.fn(sim.setManualSitePreview),
+    onToggleManualMode: vi.fn(sim.setManualSitePick), onToggleAiHint: vi.fn(sim.setShowAiHint),
+    onConfirmManualSite: vi.fn(sim.confirmManualSite), onDeferManualSite: vi.fn(sim.deferManualSiteToAi),
+    onRetryManualSite: vi.fn(sim.retryManualSite), onWatchAiSite: vi.fn(sim.watchAiSite),
     onMuted: vi.fn(), onVolume: vi.fn(), onStrategyGhosts: vi.fn(),
     onSkipParking: vi.fn(), onSkipSampling: vi.fn(), onSkipFarPhasing: vi.fn(),
     onReturnToEarth: vi.fn(), onHome: vi.fn(), onTogglePause: vi.fn(), onStep: vi.fn(), onRestart: vi.fn(), onRewind: vi.fn(),
@@ -729,6 +735,139 @@ it('光学分划、容差圈和目标框在非零双轴偏转下与三维投影�
   }
 })
 
+it('主光学镜偏转、变焦后容差圈、上升器方框和一秒预测仍与三维投影重合', () => {
+  const { hud, sim, get, update } = mount('CE5_ORBITAL_RENDEZVOUS')
+  const canvas = get<HTMLCanvasElement>('.lunar-docking-reticle')
+  expect(canvas.hidden).toBe(true)
+  hud.selectCamera(1)
+  expect(canvas.hidden).toBe(false)
+  sim.stepBy(1)
+  update()
+  const view = { yaw: .04, pitch: -.05, zoom: .72 }
+  const ctx = { setTransform: vi.fn(), clearRect: vi.fn(), translate: vi.fn(), beginPath: vi.fn(), moveTo: vi.fn(),
+    lineTo: vi.fn(), arc: vi.fn(), stroke: vi.fn(), strokeRect: vi.fn(), closePath: vi.fn() }
+  vi.spyOn(canvas, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D)
+  Object.defineProperties(canvas, { clientWidth: { value: 1440 }, clientHeight: { value: 900 } })
+  vi.stubGlobal('devicePixelRatio', 2)
+  const frame = sim.frame, rv = frame.rendezvous!
+  hud.dockingHud.draw(rv, view)
+  expect(canvas.width).toBe(2880)
+  const camera = new THREE.PerspectiveCamera(45, 1440 / 900)
+  aimDockingCamera(camera, frame, new THREE.Vector3(), view.yaw, view.pitch, view.zoom)
+  camera.updateMatrixWorld()
+  const p = rv.orbiterPosition, q = rv.orbiterAttitude
+  const origin = new THREE.Vector3(p.x, p.z, -p.y)
+  const rotation = new THREE.Quaternion(q.x, q.z, -q.y, q.w)
+  const projection = (x: number, y: number, z: number) => {
+    const ndc = new THREE.Vector3(z, -x, -y).applyQuaternion(rotation).add(origin).project(camera)
+    return new THREE.Vector2(720 * (1 + ndc.x), 450 * (1 - ndc.y))
+  }
+  const [cx, cy] = ctx.translate.mock.lastCall!
+  const [x, y, w, h] = ctx.strokeRect.mock.lastCall!
+  expect(projection(0, 0, 0).distanceTo(new THREE.Vector2(cx, cy))).toBeLessThan(.01)
+  const r = rv.relativePosition, v = rv.relativeVelocity
+  expect(projection(r.x, r.y, r.z).distanceTo(new THREE.Vector2(cx + x + w / 2, cy + y + h / 2))).toBeLessThan(.01)
+  const [dx, dy] = ctx.lineTo.mock.calls.at(-4)!
+  expect(projection(r.x + v.x, r.y + v.y, r.z + v.z).distanceTo(new THREE.Vector2(cx + dx, cy + dy))).toBeLessThan(.01)
+  const depth = (r.x + 2.48) * Math.cos(view.yaw) * Math.cos(view.pitch)
+  expect(ctx.arc.mock.lastCall![2]).toBeCloseTo(.12 * 450 / Math.tan(camera.fov * Math.PI / 360) / depth, 8)
+})
+
+it('包络跨机位显隐，推力台多指按住、反向抵消、取消、丢失捕获与模式切换', () => {
+  const { hud, get, click, update, callbacks, sim } = mount('CE5_ORBITAL_RENDEZVOUS')
+  const lamps = get('.lunar-docking-envelope')
+  const pad = get('.lunar-docking-pad')
+  expect(lamps.hidden).toBe(true)
+  hud.selectCamera(1)
+  expect(lamps.hidden).toBe(false)
+  for (const label of ['ΔYZ ≤ 12.0 cm', 'Vx 0.05–0.25 m/s', 'Vyz ≤ 5.0 cm/s', 'Δθ ≤ 3.5°', 'P ', 'Y ', 'R ']) {
+    expect(lamps.textContent).toContain(label)
+  }
+  expect([...lamps.querySelectorAll<HTMLElement>('.lunar-docking-lamp')].map(l => l.dataset.status))
+    .toEqual(['danger', 'warn', 'ok', 'warn'])
+  click('跳至 30 m 停泊点')
+  update()
+  expect(sim.frame.rendezvous?.holdPointM).toBe(30)
+  click('手动 RCS 对接 (M)')
+  update()
+  hud.selectCamera(2)
+  expect(lamps.hidden).toBe(false)
+  expect(get('.lunar-docking-reticle').hidden).toBe(true)
+  expect(pad.hidden).toBe(false)
+  function pointer(key: string, type: string, pointerId: number) {
+    const b = get('[data-key="' + key + '"]')
+    b.dispatchEvent(new PointerEvent(type, { pointerId, button: 0, bubbles: true }))
+    expect(b.getAttribute('aria-pressed')).toBe(String(type === 'pointerdown'))
+  }
+  pointer('W', 'pointerdown', 1)
+  pointer('S', 'pointerdown', 2)
+  expect(callbacks.onManualDockingInput).toHaveBeenLastCalledWith(expect.objectContaining({ forward: 0 }))
+  pointer('S', 'pointercancel', 2)
+  pointer('J', 'pointerdown', 3)
+  expect(callbacks.onManualDockingInput).toHaveBeenLastCalledWith(expect.objectContaining({ forward: 1, yaw: -1 }))
+  pointer('J', 'lostpointercapture', 3)
+  pointer('W', 'pointerup', 1)
+  pointer('X', 'pointerdown', 4)
+  expect(callbacks.onManualDockingInput).toHaveBeenLastCalledWith(expect.objectContaining({ forward: 0, yaw: 0, killRotation: true }))
+  pointer('X', 'pointerup', 4)
+  click('精细档 (C)')
+  click('SAS 姿稳')
+  update()
+  expect(sim.frame.rendezvous).toMatchObject({ fineMode: true, sasEnabled: false })
+  hud.handleShortcut('toggleCleanView')
+  expect(pad.hidden && lamps.hidden && get('.lunar-docking-notice').hidden).toBe(true)
+  hud.handleShortcut('toggleCleanView')
+  click('交回自动 (M)')
+  update()
+  expect(pad.hidden && lamps.hidden).toBe(true)
+  expect(callbacks.onToggleManualDocking).toHaveBeenLastCalledWith(false)
+})
+
+it('手动交会碰撞诊断和重试入口随语言切换，重试回到接管状态', () => {
+  const { sim, get, click, update, callbacks } = mount('CE5_ORBITAL_RENDEZVOUS')
+  click('跳至 30 m 停泊点')
+  click('手动 RCS 对接 (M)')
+  sim.setManualDockingInput({ forward: 1, right: 1 })
+  sim.stepBy(25)
+  update()
+  const result = get('.lunar-result')
+  expect(result.textContent).toContain('手动对接 · 交会碰撞')
+  expect(result.textContent).toContain('横向偏心超限 · 闭合速度过快 · 横向速度超限')
+  setLocale('en')
+  expect(result.textContent).toContain('Manual · Rendezvous collision')
+  expect(result.textContent).toContain('Lateral offset too large · Closing speed too high · Lateral speed too high')
+  click('Retry from takeover', result)
+  update()
+  expect(callbacks.onRetryDocking).toHaveBeenCalledOnce()
+  expect(result.hidden).toBe(true)
+  expect(get('.lunar-docking-pad').hidden).toBe(false)
+  click('Resume auto (M)')
+  sim.stepBy(300)
+  update()
+  expect(result.textContent).toContain('Docking and sample transfer complete')
+  expect(result.textContent).not.toContain('Manual · Docking and sample transfer complete')
+  expect(get('.lunar-docking-diagnostics').hidden).toBe(true)
+  click('Retry from takeover', result)
+  expect(callbacks.onRetryDocking).toHaveBeenCalledTimes(2)
+})
+
+it('越过 18 m 再退回与反复交接后，事件弧和决策日志仍指向正确的机械阶段', () => {
+  const { sim, get, click, update } = mount('CE5_ORBITAL_RENDEZVOUS')
+  sim.stepBy(110)
+  expect(sim.frame.rendezvous!.stage).toBe('FINAL_CAPTURE')
+  sim.setManualDocking(true)
+  sim.setManualDockingInput({ forward: -1 })
+  sim.stepBy(7)
+  expect(sim.frame.rendezvous!.rangeM).toBeGreaterThan(18)
+  sim.setManualDocking(false)
+  sim.stepBy(300)
+  expect(sim.outcome).toBe('DOCKING_COMPLETE')
+  update()
+  click('展开决策日志', get('.lunar-result'))
+  const lock = [...get('.lunar-decision-modal').querySelectorAll('tr')].find(row => row.textContent.includes('21 s 刚性锁紧'))
+  expect(lock?.textContent).toContain('样品转移')
+})
+
 it('近程画中画、链路、交会工程读数与顶部结果随阶段及语言同步', () => {
   const { sim, callbacks, get, click, update, hud } = mount('CE5_ORBITAL_RENDEZVOUS')
   expect(hud.cameraInset.mode).toBe('DOCKING_OPTICAL')
@@ -790,4 +929,111 @@ it('全流程跨段更新工具和远程导引提示，回退可还原月面仪�
   update()
   expect(hud.cameraInset.mode).toBe('LCAM')
   expect(get('.lunar-sampling-notice').hidden).toBe(false)
+})
+
+it('100 m 待选时同步两个雷达、隐藏 AI 答案，点击确认后双语结算并重选', () => {
+  const { sim, hud, callbacks, get, click, update } = mount()
+  const dock = get<HTMLDetailsElement>('.lunar-hazard-dock')
+  const tools = get<HTMLInputElement>('.ui-top__tools-options [name=manualSitePick]')
+  tools.click()
+  update()
+  expect(get<HTMLInputElement>('.lunar-hazard-dock [name=manualSitePick]').checked).toBe(true)
+  click('工程数据面板')
+  click('运行与调参')
+  expect(get<HTMLInputElement>('.lunar-params [name=manualSitePick]').checked).toBe(true)
+  click('避障与制导')
+  click('避障监视小窗')
+  expect(dock.open).toBe(false)
+  const radar = get<HTMLCanvasElement>('.lunar-hazard-dock canvas')
+  const arc = vi.fn()
+  vi.stubGlobal('CanvasRenderingContext2D', Object)
+  Object.defineProperty(radar, 'getContext', { value: () => ({
+    clearRect() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, ellipse() {}, setLineDash() {}, arc,
+  }) })
+  sim.stepBy(120)
+  update()
+  expect(dock.open).toBe(true)
+  expect(get('.lunar-site-notice').hidden).toBe(false)
+  expect(get('.lunar-candidate-scroll').hidden).toBe(true)
+  expect(arc).not.toHaveBeenCalled()
+  const confirm = get<HTMLButtonElement>('.lunar-hazard-dock .lunar-site-controls button')
+  expect(confirm.disabled).toBe(true)
+  const hint = get<HTMLInputElement>('.lunar-hazard-dock [name=showAiHint]')
+  hint.click()
+  update()
+  expect(arc).toHaveBeenCalledTimes(4)
+  expect(get('.lunar-candidate-scroll').hidden).toBe(false)
+  get<HTMLInputElement>('.lunar-drawer [name=showAiHint]').click()
+  update()
+  expect(hint.checked).toBe(false)
+  expect(sim.manualSite.peekedAi).toBe(true)
+  const { width, height, originX, originY, spacingM } = sim.frame.hazardMap!
+  const { x, y } = sim.manualSite.aiTarget!
+  const rect = new DOMRect(70, 94, 251, 213)
+  vi.spyOn(radar, 'getBoundingClientRect').mockReturnValue(rect)
+  const point = { clientX: rect.left + ((x - originX) / spacingM + .5) * rect.width / width,
+    clientY: rect.top + (height - (y - originY) / spacingM - .5) * rect.height / height }
+  radar.dispatchEvent(new PointerEvent('pointermove', point))
+  expect(callbacks.onManualHover).toHaveBeenCalledWith(x, y)
+  expect(confirm.disabled).toBe(true)
+  expect(dock.textContent).toContain('增耗')
+  radar.dispatchEvent(new MouseEvent('click', point))
+  update()
+  expect(callbacks.onManualPick).toHaveBeenCalledWith(x, y)
+  expect(confirm.disabled).toBe(false)
+  expect(get('.lunar-drawer .lunar-site-details').textContent).toContain(x.toFixed(2))
+  click('热力俯瞰 (3)')
+  expect(callbacks.onCameraChange).toHaveBeenCalledWith('HEATMAP')
+  hud.handleShortcut('toggleCleanView')
+  expect(get('.lunar-site-notice').hidden).toBe(true)
+  hud.handleShortcut('toggleCleanView')
+  setLocale('en')
+  expect(dock.textContent).toContain('Confirm and descend')
+  expect(dock.textContent).toContain('Roughness')
+  confirm.click()
+  sim.stepBy(120)
+  update()
+  const result = get('.lunar-result')
+  expect(result.hidden).toBe(false)
+  expect(result.textContent).toContain('Landing site challenge')
+  expect(result.textContent).toContain('Clearance')
+  expect(get('.lunar-site-notice').hidden).toBe(true)
+  setLocale('zh')
+  expect(result.textContent).toContain('人机选址对决')
+  expect(result.textContent).toContain('平局')
+  click('展开决策日志', result)
+  const log = get('.lunar-decision-modal')
+  log.querySelector('input')!.click()
+  expect(log.textContent).toContain('人工选址已锁定')
+  hud.closeTransient()
+  click('重选此点', result)
+  update()
+  expect(result.hidden).toBe(true)
+  expect(confirm.disabled).toBe(true)
+  click('改由 AI 选址', dock)
+  update()
+  expect(sim.state.phase).toBe('AVOIDANCE_TRANSLATE')
+  expect(callbacks.onDeferManualSite).toHaveBeenCalledOnce()
+})
+
+it('嫦娥五号采样时已可看 AI 演示，起飞与交会隐藏人工选址', () => {
+  const { sim, update, get, click } = mount('CE5_LUNAR_DESCENT')
+  sim.setManualSitePick(true)
+  sim.stepBy(5000)
+  const { x, y } = sim.manualSite.aiTarget!
+  sim.confirmManualSite(x, y)
+  sim.stepBy(55)
+  update()
+  expect(get('.lunar-result .lunar-sampling-notice').hidden).toBe(false)
+  expect(get('.lunar-site-duel').textContent).toContain('倾角')
+  click('看 AI 演示')
+  update()
+  expect(sim.state.phase).toBe('AVOIDANCE_TRANSLATE')
+  expect(get('.lunar-result').hidden).toBe(true)
+  for (const profile of ['CE5_SURFACE_ASCENT', 'CE5_ORBITAL_RENDEZVOUS'] as const) {
+    const other = mount(profile)
+    other.click('工程数据面板')
+    other.click('运行与调参')
+    for (const input of other.element.querySelectorAll('[name=manualSitePick]')) expect(input.closest('[hidden]')).toBeTruthy()
+  }
 })

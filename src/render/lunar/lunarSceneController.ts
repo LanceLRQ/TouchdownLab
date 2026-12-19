@@ -183,6 +183,28 @@ export class LunarSceneController {
     this.pipeline.releaseSlotsFrom(views.length)
   }
 
+  pickGroundPoint(clientX: number, clientY: number): { x: number; y: number } | undefined {
+    const ground = this.world.groundMesh
+    if (!ground || !this.frame) return
+    const rect = this.context.renderer.domElement.getBoundingClientRect()
+    if (!rect.width || !rect.height) return
+    const views = this.cameras.getActiveCameras()
+    const { camera, viewport } = views[0]
+    const width = Math.max(...views.map(v => v.viewport.x + v.viewport.width))
+    const height = Math.max(...views.map(v => v.viewport.y + v.viewport.height))
+    const x = ((clientX - rect.left) / rect.width * width - viewport.x) / viewport.width
+    const y = ((1 - (clientY - rect.top) / rect.height) * height - viewport.y) / viewport.height
+    if (x < 0 || x > 1 || y < 0 || y > 1) return
+    camera.updateMatrixWorld()
+    ground.updateWorldMatrix(true, false)
+    const ray = new THREE.Raycaster()
+    ray.setFromCamera(new THREE.Vector2(2 * x - 1, 2 * y - 1), camera)
+    const point = ray.intersectObject(ground, false)[0]?.point
+    if (!point) return
+    point.add(this.anchor)
+    return { x: point.x, y: -point.z }
+  }
+
   renderCameraInset(canvas: HTMLCanvasElement, mode: LunarInsetCameraMode, angles: LunarOrbitInsetAngles): boolean {
     const frame = this.frame
     if (!frame || !canvas.isConnected || !canvas.clientWidth || !canvas.clientHeight) return false

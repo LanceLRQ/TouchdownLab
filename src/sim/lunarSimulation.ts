@@ -1,11 +1,13 @@
+import { NEUTRAL_MANUAL_DOCKING_INPUT } from '@/control/lunarManualRcs'
 import { LUNAR_ASCENT, LUNAR_COARSE_CAMERA, LUNAR_FULL_DESCENT, LUNAR_HOVER, LUNAR_LIMITS } from '@/core/lunar/lunarConstants'
 import { CHANGE5_SPEC, lunarVehicleOfProfile, lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import { LunarTerrainField } from '@/core/lunar/lunarTerrain'
 import { moonRadialUp, moonSphericalAltitudeM } from '@/core/lunar/moonGeometry'
 import { isOrbitalLunarProfile } from '@/core/lunar/types'
 import type {
-  CoarseHazardMap, LidarScanObservation, LunarCommand, LunarDecision, LunarNavigation, LunarOutcome, LunarPhase, LunarRenderFrame,
-  LunarSimConfig, LunarState, LunarTelemetrySample, OpticalCoarseObservation,
+  CoarseHazardMap, LidarScanObservation, LunarCandidate, LunarCommand, LunarDecision, LunarNavigation, LunarOutcome, LunarPhase, LunarRenderFrame,
+  LunarManualSiteComparison, LunarManualSiteState, LunarSimConfig, LunarState, LunarTelemetrySample,
+  ManualDockingInput, ManualSiteAssessment, ManualSiteRunMetrics, OpticalCoarseObservation,
 } from '@/core/lunar/types'
 import { beginEncounter, encounterEvents, encounterStep, type Encounter } from './lunarRendezvous'
 import { inertialPose, orbitalPose } from '@/physics/lunar/rendezvousDynamics'
@@ -13,9 +15,10 @@ import { clamp, DEG, Q, RAD, V } from '@/core/math'
 import { MAX_DIVERT_M, selectCoarseTarget } from '@/guidance/lunar/coarseAvoidance'
 import { createFullDescentPlan, guideFullDescent, type CoarseDivert } from '@/guidance/lunar/fullDescentGuidance'
 import { createLunarGuidanceState, updateLunarGuidance } from '@/guidance/lunar/hdaGuidance'
-import { hazardCellAt } from '@/guidance/lunar/siteSelector'
+import { evaluateManualSite, hazardCellAt } from '@/guidance/lunar/siteSelector'
 import { ascentCutoff, ascentPlan, guideLunarAscent, NOMINAL_MECO_S } from '@/guidance/lunar/lunarAscentGuidance'
 import { createOrbitalPlan, osculatingOrbit } from '@/guidance/lunar/orbitalGuidance'
+import { resumeApproachPlan } from '@/guidance/lunar/rendezvousGuidance'
 import { createAscentPad, integrateAscentDynamics } from '@/physics/lunar/ascentDynamics'
 import { createInitialFullDescentState, createInitialLunarState, fullDescentAltitudeM, integrateLunarDynamics, lunarTiltRad } from '@/physics/lunar/lunarDynamics'
 import { lunarNadirRange, readLunarNavigation, simulateLidarScan, simulateOpticalCoarseCamera } from '@/physics/lunar/sensorSimulation'
@@ -110,6 +113,7 @@ interface FlightSnapshot {
   readonly pad?: ReturnType<typeof createAscentPad>
   readonly launchTick?: number
   readonly encounter?: Encounter
+  readonly dockingTakeoverTick?: number
   readonly farSkipped?: boolean
   readonly tick: number
   readonly state: LunarState
@@ -125,6 +129,32 @@ interface FlightSnapshot {
   readonly scanStartedAt?: number
   readonly gammaCutoff?: LunarRenderFrame['gammaCutoff']
   readonly optical?: OpticalScan
+}
+
+interface Checkpoint {
+  readonly flight: FlightSnapshot
+  readonly telemetryLength: number
+  readonly eventsLength: number
+}
+
+function siteMetrics({ state, guidance }: FlightSnapshot, from: Vec3): ManualSiteRunMetrics {
+  const target = guidance.target
+  return {
+    target, outcome: state.outcome ?? 'SAFE_TOUCHDOWN', finalTiltDeg: lunarTiltRad(state) * RAD,
+    minNozzleClearanceM: state.minNozzleClearanceM, peakLegStrokeCm: Math.max(...state.legs.map(leg => leg.maxCompressionM)) * 100,
+    propellantRemainingKg: state.propellantKg, divertDistanceM: Math.hypot(state.position.x - from.x, state.position.y - from.y),
+    touchdownVerticalMps: state.touchdown?.verticalSpeed, siteSlopeDeg: target && target.slopeRad * RAD, siteMarginM: target?.marginM,
+  }
+}
+
+function siteVerdict(player: ManualSiteRunMetrics, ai: ManualSiteRunMetrics): LunarManualSiteComparison['verdict'] {
+  // The terminal verdict already includes the 8° Chang’e-5 launch pad limit.
+  if (player.outcome !== 'SAFE_TOUCHDOWN') return ai.outcome === 'SAFE_TOUCHDOWN' ? 'AI_WIN' : 'TIE'
+  if (ai.outcome !== 'SAFE_TOUCHDOWN') return 'PLAYER_WIN'
+  // Trade 1° less tilt against 10 cm more clearance or 1 kg of propellant.
+  const advantage = ai.finalTiltDeg - player.finalTiltDeg + 10 * (player.minNozzleClearanceM - ai.minNozzleClearanceM)
+    + (player.propellantRemainingKg - ai.propellantRemainingKg)
+  return Math.abs(advantage) < 0.05 ? 'TIE' : advantage > 0 ? 'PLAYER_WIN' : 'AI_WIN'
 }
 
 function inclinationError(state: LunarState, normal: Vec3) {
@@ -193,7 +223,13 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
   const telemetry: LunarTelemetrySample[] = []
   const events: LunarDecision[] = [{ t: 0, code: 'PHASE', reason: lunarPhaseLabel(initial.phase, config.profile), position: initial.position }]
   if (encounter) encounterEvents(events, initial, encounter.frame)
-  const checkpoints: { flight: FlightSnapshot; telemetryLength: number; eventsLength: number }[] = []
+  const checkpoints: Checkpoint[] = []
+  let manualSiteEnabled = Boolean(config.manualSitePick)
+  let hoverDecision: (Checkpoint & { decisionTimeS: number }) | undefined
+  let preview: ManualSiteAssessment | undefined
+  let showAiHint = false, peekedAi = false
+  let manualComparison: LunarManualSiteComparison | undefined
+  let comparisonTick = Infinity
 
   function ascentTelemetry(normal: Vec3) {
     const { state, cutoffEstimateS, levelResidualRad } = flight
@@ -346,11 +382,10 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     if (changed || tick % 200 === 0) checkpoint()
   }
 
-  function physicsStep(): void {
+  function descentStep(flight: FlightSnapshot, events: LunarDecision[], manualSiteChoice?: LunarCandidate,
+    manualSiteDeferredToAi = false): FlightSnapshot {
     const fullDescent = flight.descent
     let { tick, state, phaseEnteredAt, guidance, command, pendingScan, scan, scanStartedAt, gammaCutoff, optical } = flight
-    if (state.outcome) return
-    const startingPhase = state.phase
     const guidanceTick = tick - Math.round((fullDescent?.brakingStartedAt ?? 0) / LUNAR_PHYSICS_DT)
     if (guidanceTick % GUIDANCE_INTERVAL === 0 && !state.gammaLatched) {
       let nav = readLunarNavigation(state, terrain)
@@ -398,10 +433,13 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
         }
         const update = updateLunarGuidance(guidance, {
           spec, nav, phase: state.phase, phaseSince: state.t - phaseEnteredAt, strategy: config.strategy, scan: observation,
+          manualSiteMode: manualSiteEnabled, manualSiteChoice, manualSiteDeferredToAi,
           approachTarget: optical ? optical.divert?.to ?? LUNAR_FULL_DESCENT.coarseAim : undefined,
         })
         ;({ memory: guidance, command } = update)
         events.push(...update.events)
+        // Stop on the guidance tick itself. Both choices resume from the very same pre-integration state.
+        if (guidance.awaitingManualSite) return { ...flight, guidance, command, pendingScan, scan }
         if (update.requestScan) {
           pendingScan = { type: update.requestScan, nav, state, readyTick: tick + scanTicks }
           scanStartedAt = state.t
@@ -438,10 +476,47 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
       state = { ...state, outcome, phase: outcome === 'SAFE_TOUCHDOWN' ? 'TOUCHDOWN' : 'FAILED' }
       events.push({ t: state.t, code: 'OUTCOME', reason: LUNAR_OUTCOME_LABELS[outcome], position: state.position })
     }
-    flight = { tick, state, phaseEnteredAt, descent: fullDescent, pdiAtS: flight.pdiAtS, guidance, command, pendingScan, scan, scanStartedAt, gammaCutoff, optical }
-    const braking = fullDescent && state.phase === 'MAIN_BRAKING'
-    if (tick % (braking ? 200 : GUIDANCE_INTERVAL) === 0 || outcome || fullDescent && state.phase !== startingPhase) sample()
-    if (tick % (braking ? 1000 : 200) === 0) checkpoint()
+    return { tick, state, phaseEnteredAt, descent: fullDescent, pdiAtS: flight.pdiAtS, guidance, command, pendingScan, scan, scanStartedAt, gammaCutoff, optical }
+  }
+
+  function compareSites(start: FlightSnapshot): LunarManualSiteComparison | undefined {
+    const from = start.state.position
+    const aiPath = [from]
+    const aiEvents: LunarDecision[] = []
+    let baseline = start
+    for (let i = 1; i <= 40_000; i++) {
+      baseline = descentStep(baseline, aiEvents, undefined, true)
+      const { state } = baseline
+      const landed = state.outcome || state.phase === 'SURFACE_SAMPLING'
+      if (i % 200 === 0 || landed) aiPath.push(state.position)
+      if (landed) {
+        const player = siteMetrics(flight, from), ai = siteMetrics(baseline, from)
+        return { strategy: config.strategy, player, ai, aiPath, aiLandingPosition: state.position, peekedAi,
+          verdict: siteVerdict(player, ai) }
+      }
+    }
+  }
+
+  function physicsStep(choice?: LunarCandidate, defer = false) {
+    const startingPhase = flight.state.phase
+    flight = descentStep(flight, events, choice, defer)
+    const { tick, state, guidance, descent } = flight
+    if (guidance.awaitingManualSite) {
+      hoverDecision = { flight, telemetryLength: telemetry.length, eventsLength: events.length, decisionTimeS: state.t }
+      checkpoints.push(hoverDecision)
+      paused = true
+      timeScale = 1
+      stepCredit = 0
+      return
+    }
+    const landed = state.outcome || state.phase === 'SURFACE_SAMPLING'
+    if (landed && guidance.lockedByManual && hoverDecision) {
+      manualComparison = compareSites(hoverDecision.flight)
+      comparisonTick = tick
+    }
+    const braking = descent && state.phase === 'MAIN_BRAKING'
+    if (tick % (braking ? 200 : GUIDANCE_INTERVAL) === 0 || landed || descent && state.phase !== startingPhase) sample()
+    if (tick % (braking ? 1000 : 200) === 0 || choice || defer || tick === comparisonTick) checkpoint()
   }
 
   // A settled stack stays fixed. Use integer ticks so skip and rewind cross the same event boundaries.
@@ -482,7 +557,10 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     const { state, encounter } = encounterStep(flight.state, previous, tick, LUNAR_PHYSICS_DT, config.seed)
     const { t, phase, position, outcome } = state
     const changed = phase !== flight.state.phase
-    if (changed) events.push({ t, position, code: 'PHASE', reason: LUNAR_PHASE_LABELS[phase] })
+    // A missed capture ends the timeline with OUTCOME, without advancing to the claw phase.
+    if (changed && !(encounter.manualTakenOver && phase === 'FAILED')) {
+      events.push({ t, position, code: 'PHASE', reason: LUNAR_PHASE_LABELS[phase] })
+    }
     const count = events.length
     encounterEvents(events, state, encounter.frame, previous.frame)
     if (outcome) events.push({ t, position, code: 'OUTCOME', reason: LUNAR_OUTCOME_LABELS[outcome] })
@@ -495,7 +573,7 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     if (steps <= 0) return
     const target = flight.tick + steps
     if (coastBase) { flight = coastBase; coastBase = undefined }
-    while (flight.tick < target && !flight.state.outcome) {
+    while (flight.tick < target && !flight.state.outcome && !flight.guidance.awaitingManualSite) {
       if (flight.encounter) rendezvousStep(flight.encounter)
       else if (ascent && flight.pad) ascentStep(ascent, flight.pad)
       else if (orbit && !flight.descent) orbitalStep(target, orbit)
@@ -528,16 +606,160 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     events.length = point.eventsLength
     telemetry.length = point.telemetryLength
     checkpoints.length = index + 1
+    if (target < comparisonTick) {
+      manualComparison = undefined
+      comparisonTick = Infinity
+    }
+    if (hoverDecision && target <= hoverDecision.flight.tick) {
+      if (target < hoverDecision.flight.tick) hoverDecision = undefined
+      else { manualSiteEnabled = true; timeScale = 1 }
+      preview = undefined
+      showAiHint = peekedAi = false
+    }
     stepCredit = 0
     paused = true
     runSteps(target - flight.tick)
+    const rv = flight.encounter
+    if (rv?.manualControl) {
+      timeScale = 1
+      const manualInput = { ...NEUTRAL_MANUAL_DOCKING_INPUT, fineMode: !!rv.frame.fineMode, sasEnabled: rv.frame.sasEnabled !== false }
+      flight = { ...flight, encounter: { ...rv, manualInput, acceleration: V.zero(), torque: V.zero() } }
+      checkpoint()
+    }
     return flight.state.t
+  }
+
+  function setManualDocking(enabled: boolean) {
+    const { encounter: rv, state, tick } = flight
+    if (!rv || rv.frame.stage === 'FAR_PHASING' || rv.grip || state.outcome) return false
+    if (rv.manualControl === enabled) return true
+    const manualInput = NEUTRAL_MANUAL_DOCKING_INPUT
+    const frame = { ...rv.frame, manualControl: enabled, manualTakenOver: true,
+      fineMode: manualInput.fineMode, sasEnabled: manualInput.sasEnabled, holdPointM: undefined }
+    const encounter: Encounter = { ...rv, frame, manualControl: enabled, manualTakenOver: true, manualInput,
+      acceleration: V.zero(), torque: V.zero() }
+    if (enabled) {
+      timeScale = 1
+      stepCredit = 0
+      events.push({ t: state.t, position: state.position, code: 'MANUAL_DOCKING_ENGAGED',
+        reason: ['手动 RCS 对接接管', 'Manual RCS docking engaged'] })
+    } else {
+      encounter.plan = resumeApproachPlan(Math.max(1, rv.relative.position.x))
+      encounter.planOffsetS = (tick - rv.startTick) * LUNAR_PHYSICS_DT - (rv.far ? CHANGE5_SPEC.rendezvous.farDurationS : 0)
+      events.push({ t: state.t, position: state.position, code: 'MANUAL_DOCKING_RELEASED',
+        reason: ['交回自动制导，重新规划逼近', 'Automatic guidance resumed · Approach replanned'] })
+    }
+    flight = { ...flight, encounter, dockingTakeoverTick: enabled ? tick : flight.dockingTakeoverTick }
+    checkpoint()
+    return true
+  }
+
+  function setManualDockingInput(patch: Partial<ManualDockingInput>) {
+    const rv = flight.encounter
+    if (!rv?.manualControl) return
+    const manualInput = { ...NEUTRAL_MANUAL_DOCKING_INPUT, ...rv.manualInput, ...patch }
+    const frame = { ...rv.frame, fineMode: manualInput.fineMode, sasEnabled: manualInput.sasEnabled }
+    flight = { ...flight, encounter: { ...rv, frame, manualInput } }
+    // Preserve command edges between the regular one-second checkpoints for exact rewind.
+    checkpoint()
+  }
+
+  function skipToDockingHold30m() {
+    const rv = flight.encounter
+    if (!rv || rv.frame.stage === 'FAR_PHASING' || rv.frame.rangeM <= 32 || rv.manualControl || rv.grip || flight.state.outcome) return false
+    const start = rv.startTick + Math.round((rv.far ? CHANGE5_SPEC.rendezvous.farDurationS : 0) / LUNAR_PHYSICS_DT)
+    // After a large lateral excursion range can exceed 32 m while the axial gap is already below 30 m.
+    const hold = rv.plan.holds.find(h => h.point === 30)
+    if (!hold) {
+      flight = { ...flight, encounter: { ...rv, plan: resumeApproachPlan(30), planOffsetS: (flight.tick - start) * LUNAR_PHYSICS_DT } }
+    }
+    // Advance the existing dynamics into the hold, including any re-acquisition delay.
+    while (!flight.state.outcome) {
+      const target = start + Math.round(((flight.encounter!.planOffsetS ?? 0) + (hold?.arriveS ?? 0) + 5) / LUNAR_PHYSICS_DT)
+      if (target <= flight.tick) break
+      runSteps(target - flight.tick)
+    }
+    if (flight.encounter?.frame.holdPointM !== 30) return false
+    checkpoint()
+    return true
+  }
+
+  function retryDockingFromTakeover() {
+    const rv = flight.encounter
+    if (!rv || rv.frame.stage === 'FAR_PHASING') return false
+    const tick = flight.dockingTakeoverTick ??
+      checkpoints.find(c => c.flight.encounter && c.flight.encounter.frame.rangeM <= 32 && !c.flight.state.outcome)?.flight.tick ??
+      rv.startTick + Math.round((rv.far ? CHANGE5_SPEC.rendezvous.farDurationS : 0) / LUNAR_PHYSICS_DT)
+    rewindTo(tick * LUNAR_PHYSICS_DT)
+    if (!setManualDocking(true)) return false
+    setManualDockingInput(NEUTRAL_MANUAL_DOCKING_INPUT)
+    return true
+  }
+
+  function evaluateManualSiteAt(x: number, y: number) {
+    const { map } = flight.guidance
+    if (map) return evaluateManualSite(map, x, y, readLunarNavigation(flight.state, terrain), spec)
+  }
+
+  function decideSite(choice?: LunarCandidate): boolean {
+    if (!flight.guidance.awaitingManualSite) return false
+    preview = undefined
+    showAiHint = false
+    paused = false
+    timeScale = 1
+    physicsStep(choice, !choice)
+    return true
+  }
+
+  function deferManualSiteToAi() {
+    return decideSite()
+  }
+
+  function retryManualSite() {
+    if (!hoverDecision) return false
+    rewindTo(hoverDecision.decisionTimeS)
+    return true
   }
 
   sample()
   checkpoint()
   return {
     config, terrain, stepBy, advance, rewindTo,
+    setManualDocking, setManualDockingInput, skipToDockingHold30m, retryDockingFromTakeover,
+    get manualSite(): LunarManualSiteState {
+      const { awaitingManualSite, lockedByManual, aiTarget } = flight.guidance
+      return {
+        enabled: manualSiteEnabled, status: awaitingManualSite ? 'AWAITING' : lockedByManual ? 'LOCKED' : 'IDLE',
+        decisionTimeS: hoverDecision?.decisionTimeS, preview, showAiHint, peekedAi, aiTarget, comparison: manualComparison,
+      }
+    },
+    setManualSitePick(enabled: boolean) {
+      if (!flight.guidance.firstScanApplied || flight.guidance.awaitingManualSite) manualSiteEnabled = enabled
+      if (!enabled && flight.guidance.awaitingManualSite) deferManualSiteToAi()
+    },
+    evaluateManualSiteAt,
+    setManualSitePreview(x?: number, y?: number) {
+      if (!flight.guidance.awaitingManualSite) return
+      preview = x === undefined || y === undefined ? undefined : evaluateManualSiteAt(x, y)
+      return preview
+    },
+    setShowAiHint(show: boolean) {
+      if (!flight.guidance.awaitingManualSite) return
+      showAiHint = show
+      if (show) peekedAi = true
+    },
+    confirmManualSite(x?: number, y?: number) {
+      if (!flight.guidance.awaitingManualSite) return false
+      const selected = x === undefined && y === undefined ? preview :
+        x !== undefined && y !== undefined ? evaluateManualSiteAt(x, y) : undefined
+      return !!selected && decideSite(selected.candidate)
+    },
+    deferManualSiteToAi, retryManualSite,
+    watchAiSite() {
+      if (!retryManualSite()) return false
+      manualSiteEnabled = false
+      return deferManualSiteToAi()
+    },
     skipFarPhasing() {
       if (flight.state.phase !== 'LOR_FAR_PHASING' || !flight.encounter) return
       runSteps(flight.encounter.startTick + CHANGE5_SPEC.rendezvous.farDurationS / LUNAR_PHYSICS_DT - flight.tick)
@@ -552,10 +774,12 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     get telemetry(): readonly LunarTelemetrySample[] { return telemetry },
     get events(): readonly LunarDecision[] { return events },
     get paused() { return paused },
-    setPaused(next: boolean) { paused = next },
+    setPaused(next: boolean) { paused = next || !!flight.guidance.awaitingManualSite },
     get accumulatedTimeS() { return stepCredit * LUNAR_PHYSICS_DT },
     get timeScale() { return timeScale },
-    setTimeScale(next: number) { if (Number.isFinite(next) && next > 0) timeScale = Math.min(next, maxRate) },
+    setTimeScale(next: number) {
+      if (!flight.guidance.awaitingManualSite && !flight.encounter?.manualControl && Number.isFinite(next) && next > 0) timeScale = Math.min(next, maxRate)
+    },
     get pitchUpAtS() { return flight.descent?.pitchUpAtS },
     get brakingStartedAt() { return flight.descent?.brakingStartedAt },
     get referenceOrbits() { return flight.pad || flight.encounter ? ascent?.referenceOrbits : orbit?.referenceOrbits },
@@ -605,6 +829,12 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
       const padTiltRad = spec.id === 'CHANGE5' && state.touchdown && settled ? lunarTiltRad(state) : undefined
       return {
         vehicle: spec.id,
+        ...((manualSiteEnabled || hoverDecision) && !pad && !encounter ? { manualSite: {
+          awaiting: !!guidance.awaitingManualSite, preview: preview?.candidate, showAiHint,
+          lockedByManual: guidance.lockedByManual, aiTarget: guidance.aiTarget,
+          aiComparison: manualComparison && { path: manualComparison.aiPath,
+            landingPosition: manualComparison.aiLandingPosition, outcome: manualComparison.ai.outcome },
+        } } : {}),
         ...(encounter ? { rendezvous: flight.farSkipped ? { ...encounter.frame, farSkipped: true } : encounter.frame } : pad && ascent ? { ascent: {
           padPosition: pad.padPosition, padAttitude: pad.padAttitude, padTiltRad: pad.padTiltRad,
           separated: state.phase !== 'ASCENT_PREFLIGHT', clearanceM: state.nozzleClearanceM,

@@ -26,6 +26,7 @@ export interface LunarCustomObstacle {
 export type LunarAscentGuidanceMode = 'EXPLICIT_ADAPTIVE' | 'OPEN_LOOP_PITCH'
 
 export interface LunarSimConfig {
+  readonly manualSitePick?: boolean
   readonly rendezvousStartM?: 100 | 5000
   readonly rendezvousLateralOffsetM?: number
   readonly rendezvousAttitudeOffsetDeg?: number
@@ -136,10 +137,57 @@ export interface LunarCandidate {
   readonly nozzleObstacleM?: number
 }
 
+export type ManualSiteFlag = 'SAFE' | 'OUT_OF_REACH' | 'STEEP_SLOPE' | 'ROUGH_TERRAIN' | 'OCCLUDED' | 'NOZZLE_RISK' | 'PAD_SPREAD'
+
+export interface ManualSiteAssessment {
+  readonly candidate: LunarCandidate
+  readonly reachable: boolean
+  readonly reachableRadiusM?: number
+  readonly distanceM: number
+  readonly inMap: boolean
+  readonly flags: readonly ManualSiteFlag[]
+}
+
+export interface ManualSiteRunMetrics {
+  readonly target?: LunarCandidate
+  readonly outcome: LunarOutcome
+  readonly finalTiltDeg: number
+  readonly minNozzleClearanceM: number
+  readonly peakLegStrokeCm: number
+  readonly propellantRemainingKg: number
+  readonly divertDistanceM: number
+  readonly touchdownVerticalMps?: number
+  readonly siteSlopeDeg?: number
+  readonly siteMarginM?: number
+}
+
+export interface LunarManualSiteComparison {
+  readonly strategy: LunarHdaStrategy
+  readonly player: ManualSiteRunMetrics
+  readonly ai: ManualSiteRunMetrics
+  readonly aiPath: readonly Vec3[]
+  readonly aiLandingPosition: Vec3
+  readonly peekedAi: boolean
+  readonly verdict: 'PLAYER_WIN' | 'AI_WIN' | 'TIE'
+}
+
+export interface LunarManualSiteState {
+  readonly enabled: boolean
+  readonly status: 'IDLE' | 'AWAITING' | 'LOCKED'
+  readonly decisionTimeS?: number
+  readonly preview?: ManualSiteAssessment
+  readonly showAiHint: boolean
+  readonly peekedAi: boolean
+  readonly aiTarget?: LunarCandidate
+  readonly comparison?: LunarManualSiteComparison
+}
+
 export interface LunarDecision {
   readonly t: number
   readonly code: 'DEORBIT_IGNITION' | 'DEORBIT_CUTOFF' | 'PDI_IGNITION'
     | 'PHASE' | 'SCAN_100' | 'SCAN_45' | 'TARGET_SELECTED' | 'RETARGET_DIVERT' | 'TARGET_CONFIRMED'
+    | 'MANUAL_SITE_AWAITING' | 'MANUAL_SITE_SELECTED' | 'MANUAL_SITE_DEFERRED_AI'
+    | 'MANUAL_DOCKING_ENGAGED' | 'MANUAL_DOCKING_RELEASED'
     | 'NO_TARGET' | 'GAMMA_CUTOFF' | 'FIRST_CONTACT' | 'OUTCOME' | 'COARSE_SCAN' | 'COARSE_TARGET_SELECTED'
     | 'LOR_BURN' | 'SENSOR_HANDOVER' | 'HOLD_POINT' | 'CLAW_CAPTURE' | 'CLAW_ALIGNED' | 'CLAW_LOCKED'
     | 'SAMPLE_TRANSFERRED' | 'MISSION_COMPLETE'
@@ -202,7 +250,29 @@ export interface LunarAscentTelemetry {
   readonly levelResidualRad?: number
 }
 
+export type DockingCaptureDiagnostic = 'LATERAL_OFFSET' | 'AXIAL_TOO_FAST' | 'AXIAL_TOO_SLOW' | 'LATERAL_SPEED' | 'ATTITUDE_ERROR'
+
+export interface ManualDockingInput {
+  readonly forward: -1 | 0 | 1
+  readonly right: -1 | 0 | 1
+  readonly up: -1 | 0 | 1
+  readonly pitch: -1 | 0 | 1
+  readonly yaw: -1 | 0 | 1
+  readonly roll: -1 | 0 | 1
+  readonly fineMode: boolean
+  readonly sasEnabled: boolean
+  readonly killRotation: boolean
+}
+
 export interface LunarRendezvous {
+  readonly manualControl?: boolean
+  readonly manualTakenOver?: boolean
+  readonly manualContact?: boolean
+  readonly fineMode?: boolean
+  readonly sasEnabled?: boolean
+  readonly relativeAttitude?: Quat
+  readonly relativeOmega?: Vec3
+  readonly captureDiagnostics?: readonly DockingCaptureDiagnostic[]
   readonly stage: 'FAR_PHASING' | 'APPROACH' | 'FINAL_CAPTURE' | 'CAPTURE' | 'ALIGN' | 'LOCK' | 'SAMPLE_TRANSFER' | 'COMPLETE'
   readonly sensor: 'MICROWAVE' | 'LIDAR' | 'OPTICAL' | 'MECHANICAL'
   readonly rangeM: number
@@ -250,6 +320,18 @@ export interface LunarReferenceOrbits {
 }
 
 export interface LunarRenderFrame {
+  readonly manualSite?: {
+    readonly awaiting: boolean
+    readonly preview?: LunarCandidate
+    readonly lockedByManual?: boolean
+    readonly showAiHint?: boolean
+    readonly aiTarget?: LunarCandidate
+    readonly aiComparison?: {
+      readonly path: readonly Vec3[]
+      readonly landingPosition: Vec3
+      readonly outcome: LunarOutcome
+    }
+  }
   readonly rendezvous?: LunarRendezvous
   readonly ascent?: LunarAscentTelemetry & {
     readonly padPosition: Vec3

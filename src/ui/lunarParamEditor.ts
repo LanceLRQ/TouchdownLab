@@ -3,6 +3,7 @@ import type { BilingualText } from '@/i18n'
 import { LUNAR_PROFILE_DETAILS } from './homeLobbyDomains'
 import { LUNAR_ASCENT_LABELS, LUNAR_PRESET_LABELS, LUNAR_STRATEGY_LABELS } from './lunarLabels'
 import { bindLocale, el, refreshLocalized } from './localizedDom'
+import { MANUAL_SITE_LABEL } from './lunarUi'
 import './drawer.css'
 
 export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>) => void) {
@@ -42,6 +43,12 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
   const seed = numeric('seed', ['地形 Seed', 'Terrain seed'], 0, 0xffffffff, 1)
   const strategy = select('strategy', ['避障算法', 'HDA strategy'], LUNAR_HDA_STRATEGIES, LUNAR_STRATEGY_LABELS,
     strategy => onChange({ strategy }))
+  const manualRow = el('label', 'ui-paramEditor__toggle')
+  const manual = el('input')
+  manualRow.append(el('span', 'ui-field__label', MANUAL_SITE_LABEL), manual)
+  manual.type = 'checkbox'
+  manual.name = 'manualSitePick'
+  manual.onchange = () => onChange({ manualSitePick: manual.checked })
   const mode = select('ascentGuidance', ['起飞制导', 'Ascent guidance'], ['EXPLICIT_ADAPTIVE', 'OPEN_LOOP_PITCH'] as const,
     LUNAR_ASCENT_LABELS, ascentGuidance => onChange({ ascentGuidance }))
   const tilt = numeric('padTiltDeg', ['发射台倾角 (°)', 'Pad tilt (°)'], 0, 15, .1)
@@ -63,7 +70,7 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
   const attitude = numeric('rendezvousAttitudeOffsetDeg', ['初始姿角偏差 (°)', 'Attitude error (°)'], 0, 15, .1)
   const dockingRows = rows([distance, lateral, attitude])
   const ascentRows = rows([mode, tilt, bias, fuel])
-  const descentRows = rows([terrain, seed, strategy, fuel, noise])
+  const descentRows = [...rows([terrain, seed, strategy, fuel, noise]), manualRow]
   function update(next: LunarSimConfig) {
     const details = LUNAR_PROFILE_DETAILS[next.profile]
     const ascent = next.profile === 'CE5_SURFACE_ASCENT'
@@ -80,6 +87,7 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
     bias.value = String(next.ascentThrustBiasPct ?? 0)
     terrain.value = next.terrainPreset
     strategy.value = next.strategy
+    manual.checked = !!next.manualSitePick
     seed.value = String(next.seed)
     fuel.min = String(details.propellantRangeKg[0])
     fuel.max = String(details.propellantRangeKg[1])
@@ -89,5 +97,5 @@ export function createLunarParamEditor(onChange: (patch: Partial<LunarSimConfig>
     else fuelSlider.remove()
     noise.value = String(next.lidarNoiseSigmaM)
   }
-  return { element: controls, update }
+  return { element: controls, update, manual, manualRow }
 }

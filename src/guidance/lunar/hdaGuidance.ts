@@ -28,12 +28,19 @@ export interface LunarGuidanceState {
   readonly map?: HazardMapGrid
   readonly selection?: LunarTargetSelection
   readonly target?: LunarCandidate
+  readonly aiSelection?: LunarTargetSelection
+  readonly aiTarget?: LunarCandidate
+  readonly awaitingManualSite?: boolean
+  readonly lockedByManual?: boolean
   readonly translation?: TranslationPlan
   readonly plannedPath: readonly Vec3[]
   readonly plannedPathBreaks?: readonly number[]
 }
 
 export interface LunarGuidanceInput {
+  readonly manualSiteMode?: boolean
+  readonly manualSiteChoice?: LunarCandidate
+  readonly manualSiteDeferredToAi?: boolean
   readonly spec?: LunarVehicleSpec
   readonly nav: LunarNavigation
   readonly phase: LunarPhase
@@ -117,7 +124,27 @@ export function updateLunarGuidance(previous: LunarGuidanceState, input: LunarGu
     let target = selection.target
     let code: LunarDecision['code'] = target ? 'TARGET_SELECTED' : 'NO_TARGET'
     let reason = selection.reason
-    if (applyingRescan) {
+    if (applyingFirst) {
+      memory = { ...memory, aiSelection: selection, aiTarget: target }
+      if (input.manualSiteMode && !input.manualSiteChoice && !input.manualSiteDeferredToAi) {
+        memory = { ...memory, awaitingManualSite: true }
+        target = undefined
+        code = 'MANUAL_SITE_AWAITING'
+        reason = ['100 m 首扫完成，等待人工选址。', '100 m scan complete. Awaiting site selection.']
+      }
+    } else if (memory.lockedByManual && memory.target) {
+      const old = memory.target
+      const cell = hazardCellAt(map, old.x, old.y)
+      const pads = evaluateFootpadLanding(map, old.x, old.y, old.yawRad, spec)
+      const observed = cell >= 0 && Number.isFinite(map.elevation[cell] + map.slopeRad[cell] + map.roughnessM[cell])
+      target = observed ? {
+        ...old, z: map.elevation[cell], marginM: map.marginM[cell], roughnessM: map.roughnessM[cell],
+        slopeRad: map.slopeRad[cell], padResidualM: pads?.residualM, nozzleObstacleM: pads?.nozzleObstacleM,
+        safe: Boolean(map.safe[cell] && pads?.feasible),
+      } : { ...old, safe: false }
+      code = 'TARGET_CONFIRMED'
+      reason = ['复扫完成，保留人工落点与航向。', 'Rescan complete. Holding the chosen site and heading.']
+    } else if (applyingRescan) {
       const old = memory.target
       const cell = old ? hazardCellAt(map, old.x, old.y) : -1
       const pads = old && strategy === 'FOOTPAD_AWARE' ? evaluateFootpadLanding(map, old.x, old.y, old.yawRad, spec) : undefined
@@ -143,12 +170,28 @@ export function updateLunarGuidance(previous: LunarGuidanceState, input: LunarGu
     }
     events.push({
       t: nav.t, code, reason, position: target ? V.create(target.x, target.y, target.z) : nav.position,
-      candidates: selection.candidates,
+      candidates: memory.awaitingManualSite ? undefined : selection.candidates,
     })
     memory = {
       ...memory, map, selection: { ...selection, target }, target,
       firstScanApplied: memory.firstScanApplied || Boolean(applyingFirst), rescanApplied: memory.rescanApplied || Boolean(applyingRescan),
     }
+  }
+
+  const choice = input.manualSiteChoice
+  const decided = Boolean(memory.awaitingManualSite && (choice || input.manualSiteDeferredToAi))
+  if (decided) {
+    const target = choice ?? memory.aiTarget
+    memory = {
+      ...memory, target, awaitingManualSite: false, lockedByManual: !!choice,
+      selection: choice ? { ...memory.selection!, target } : memory.aiSelection,
+    }
+    events.push({
+      t: nav.t, code: choice ? 'MANUAL_SITE_SELECTED' : 'MANUAL_SITE_DEFERRED_AI',
+      position: target ? V.create(target.x, target.y, target.z) : nav.position,
+      reason: choice ? ['人工选址已锁定，开始侧移。', 'Manual site locked. Starting divert.']
+        : ['改由 AI 选址，开始侧移。', 'Site selection delegated to AI. Starting divert.'],
+    })
   }
 
   const waitingForRescan = enteredTranslation && rescanStrategy && !memory.rescanApplied
@@ -188,7 +231,8 @@ export function updateLunarGuidance(previous: LunarGuidanceState, input: LunarGu
     Math.hypot((memory.translation?.to.x ?? nav.position.x) - nav.position.x,
       (memory.translation?.to.y ?? nav.position.y) - nav.position.y) < 0.4 &&
     Math.hypot(nav.velocity.x, nav.velocity.y) < 0.35
-  const readyToTranslate = phase === 'HOVER_SCAN' && phaseSince >= 5 && memory.firstScanApplied
+  const readyToTranslate = phase === 'HOVER_SCAN' && memory.firstScanApplied && !memory.awaitingManualSite &&
+    (phaseSince >= 5 || decided)
   const yaw = memory.target?.yawRad ?? 0
   const cutoff = nav.gammaCutoff || phase === 'FREE_FALL_TOUCHDOWN' || phase === 'TOUCHDOWN' || phase === 'FAILED'
   let command: LunarCommand

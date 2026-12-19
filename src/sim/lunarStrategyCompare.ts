@@ -31,7 +31,7 @@ export function compareLunarStrategies(config: LunarSimConfig): LunarStrategyCom
   const initialPropellantKg = isHoverBaseline ? config.initialPropellantKg : LUNAR_HOVER.initialPropellantKg
   const stack = lunarVehicleOfProfile(config.profile) === 'CHANGE5'
   const results = LUNAR_HDA_STRATEGIES.map(strategy => {
-    const sim = createLunarSimulation({ ...config, profile: stack ? config.profile : 'CE4_HOVER_HDA', initialPropellantKg, strategy }, stack)
+    const sim = createLunarSimulation({ ...config, profile: stack ? config.profile : 'CE4_HOVER_HDA', initialPropellantKg, strategy, manualSitePick: false }, stack)
     sim.stepBy(140)
     const { state, telemetry, events } = sim
     const { position, outcome, minNozzleClearanceM } = state

@@ -1,7 +1,8 @@
+import { computeManualRendezvousControl, NEUTRAL_MANUAL_DOCKING_INPUT } from '@/control/lunarManualRcs'
 import { CHANGE5_SPEC } from '@/core/lunar/lunarVehicles'
-import type { LunarDecision, LunarRendezvous, LunarSimConfig, LunarState } from '@/core/lunar/types'
+import type { LunarDecision, LunarRendezvous, LunarSimConfig, LunarState, ManualDockingInput } from '@/core/lunar/types'
 import { DEG, Q, V } from '@/core/math'
-import { approachPlan, captureVerdict, guideRendezvous, rendezvousSensor } from '@/guidance/lunar/rendezvousGuidance'
+import { approachPlan, captureVerdict, diagnoseCapture, guideRendezvous, rendezvousSensor } from '@/guidance/lunar/rendezvousGuidance'
 import {
   clawSequence, inertialPose, integrateRendezvous, LOR_MEAN_MOTION, measureRelative, orbitalPose, planPhasing, type RelativeState,
 } from '@/physics/lunar/rendezvousDynamics'
@@ -14,6 +15,10 @@ export interface Encounter {
   startTick: number
   far?: ReturnType<typeof planPhasing>
   plan: ReturnType<typeof approachPlan>
+  planOffsetS?: number
+  manualControl?: boolean
+  manualTakenOver?: boolean
+  manualInput?: ManualDockingInput
   relative: RelativeState
   frame: LunarRendezvous
   grip?: { tick: number; contact: RelativeState }
@@ -35,10 +40,10 @@ export function beginEncounter(config: LunarSimConfig, startTick: number, insert
   }
   const frame: LunarRendezvous = {
     ...readout(orbit, relative), stage: far ? 'FAR_PHASING' : 'APPROACH', sensor: rendezvousSensor(V.length(relative.position)),
-    holdPointM: far ? undefined : start, clawProgress: 0, transferMm: 0, docked: false,
+    holdPointM: far ? undefined : start, clawProgress: 0, transferMm: 0, docked: false, manualControl: false,
     ...(far && { burnIndex: 0, burnTotal: spec.farPhasingBurns, burnPositions: far.burnPositions }),
   }
-  return { startTick, far, relative, frame, plan: approachPlan(start), acceleration: V.zero(), torque: V.zero() }
+  return { startTick, far, relative, frame, plan: approachPlan(start), manualControl: false, acceleration: V.zero(), torque: V.zero() }
 }
 
 function readout(orbit: ReturnType<typeof orbitalPose>, s: RelativeState) {
@@ -46,6 +51,7 @@ function readout(orbit: ReturnType<typeof orbitalPose>, s: RelativeState) {
   const rangeM = V.length(p)
   return {
     orbiterPosition: orbit.orbiterPosition, orbiterAttitude: orbit.orbiterAttitude,
+    relativeAttitude: s.attitude, relativeOmega: s.omega,
     relativePosition: p, relativeVelocity: v, rangeM, closingRateMps: rangeM > 0 ? -V.dot(p, v) / rangeM : 0,
     lateralErrorM: Math.hypot(p.y, p.z), attitudeErrorRad: Q.angle(s.attitude),
   }
@@ -78,7 +84,7 @@ export function encounterEvents(events: LunarDecision[], state: LunarState, fram
 
 export function encounterStep(before: LunarState, previous: Encounter, tick: number, dt: number, seed: number) {
   const { far, plan, startTick } = previous
-  let { relative, grip, acceleration, torque, frame } = previous
+  let { relative, grip, acceleration, torque, frame, manualControl, manualInput, planOffsetS } = previous
   const elapsed = tick - startTick
   const nearTicks = elapsed - (far ? Math.round(spec.farDurationS / dt) : 0)
   const seconds = nearTicks * dt
@@ -97,22 +103,44 @@ export function encounterStep(before: LunarState, previous: Encounter, tick: num
   } else {
     orbit = orbitalPose((far?.finalAngle ?? 0) + LOR_MEAN_MOTION * seconds, far?.plane)
     if (!grip) {
-      const leg = plan.holds.find(h => seconds < h.departS + h.travelS) ?? plan.holds.at(-1)!
-      if (seconds < leg.departS) holdPointM = leg.point
-      else if (!leg.target) stage = 'FINAL_CAPTURE'
-      if (nearTicks % 20 === 1) {
-        const measurement = measureRelative(relative, frame.sensor, seed ^ nearTicks)
-        const control = guideRendezvous(leg, seconds, measurement.position, measurement.velocity, relative.attitude, relative.omega)
+      if (manualControl) {
+        const control = computeManualRendezvousControl(manualInput ?? NEUTRAL_MANUAL_DOCKING_INPUT, relative.omega)
         acceleration = control.acceleration
         torque = control.torque
+      } else {
+        // Keep the orbit clock running while the resumed plan waits for drift and spin to settle.
+        const first = plan.holds[0]
+        const reacquiring = planOffsetS !== undefined && seconds - planOffsetS <= dt + 1e-9
+        if (reacquiring &&
+          (Math.abs(relative.position.x - first.point) > .1 || frame.lateralErrorM > .1 ||
+            V.length(relative.velocity) > .05 || frame.attitudeErrorRad > DEG || V.length(relative.omega) > DEG)) {
+          planOffsetS = seconds
+        }
+        const elapsedS = seconds - (planOffsetS ?? 0)
+        const leg = plan.holds.find(h => elapsedS < h.departS + h.travelS) ?? plan.holds.at(-1)!
+        if (elapsedS < leg.departS) {
+          if (!reacquiring) holdPointM = Math.round(leg.point * 100) / 100
+        } else if (!leg.target) stage = 'FINAL_CAPTURE'
+        if (nearTicks % 20 === 1 || reacquiring) {
+          const measurement = measureRelative(relative, frame.sensor, seed ^ nearTicks)
+          const control = guideRendezvous(leg, elapsedS, measurement.position, measurement.velocity, relative.attitude, relative.omega, reacquiring)
+          acceleration = control.acceleration
+          torque = control.torque
+        }
       }
       relative = integrateRendezvous(relative, acceleration, torque, dt)
+      // Crossing the 18 m gate is a mission milestone, even if the pilot backs away again.
+      if (manualControl && relative.position.x <= 18) stage = 'FINAL_CAPTURE'
       if (relative.position.x <= 0) {
         const verdict = captureVerdict(relative.position, relative.velocity, relative.attitude)
+        const manualContact = !!manualControl
         if (verdict === 'DOCKING_COMPLETE') {
           grip = { tick, contact: { ...relative, position: { ...relative.position, x: 0 } } }
-          frame = { ...frame, contact: { lateralM: Math.hypot(relative.position.y, relative.position.z), axialMps: -relative.velocity.x } }
-        } else outcome = verdict
+          frame = { ...frame, manualContact, contact: { lateralM: Math.hypot(relative.position.y, relative.position.z), axialMps: -relative.velocity.x } }
+        } else {
+          outcome = verdict
+          frame = { ...frame, manualContact, captureDiagnostics: diagnoseCapture(relative.position, relative.velocity, relative.attitude) }
+        }
       }
     }
     if (grip) {
@@ -125,6 +153,11 @@ export function encounterStep(before: LunarState, previous: Encounter, tick: num
     }
   }
   if (relative.propellantKg <= 0) outcome = 'PROPELLANT_EXHAUSTED'
+  if (manualControl && (grip || outcome)) {
+    manualControl = false
+    manualInput = NEUTRAL_MANUAL_DOCKING_INPUT
+    frame = { ...frame, manualControl, fineMode: manualInput.fineMode, sasEnabled: manualInput.sasEnabled }
+  }
   const sensor = grip ? 'MECHANICAL' : rendezvousSensor(V.length(relative.position))
   frame = { ...frame, ...readout(orbit, relative), sensor, stage, holdPointM }
   const state: LunarState = {
@@ -133,5 +166,5 @@ export function encounterStep(before: LunarState, previous: Encounter, tick: num
     attitude: Q.multiply(orbit.orbiterAttitude, relative.attitude), angularVelocity: relative.omega,
     propellantKg: relative.propellantKg, thrustN: 0, rcsTorqueNm: torque,
   }
-  return { state, encounter: { ...previous, relative, frame, grip, acceleration, torque } }
+  return { state, encounter: { ...previous, relative, frame, grip, acceleration, torque, manualControl, manualInput, planOffsetS } }
 }

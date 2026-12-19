@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { HazardMapGrid, LunarNavigation } from '@/core/lunar/types'
 import { DEG, Q } from '@/core/math'
-import { evaluateFootpadLanding, selectLunarSite } from './siteSelector'
+import { evaluateFootpadLanding, evaluateManualSite, selectLunarSite } from './siteSelector'
 
 const nav: LunarNavigation = {
   t: 14, position: { x: 0, y: 0, z: 100 }, velocity: { x: 0, y: 0, z: 0 },
@@ -68,5 +68,42 @@ describe('lunar site selection', () => {
     expect(footprint.residualM).toBeCloseTo(0)
     expect(footprint.nozzleObstacleM).toBeCloseTo(0.36)
     expect(footprint.feasible).toBe(false)
+  })
+})
+
+describe('manual site assessment', () => {
+  it('shares the AI fuel envelope and selects a feasible four-pad heading', () => {
+    const map = grid((x, y) => x === 1.5 && y === 1.5 ? 0.5 : 0)
+    const site = evaluateManualSite(map, 0, 0, nav)
+    expect(site).toMatchObject({ inMap: true, reachable: true, flags: ['SAFE'], candidate: { safe: true, fuelKg: 0 } })
+    expect(site.candidate.yawRad).toBeGreaterThan(0)
+    expect(site.candidate.padResidualM).toBeCloseTo(0)
+    const low = { ...nav, propellantKg: 25 }
+    const far = evaluateManualSite(map, 20, 0, low)
+    expect(far).toMatchObject({ reachable: false, distanceM: 20, flags: ['OUT_OF_REACH'] })
+    expect(far.reachableRadiusM).toBe(selectLunarSite(map, 'FUEL_REACHABLE', low).reachableRadiusM)
+    expect(far.candidate.fuelKg).toBeGreaterThan(0)
+  })
+
+  it('reports simultaneous slope, roughness, occlusion and nozzle hazards', () => {
+    const map = grid((x, y) => x === 0 && y === 0 ? 0.6 : 0)
+    map.slopeRad.fill(10 * DEG)
+    map.roughnessM.fill(0.4)
+    map.occlusion.fill(0.2)
+    const site = evaluateManualSite(map, 0, 0, nav)
+    expect(site.flags).toEqual(['STEEP_SLOPE', 'ROUGH_TERRAIN', 'OCCLUDED', 'NOZZLE_RISK'])
+    expect(site.candidate.safe).toBe(false)
+    expect(site.candidate.nozzleObstacleM).toBeCloseTo(0.6)
+    const saddle = grid((x, y) => x * y + 0.5 * (x * x - y * y))
+    expect(evaluateManualSite(saddle, 0, 0, nav).flags).toContain('PAD_SPREAD')
+  })
+
+  it('preserves finite ENU coordinates and uses nominal height for missing terrain', () => {
+    const map = grid()
+    map.elevation.fill(NaN)
+    for (const x of [0, 26, NaN]) {
+      const site = evaluateManualSite(map, x, 3, nav)
+      expect(site).toMatchObject({ inMap: false, flags: ['OCCLUDED'], candidate: { x: x || 0, y: 3, z: 0, safe: false } })
+    }
   })
 })
