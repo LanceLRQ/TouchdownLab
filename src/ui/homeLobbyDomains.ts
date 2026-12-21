@@ -1,39 +1,31 @@
 import change4Thumbnail from '@/assets/vehicles/change4.svg'
 import change5Thumbnail from '@/assets/vehicles/change5.svg'
+import tianwen1Thumbnail from '@/assets/vehicles/tianwen1.svg'
 import tianwen2Thumbnail from '@/assets/vehicles/tianwen2.svg'
 import type { LobbyRecovery } from '@/app/missionModules'
 import type { AsteroidProfileId } from '@/core/asteroid/types'
 import { SKIP_REENTRY_PROFILE } from '@/app/viewState'
 import { lunarVehicleOfProfile } from '@/core/lunar/lunarVehicles'
+import { TIANWEN1_SPEC, UTOPIA_LZ } from '@/core/mars/tianwen1Spec'
+import type { MarsProfileId } from '@/core/mars/types'
 import type { SkipReentryConfig } from '@/core/reentry/types'
 import { LUNAR_PROFILES, type LunarProfileId, type LunarSimConfig } from '@/core/lunar/types'
 import type { BilingualText } from '@/i18n'
 import type { MissionDomain } from '@/types'
 import type { CountryCode } from './countryFlag'
 
-export type ReadyLobbyDomain = Extract<MissionDomain, 'EARTH_ROCKET' | 'ASTEROID_SAMPLING' | 'LUNAR_LANDING'>
-export type UpcomingLobbyDomain = Exclude<MissionDomain, ReadyLobbyDomain>
+export type ReadyLobbyDomain = MissionDomain
 export type LobbyFilter = 'all' | LobbyRecovery
 
 export interface HangarVehicle {
   id: string
   name: BilingualText
   manufacturer: { country: CountryCode; name: BilingualText }
-  artwork: { src: string } | { silhouette: string }
+  artwork: { src: string }
   annotation: BilingualText
 }
 
-interface PlannedVehicle extends HangarVehicle {
-  artwork: { silhouette: string }
-  summary: BilingualText
-  site: BilingualText
-  coordinates: string
-  profile: BilingualText
-  target: BilingualText
-}
-
 const CNSA = { country: 'CN', name: ['国家航天局 / 航天科技', 'CNSA / CASC'] } as const
-export const PLANNED = ['规划中', 'Planned'] as const
 export const ASTEROID_VEHICLE = {
   id: 'TIANWEN2',
   name: ['天问二号', 'Tianwen-2'],
@@ -160,6 +152,46 @@ const CHANGE5_VEHICLE = {
 
 export const LUNAR_VEHICLES = { CHANGE4: LUNAR_VEHICLE, CHANGE5: CHANGE5_VEHICLE }
 
+export const MARS_PROFILE_DETAILS: Record<MarsProfileId, { label: BilingualText; description: BilingualText }> = {
+  TW1_FULL_EDL: {
+    label: ['125 km 恐怖 9 分钟', '125 km Full EDL'],
+    description: ['升力进入 → 黑障 → 超音速开伞 → 避障着陆 → 祝融号驶离',
+      'Lifting entry → blackout → supersonic chute → hazard avoidance → Zhurong egress'],
+  },
+  TW1_ORBIT_SEP: {
+    label: ['停泊降轨 · 两器分离', 'Orbit Separation'],
+    description: ['器舱分离 → 环绕器抬轨中继 → 125 km 进入 → 着陆巡视',
+      'Separation → orbiter relay burn → 125 km entry → landing and egress'],
+  },
+  TW1_CHUTE_TO_LAND: {
+    label: ['配平翼与开伞末段', 'Trim Wing & Chute'],
+    description: ['Ma 2.8 展翼 → Ma 1.8 开伞 → 抛大底与背罩 → 动力下降',
+      'Ma 2.8 trim → Ma 1.8 chute → shield and backshell release → powered descent'],
+  },
+  TW1_HOVER_HDA: {
+    label: ['100 m 悬停避障', '100 m Hover HDA'],
+    description: ['200 m 进近 → 100 m 激光扫描选址 → 四腿触地 → 祝融号驶离',
+      '200 m approach → 100 m LiDAR site selection → touchdown → Zhurong egress'],
+  },
+}
+export const MARS_LOBBY_PROFILES = Object.keys(MARS_PROFILE_DETAILS) as MarsProfileId[]
+export const MARS_VEHICLE = {
+  id: 'TIANWEN1',
+  name: ['天问一号 · 祝融号', 'Tianwen-1 / Zhurong'],
+  manufacturer: CNSA,
+  artwork: { src: tianwen1Thumbnail },
+  annotation: ['4 剖面', '4 profiles'],
+  site: ['火星 · 乌托邦平原南部', 'Mars · Southern Utopia Planitia'],
+  coordinates: `${UTOPIA_LZ.latitude}°N · ${UTOPIA_LZ.longitude}°E`,
+  specs: [
+    [['进入舱总质量', 'Entry mass'], `${TIANWEN1_SPEC.entryMassKg.toLocaleString('en-US')} kg`],
+    [['超音速伞直径', 'Chute diameter'], `${TIANWEN1_SPEC.chute.diameterM} m`],
+    [['变推力主发', 'Main engine'], `${TIANWEN1_SPEC.mainEngine.minN}–${TIANWEN1_SPEC.mainEngine.maxN} N`],
+    [['祝融号质量', 'Zhurong mass'], `${TIANWEN1_SPEC.roverMassKg} kg`],
+  ],
+  summary: ['1,285 kg 进入舱 · 16 m 超音速伞 · 7500 N 变推力', '1,285 kg entry · 16 m DGB chute · 7500 N engine'],
+} as const
+
 export const LOBBY_FILTERS = [
   ['all', ['全部', 'All']],
   ['land', ['陆地', 'Land']],
@@ -195,42 +227,20 @@ export const LOBBY_DOMAINS = {
     vehicles: [LUNAR_VEHICLE, CHANGE5_VEHICLE] as const,
   },
   MARS_EDL: {
-    status: 'upcoming', accent: '#e47244',
-    label: ['火星', 'Mars'], heading: ['火星 · 黑色 9 分钟 EDL', 'Mars · Entry, Descent & Landing'],
+    status: 'ready', accent: '#e47244',
+    label: ['火星', 'Mars'], heading: ['火星 · 进入、下降与着陆', 'Mars · Entry, Descent & Landing'],
     icon: '<circle cx="12" cy="12" r="8.5"/><path d="M5.5 8.5c3.5 1.8 9.5 1.8 13 0m-12.3 7.3c3.2-1.4 8.4-1.4 11.6 0"/>',
-    roadmap: [
-      ['125 km 火星稀薄大气配平翼升力进入', '125 km lifting entry with a trim wing'],
-      ['16 m 超音速盘缝带伞与防热大底分离', '16 m supersonic disk-gap-band chute and heat shield separation'],
-      ['7500 N 动力减速与 100 m 悬停激光避障', '7500 N powered descent and 100 m hover hazard avoidance'],
-    ],
-    vehicles: [
-      {
-        id: 'TIANWEN1', name: ['天问一号着陆巡视器', 'Tianwen-1 / Zhurong'], manufacturer: CNSA, annotation: PLANNED,
-        site: ['火星 · 乌托邦平原南部', 'Mars · Southern Utopia Planitia'], coordinates: '25.066°N 109.925°E · 3.71 m/s²',
-        summary: ['1.3 t 进入舱 · 16 m 超音速伞 · 7500 N 变推力', '1.3 t entry · 16 m DGB chute · 7500 N'],
-        profile: ['125 km 全流程 EDL', '125 km full EDL'],
-        target: ['气动进入 → 开伞 → 抛背罩 → 100 m 避障着陆', 'Entry → Chute → Backshell separation → 100 m HDA'],
-        artwork: { silhouette: `<path d="m34 85-18 26m70-26 18 26M47 86l-12 28m38-28 12 28" fill="none" stroke="#c3ccd6" stroke-width="3" stroke-linecap="round"/>
-          <path d="M10 112h12m76 0h12m-80 3h10m40 0h10" fill="none" stroke="#a4a9ba" stroke-width="4" stroke-linecap="round"/>
-          <path d="M28 66h64L82 87H38z" fill="#b3a8a3" stroke="#faf1e6"/>
-          <path d="M29 67h62l-3 6H32z" fill="#e0d5cb"/>
-          <rect x="44" y="45" width="32" height="21" rx="2" fill="#cba04d" stroke="#f7dc9b"/>
-          <path d="M17 49h25v12H17zm61 0h25v12H78z" fill="#2a4667" stroke="#8ab5e4"/>
-          <path d="M60 45V29m-6 0h12" fill="none" stroke="#eef3f8" stroke-width="2.4" stroke-linecap="round"/>
-          <path d="M52 87h16l3 10H49z" fill="#596071"/>` },
-      },
-    ] satisfies readonly PlannedVehicle[],
+    vehicles: [MARS_VEHICLE],
   },
 } as const satisfies Record<MissionDomain, {
-  status: 'ready' | 'upcoming'
+  status: 'ready'
   accent: string
   label: BilingualText
   heading: BilingualText
   icon: string
   brief?: readonly BilingualText[]
   roadmap?: readonly BilingualText[]
-  vehicles?: readonly (PlannedVehicle | typeof LUNAR_VEHICLE | typeof CHANGE5_VEHICLE)[]
+  vehicles?: readonly HangarVehicle[]
 }>
 
-export const VISIBLE_LOBBY_DOMAINS: readonly MissionDomain[] = (Object.keys(LOBBY_DOMAINS) as MissionDomain[])
-  .filter(domain => LOBBY_DOMAINS[domain].status === 'ready')
+export const VISIBLE_LOBBY_DOMAINS = Object.keys(LOBBY_DOMAINS) as ReadyLobbyDomain[]

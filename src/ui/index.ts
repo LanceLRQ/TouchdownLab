@@ -60,6 +60,7 @@ import { createDisclaimerModal } from './disclaimerModal'
 import { createVehicleSpecModal } from './vehicleSpecModal'
 import { createHudVisibility } from './hudVisibility'
 import type { AsteroidSimConfig } from '@/core/asteroid/types'
+import type { MarsSimConfig } from '@/core/mars/types'
 import type { LunarLobbyConfig } from './homeLobbyDomains'
 import { createHomeLobby, type HomeLobbyModel, type HomeLobbyOptions, type SolveStatus, type ViewPreferences } from './homeLobby'
 import {
@@ -188,7 +189,7 @@ export interface UiCallbacks {
 
 export type { ExportKind }
 
-type ViewMode = 'HOME' | 'SIMULATION' | 'ASTEROID' | 'LUNAR'
+type ViewMode = 'HOME' | 'SIMULATION' | 'ASTEROID' | 'LUNAR' | 'MARS'
 const CLEAN_CONTROLS_HIDE_MS = 3000
 const TOPBAR_AUTO_HIDE_MS = 3000
 const TOPBAR_HOTSPOT_PX = 60
@@ -217,6 +218,7 @@ export interface UiRoot {
   setSceneFading(fading: boolean): void
   setAsteroidConfig(config: AsteroidSimConfig | null): Promise<void>
   setLunarConfig(config: LunarLobbyConfig | null): Promise<void>
+  setMarsConfig(config: MarsSimConfig | null): Promise<void>
   setLobbyLoading(loading: boolean, mission?: MissionId, error?: BilingualText): void
   setSolveStatus(status: SolveStatus | null): void
   openMonteCarlo(): void
@@ -1282,8 +1284,8 @@ export function createUi(
       return
     }
     const homeDomain = home?.element.dataset.domain
-    if (view === 'ASTEROID' || view === 'LUNAR'
-      || ((homeDomain === 'ASTEROID_SAMPLING' || homeDomain === 'LUNAR_LANDING') && root.querySelector('dialog[open]') && !openModal)) return
+    if (view === 'ASTEROID' || view === 'LUNAR' || view === 'MARS'
+      || (homeDomain && homeDomain !== 'EARTH_ROCKET' && root.querySelector('dialog[open]') && !openModal)) return
     const shortcut = matchKeyboard(event, bindings.current.keyboard)
     if (shortcut !== 'toggleHelp' && shortcut !== 'toggleHelpAlt') return
     if (usesNativeActivation(event) || (isTypingTarget(event.target) && event.key !== 'F1')) return
@@ -1574,7 +1576,7 @@ export function createUi(
     toggleQuality: () => onRenderQualityChange(preferences.quality === 'high' ? 'balanced' : 'high'),
     cameraInput: {
       getContext(target) {
-        if (view === 'ASTEROID' || view === 'LUNAR' || root.closest('[inert]')) return 'blocked'
+        if (view === 'ASTEROID' || view === 'LUNAR' || view === 'MARS' || root.closest('[inert]')) return 'blocked'
         if (help.element.open) return view === 'HOME' ? 'lobbyOverlay' : 'overlay'
         if (resetDialog.element.open) return 'confirmReset'
         if (inputOverlayDismissal()) return view === 'HOME' ? 'lobbyOverlay' : 'overlay'
@@ -1604,6 +1606,7 @@ export function createUi(
     setSceneFading,
     async setAsteroidConfig(config) { await home?.setAsteroidConfig(config) },
     async setLunarConfig(config) { await home?.setLunarConfig(config) },
+    async setMarsConfig(config) { await home?.setMarsConfig(config) },
     setLobbyLoading(loading, mission, error) { home?.setLoading(loading, mission, error) },
     setSolveStatus(status) { home?.setSolveStatus(status) },
     openMonteCarlo: monteCarloModal.open,

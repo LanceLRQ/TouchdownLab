@@ -71,6 +71,12 @@ const lunarScene = vi.hoisted(() => ({
   setCameraMode: vi.fn(), setQuality: vi.fn(), setTerrain: vi.fn(), setReducedMotion: vi.fn(),
   applyViewInput: vi.fn(), resetView: vi.fn(),
 }))
+const marsScene = vi.hoisted(() => ({
+  update: vi.fn(), resize: vi.fn(), dispose: vi.fn(), setQuality: vi.fn(), resetView: vi.fn(),
+  setCameraMode: vi.fn(), getCameraMode: () => 'FOLLOW', cameras: { insetMode: 'ONBOARD' },
+  setTrajectoryVisible: vi.fn(), setHdaOverlayVisible: vi.fn(), applyViewInput: vi.fn(),
+}))
+vi.mock('@/render/mars/marsSceneController', () => ({ MarsSceneController: class { constructor() { return marsScene } } }))
 const skipScene = vi.hoisted(() => ({
   render: vi.fn(), resize: vi.fn(), dispose: vi.fn(), setNightMode: vi.fn(), setQuality: vi.fn(),
   setMode: vi.fn(), setTrajectoryVisible: vi.fn(), cameras: { applyViewInput: vi.fn(), resetView: vi.fn() },
@@ -1480,7 +1486,7 @@ it('仅开放已上线天体，地球与小行星之间切换时触发淡出淡�
   history.replaceState(null, '', '#home/F9_RTLS')
   await start()
   expect(get('.lobby-domain[data-domain="LUNAR_LANDING"]').dataset.status).toBe('ready')
-  expect(document.querySelector('.lobby-domain[data-domain="MARS_EDL"]')).toBeNull()
+  expect(get('.lobby-domain[data-domain="MARS_EDL"]').dataset.status).toBe('ready')
   const select = (domain: string) => get<HTMLButtonElement>(`.lobby-domain[data-domain="${domain}"]`).click()
   select('ASTEROID_SAMPLING')
   expect(get('.ui-scene-fade').dataset.fading).toBe('true')
@@ -1494,6 +1500,30 @@ it('仅开放已上线天体，地球与小行星之间切换时触发淡出淡�
   await vi.waitFor(() => expect(get('.home-lobby').dataset.domain).toBe('EARTH_ROCKET'), { timeout: 3_000 })
   await vi.waitFor(() => expect(get('.ui-scene-fade').dataset.fading).toBe('false'))
   expect(deepScene.dispose).toHaveBeenCalledOnce()
+})
+
+it('火星域挂载实景，切换剖面后按新参数启动，返回并切换领域时释放', async () => {
+  await start()
+  expect(marsScene.update).not.toHaveBeenCalled()
+  get('[role="tab"][data-domain="MARS_EDL"]').click()
+  await vi.waitFor(() => expect(location.hash).toBe('#/home/TW1_FULL_EDL'), { timeout: 3000 })
+  expect(preview.dispose).toHaveBeenCalledOnce()
+  expect(marsScene.update.mock.lastCall![0]).toMatchObject({ profile: 'TW1_FULL_EDL', t: 0 })
+  prepare()
+  get('.mars-lobby [data-profile="TW1_HOVER_HDA"]').click()
+  await vi.waitFor(() => expect(location.hash).toBe('#/home/TW1_HOVER_HDA'))
+  get('.mars-lobby .lobby-launch').click()
+  expect(location.hash).toBe('#/mission/TW1_HOVER_HDA')
+  expect(get('.ui-root').dataset.view).toBe('MARS')
+  expect(marsScene.update.mock.lastCall![0]).toMatchObject({ profile: 'TW1_HOVER_HDA', propellantKg: 209.5 })
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: '6' }))
+  expect(marsScene.setCameraMode).toHaveBeenLastCalledWith('ORBIT')
+  get('.mars-hud .ui-top__return').click()
+  expect(location.hash).toBe('#/home/TW1_HOVER_HDA')
+  get('[role="tab"][data-domain="EARTH_ROCKET"]').click()
+  await vi.waitFor(() => expect(marsScene.dispose).toHaveBeenCalledOnce(), { timeout: 3000 })
+  await vi.waitFor(() => expect(get('.home-lobby').dataset.domain).toBe('EARTH_ROCKET'))
+  expect(document.querySelector('.mars-hud')).toBeNull()
 })
 
 it('月球域懒加载场景，大厅确认布障后直接运行，退出时交还场景所有权', async () => {

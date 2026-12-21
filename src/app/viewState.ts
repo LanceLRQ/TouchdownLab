@@ -1,13 +1,20 @@
 import type { AsteroidProfileId } from '@/core/asteroid/types'
 import { LUNAR_PROFILES, type LunarProfileId } from '@/core/lunar/types'
+import { MARS_PROFILES } from '@/core/mars/tianwen1Spec'
+import type { MarsProfileId } from '@/core/mars/types'
 import type { MissionId } from '@/types'
 import { MISSIONS } from '@/vehicle/missions'
 
 export type AppView = 'HOME' | 'SIMULATION'
 
 export const DEFAULT_LUNAR_MISSION = LUNAR_PROFILES[0]
+export const DEFAULT_MARS_MISSION = 'TW1_FULL_EDL' as const
 export const SKIP_REENTRY_PROFILE = 'CE5_SKIP_REENTRY' as const
-export type RoutedMission = MissionId | AsteroidProfileId | LunarProfileId | typeof SKIP_REENTRY_PROFILE
+export type RoutedMission = MissionId | AsteroidProfileId | LunarProfileId | MarsProfileId | typeof SKIP_REENTRY_PROFILE
+
+export function isMarsProfile(id: string | undefined): id is MarsProfileId {
+  return MARS_PROFILES.some(profile => profile === id)
+}
 
 export function isSkipReentryProfile(id: string | undefined): id is typeof SKIP_REENTRY_PROFILE {
   return id === SKIP_REENTRY_PROFILE
@@ -50,7 +57,7 @@ export function pickRandomHomeMission(storage?: HomeStorage | null, rng = Math.r
 
 export function readViewLocation(hash: string): ViewLocation {
   const [, domainView, profile, extraSegment] = hash.split('/')
-  if (hash.startsWith('#/') && extraSegment === undefined && (isAsteroidProfile(profile) || isLunarProfile(profile) || isSkipReentryProfile(profile)) &&
+  if (hash.startsWith('#/') && extraSegment === undefined && (isAsteroidProfile(profile) || isLunarProfile(profile) || isMarsProfile(profile) || isSkipReentryProfile(profile)) &&
       (domainView === 'home' || domainView === 'mission')) {
     return { view: domainView === 'home' ? 'HOME' : 'SIMULATION', mission: profile, explicitMission: true }
   }
@@ -62,6 +69,6 @@ export function readViewLocation(hash: string): ViewLocation {
 }
 
 export function viewHash(view: AppView, mission: RoutedMission = 'CZ10B_NET_CATCH'): string {
-  if (isAsteroidProfile(mission) || isLunarProfile(mission) || isSkipReentryProfile(mission)) return `#/${view === 'HOME' ? 'home' : 'mission'}/${mission}`
+  if (isAsteroidProfile(mission) || isLunarProfile(mission) || isMarsProfile(mission) || isSkipReentryProfile(mission)) return `#/${view === 'HOME' ? 'home' : 'mission'}/${mission}`
   return view === 'HOME' ? '#home' : `#sim/${mission}`
 }

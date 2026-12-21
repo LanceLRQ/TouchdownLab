@@ -1,0 +1,112 @@
+.mars-hud.skip-hud {
+  --brand: #e47244;
+  --gold: #e47244;
+  --lunar-side-w: min(calc(100vw - 24px), clamp(260px, calc((var(--lunar-side-available) - 188px) / 1.225), 328px));
+}
+
+.mars-hud .lunar-side-panels {
+  left: auto;
+  right: max(16px, var(--safe-right));
+}
+
+.home-lobby[data-stage='prepare'][data-domain='MARS_EDL'] .lobby-scrim { opacity: .9; }
+.home-lobby .lobby-setup.mars-lobby { background-color: rgb(6 11 19 / .48); }
+
+.mars-hud .mars-bar, .mars-hud .mars-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.mars-hud .mars-bar {
+  width: max-content;
+  max-width: calc(100% - var(--hud-inset) - 24px);
+  padding: 7px 10px;
+  pointer-events: auto;
+  border-left-color: var(--brand);
+  font-variant-numeric: tabular-nums;
+}
+.mars-hud .mars-bar .ui-button {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 5px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.mars-bar kbd { border: 1px solid currentColor; border-radius: 3px; padding-inline: 3px; color: inherit; }
+.mars-bar .ui-button--primary kbd { color: inherit; }
+.mars-gates .mars-row:first-child, .mars-site .mars-row { flex-basis: 100%; }
+.mars-site .mars-row { order: 1; }
+.mars-bar [data-dir] { border-radius: 16px; min-width: 32px; }
+.mars-bar .mars-lamp, .mars-bar output { font: 500 12px/1.5 var(--font-mono); }
+.mars-lamp { color: var(--warn); white-space: nowrap; }
+.mars-lamp::before {
+  content: '';
+  display: inline-block;
+  margin-inline: 3px 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 7px currentColor;
+  vertical-align: 2px;
+}
+.mars-lamp[data-safe='true'] { color: var(--ok); }
+.mars-gates > .mars-lamp[data-safe='false'], .mars-drive .mars-lamp, .mars-diagnostic { color: var(--danger); }
+.mars-diagnostic { flex-basis: 100%; font: 500 13px var(--font-display); }
+.mars-result .mars-duel { grid-template-columns: 1fr; gap: 3px; padding-block: 5px; }
+.mars-result .tw2-actions .ui-button { white-space: nowrap; }
+.mars-result .lunar-result-values { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.mars-drive {
+  position: absolute;
+  z-index: 20;
+  left: calc((100% - var(--hud-inset)) / 2);
+  bottom: calc(var(--footer-h) + 10px);
+  transform: translateX(-50%);
+  background: var(--scrim);
+  border: 1px solid var(--hair);
+  border-radius: 10px;
+  backdrop-filter: blur(16px);
+}
+.mars-drive .mars-row button { min-width: 66px; touch-action: none; user-select: none; }
+.mars-drive output { margin-inline: 6px; }
+.mars-hud:has(.tw2-rates[open]) .ui-alarm-toast { bottom: calc(100% + 66px); }
+.mars-hud:has(.tw2-rates[open]) .mars-drive { bottom: calc(var(--footer-h) + 66px); }
+.mars-hud .tw2-rates__more { left: auto; right: 0; }
+
+@media (min-width: 721px) {
+  .mars-hud.skip-hud { --drawer-w: min(520px, 42vw); }
+  .mars-hud:has(.lunar-side-panels:not([hidden])) .mars-bar.lunar-parking-notice {
+    --notice-left: 12px;
+    --hud-inset: 0px;
+    max-width: min(800px, calc(100% - 2 * var(--lunar-side-w) - 52px));
+  }
+  .mars-hud:has(.lunar-side-panels:not([hidden])) .mars-drive { max-width: calc(100% - 2 * var(--lunar-side-w) - 52px); }
+}
+@container topbar (width < 1080px) {
+  .mars-hud .lunar-status .lunar-relay-chip:not([data-blackout='true']) { display: none; }
+  .mars-hud .lunar-status, .mars-hud .tw2-top__mission { gap: 8px; }
+}
+@container topbar (width < 960px) {
+  .mars-hud .tw2-phase-count, .mars-hud .ui-top__return span { display: none; }
+  .mars-hud .lunar-top .lunar-title { letter-spacing: .04em; }
+}
+@container topbar (width < 820px) {
+  .mars-hud .lunar-status .lunar-relay-chip { display: none; }
+}
+@container (max-width: 680px) {
+  .mars-result .lunar-result-values { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .mars-hud .mars-bar { gap: 4px; padding: 5px; }
+  .mars-hud .mars-row { gap: 4px; }
+  .mars-hud .mars-bar .ui-button { padding-inline: 5px; }
+  .mars-bar kbd { display: none; }
+  .mars-hud:has(.mars-bar:not([hidden])) .lunar-side-panels { top: calc(var(--top-controls-top) + 166px); }
+  .mars-hud[data-drawer='open'] .mars-bar { visibility: hidden; }
+}

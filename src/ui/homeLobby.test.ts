@@ -5,6 +5,8 @@ import { resetLocaleForTests, setLocale } from '@/i18n'
 import { defaultSkipReentryConfig } from '@/core/reentry/change5Returner'
 import { defaultLunarSimConfig } from '@/vehicle/change4'
 import type { LunarProfileId, LunarSimConfig } from '@/core/lunar/types'
+import { defaultMarsConfig, MARS_TERRAIN_PRESETS } from '@/core/mars/tianwen1Spec'
+import type { MarsProfileId, MarsSimConfig } from '@/core/mars/types'
 import type { ReadyLobbyDomain } from './homeLobbyDomains'
 import { defaultAsteroidSimConfig } from '@/vehicle/tianwen2'
 import type { AsteroidProfileId, AsteroidSimConfig } from '@/core/asteroid/types'
@@ -21,6 +23,8 @@ function mount(mission: MissionId = 'F9_RTLS') {
     onAsteroidProfileChange: vi.fn<(profile: AsteroidProfileId) => void>(),
     onLunarProfileChange: vi.fn<(profile: LunarProfileId) => void>(),
     onLunarConfigChange: vi.fn<(patch: Partial<LunarSimConfig>) => void>(),
+    onMarsProfileChange: vi.fn<(profile: MarsProfileId) => void>(),
+    onMarsConfigChange: vi.fn<(patch: Partial<MarsSimConfig>) => void>(),
     onAsteroidConfigChange: vi.fn<(patch: Partial<AsteroidSimConfig>) => void>(),
     onMissionChange: vi.fn<(mission: MissionId) => void>(), onConfigChange: vi.fn(),
     onRestoreDefaults: vi.fn(), onLaunch: vi.fn(), onMonteCarlo: vi.fn(), onSolve: vi.fn(),
@@ -504,17 +508,17 @@ it('重型猎鹰整备页禁用蒙特卡洛打靶，切回单箭后恢复可用'
 })
 
 
-it('已上线天体支持漫游焦点、手动激活与双语文本，月球可用且未上线火星仍隐藏', () => {
+it('四个天体支持漫游焦点、手动激活与双语文本', () => {
   const { root, lobby, callbacks } = mount('F9_ASDS')
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('.lobby-domains [role="tab"]')]
-  expect(tabs.map(tab => tab.textContent)).toEqual(['地球8', '小行星1', '月球2'])
-  expect(tabs.map(tab => tab.tabIndex)).toEqual([0, -1, -1])
+  expect(tabs.map(tab => tab.textContent)).toEqual(['地球8', '小行星1', '月球2', '火星1'])
+  expect(tabs.map(tab => tab.tabIndex)).toEqual([0, -1, -1, -1])
   expect(root.querySelector('.lobby-domain[data-domain="LUNAR_LANDING"]')?.getAttribute('data-status')).toBe('ready')
-  expect(root.querySelector('.lobby-domain[data-domain="MARS_EDL"]')).toBeNull()
+  expect(root.querySelector('.lobby-domain[data-domain="MARS_EDL"]')?.getAttribute('data-status')).toBe('ready')
   expect(root.querySelector('.lobby-upcoming-stage')).toBeNull()
   expect(root.querySelector('.lobby-title__sr')?.textContent).toBe('TouchdownLab')
   tabs[0]!.focus()
-  for (const [key, index] of [['ArrowLeft', 2], ['Home', 0], ['End', 2], ['ArrowRight', 0], ['ArrowRight', 1]] as const) {
+  for (const [key, index] of [['ArrowLeft', 3], ['Home', 0], ['End', 3], ['ArrowRight', 0], ['ArrowRight', 1]] as const) {
     press(key, document.activeElement!)
     expect(document.activeElement).toBe(tabs[index])
     expect(tabs.map(tab => tab.tabIndex)).toEqual(tabs.map((_, i) => i === index ? 0 : -1))
@@ -529,11 +533,81 @@ it('已上线天体支持漫游焦点、手动激活与双语文本，月球可�
   cleanups.push(resetLocaleForTests)
   setLocale('en')
   lobby.refreshLocale()
-  expect(tabs.map(tab => tab.textContent)).toEqual(['Earth8', 'Asteroid1', 'Moon2'])
+  expect(tabs.map(tab => tab.textContent)).toEqual(['Earth8', 'Asteroid1', 'Moon2', 'Mars1'])
   expect(root.outerHTML).not.toMatch(/\p{Script=Han}/u)
   tabs[0]!.click()
   expect(root.querySelector('.lobby-profile-seg [aria-pressed="true"]')?.getAttribute('data-profile')).toBe('F9_ASDS')
   expect(root.outerHTML).not.toMatch(/\p{Script=Han}/u)
+})
+
+it('天问一号机库和整备面板同步四个剖面，预览加载后允许直飞或打靶', async () => {
+  const { root, lobby, callbacks } = mount()
+  click(root, '.lobby-domain[data-domain="MARS_EDL"]')
+  expect(callbacks.onDomainChange).toHaveBeenCalledExactlyOnceWith('MARS_EDL')
+  expect(root.style.getPropertyValue('--domain-accent')).toBe('#e47244')
+  lobby.confirm()
+  expect(callbacks.onLaunch).not.toHaveBeenCalled()
+  await lobby.setMarsConfig(defaultMarsConfig())
+  expect(visibleVehicles(root)).toEqual(['TIANWEN1'])
+  expect(currentVehicle(root)?.querySelector('img')?.src).toContain('tianwen1.svg')
+  expect(root.querySelector('.lobby-horizon')?.textContent).toContain('25.066°N · 109.925°E')
+  const panel = root.querySelector<HTMLElement>('.mars-lobby')!
+  const rail = root.querySelector<HTMLElement>('.lobby-profile-seg')!
+  const profiles = ['TW1_FULL_EDL', 'TW1_ORBIT_SEP', 'TW1_CHUTE_TO_LAND', 'TW1_HOVER_HDA'] as const
+  for (const section of [rail, panel]) {
+    expect([...section.querySelectorAll<HTMLElement>('[data-profile]')].map(b => b.dataset.profile)).toEqual(profiles)
+  }
+  expect(rail.querySelector('[aria-pressed="true"]')?.getAttribute('data-profile')).toBe('TW1_FULL_EDL')
+  click(rail, '[data-profile="TW1_ORBIT_SEP"]')
+  expect(callbacks.onMarsProfileChange).toHaveBeenLastCalledWith('TW1_ORBIT_SEP')
+  await lobby.setMarsConfig(defaultMarsConfig({ profile: 'TW1_ORBIT_SEP' }))
+  click(root, '.lobby-rail .lobby-launch-direct')
+  expect(callbacks.onLaunch).toHaveBeenCalledOnce()
+  click(root, '.lobby-rail .lobby-select')
+  expect(panel.hidden).toBe(false)
+  expect(document.activeElement).toBe(panel.querySelector('.lobby-back'))
+  expect(panel.querySelector('[aria-pressed="true"]')?.getAttribute('data-profile')).toBe('TW1_ORBIT_SEP')
+  click(panel, '[data-profile="TW1_HOVER_HDA"]')
+  expect(callbacks.onMarsProfileChange).toHaveBeenLastCalledWith('TW1_HOVER_HDA')
+  await lobby.setMarsConfig(defaultMarsConfig({ profile: 'TW1_HOVER_HDA' }))
+  expect(rail.querySelector('[aria-pressed="true"]')?.getAttribute('data-profile')).toBe('TW1_HOVER_HDA')
+  expect(panel.hidden).toBe(false)
+  const terrain = panel.querySelector<HTMLSelectElement>('[name="terrainPreset"]')!
+  expect([...terrain.options].map(o => o.value)).toEqual(MARS_TERRAIN_PRESETS)
+  terrain.value = 'DUST_STORM'
+  terrain.dispatchEvent(new Event('change'))
+  expect(callbacks.onMarsConfigChange).toHaveBeenLastCalledWith({ terrainPreset: 'DUST_STORM', windSpeedMps: 20, dustOpacity: 1 })
+  for (const [key, value] of Object.entries({ densityScale: 1.2, windSpeedMps: 18, windDirDeg: 270, dustOpacity: .6 })) {
+    const input = panel.querySelector<HTMLInputElement>(`[name="${key}"]`)!
+    input.value = String(value)
+    input.dispatchEvent(new Event('change'))
+    expect(callbacks.onMarsConfigChange).toHaveBeenLastCalledWith({ [key]: value })
+  }
+  for (const key of ['manualEdlGates', 'manualSitePick']) {
+    click(panel, `[name="${key}"]`)
+    expect(callbacks.onMarsConfigChange).toHaveBeenLastCalledWith({ [key]: true })
+  }
+  cleanups.push(resetLocaleForTests)
+  setLocale('en')
+  lobby.refreshLocale()
+  expect(panel.textContent).toContain('Tianwen-1')
+  expect(panel.textContent).toContain('Utopia Planitia')
+  expect(panel.textContent).not.toMatch(/\p{Script=Han}/u)
+  lobby.setLoading(true)
+  click(panel, '.lobby-launch')
+  click(panel, '.lobby-monte-carlo')
+  expect(callbacks.onLaunch).toHaveBeenCalledOnce()
+  expect(callbacks.onMonteCarlo).not.toHaveBeenCalled()
+  lobby.setLoading(false)
+  click(panel, '.lobby-launch')
+  click(panel, '.lobby-monte-carlo')
+  expect(callbacks.onLaunch).toHaveBeenCalledTimes(2)
+  expect(callbacks.onMonteCarlo).toHaveBeenCalledOnce()
+  press('Escape')
+  expect(panel.hidden).toBe(true)
+  expect(document.activeElement).toBe(root.querySelector('.lobby-rail .lobby-select'))
+  await lobby.setMarsConfig(null)
+  expect(root.dataset.domain).toBe('EARTH_ROCKET')
 })
 
 it('天问二号机库可切换 3 个剖面并直飞，整备态独立打开和返回', async () => {

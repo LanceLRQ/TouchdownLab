@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { HOME_VEHICLE_DEFAULT_MISSIONS, pickRandomHomeMission, readViewLocation, viewHash } from './viewState'
+import { DEFAULT_MARS_MISSION, HOME_VEHICLE_DEFAULT_MISSIONS, isMarsProfile, pickRandomHomeMission, readViewLocation, viewHash } from './viewState'
 
 describe('首页与仿真路由', () => {
   it.each(['/', '', '#home', '#home/INVALID', '#unknown/F9_RTLS'])('%s 进入随机首页', hash => {
@@ -16,13 +16,24 @@ describe('首页与仿真路由', () => {
     expect(readViewLocation(hash)).toEqual({ view, mission, explicitMission: true })
   })
 
-  it.each(['TW2_SAMPLING', 'TW2_REHEARSAL_300M', 'TW2_REHEARSAL_REPLAY', 'CE4_ORBITAL_DESCENT', 'CE4_ELLIPTICAL_APPROACH', 'CE4_FULL_DESCENT', 'CE4_HOVER_HDA', 'CE5_FULL_MISSION', 'CE5_ORBITAL_RENDEZVOUS', 'CE5_LUNAR_DESCENT', 'CE5_SURFACE_ASCENT', 'CE5_SKIP_REENTRY'] as const)('两个深空视图保留 %s 剖面', mission => {
+  it.each([
+    'TW2_SAMPLING', 'TW2_REHEARSAL_300M', 'TW2_REHEARSAL_REPLAY', 'CE4_ORBITAL_DESCENT', 'CE4_ELLIPTICAL_APPROACH',
+    'CE4_FULL_DESCENT', 'CE4_HOVER_HDA', 'CE5_FULL_MISSION', 'CE5_ORBITAL_RENDEZVOUS', 'CE5_LUNAR_DESCENT',
+    'CE5_SURFACE_ASCENT', 'CE5_SKIP_REENTRY', 'TW1_FULL_EDL', 'TW1_ORBIT_SEP', 'TW1_CHUTE_TO_LAND', 'TW1_HOVER_HDA',
+  ] as const)('两个深空视图保留 %s 剖面', mission => {
     for (const [view, segment] of [['HOME', 'home'], ['SIMULATION', 'mission']] as const) {
       const hash = `#/${segment}/${mission}`
       expect(viewHash(view, mission)).toBe(hash)
       expect(readViewLocation(hash)).toEqual({ view, mission, explicitMission: true })
     }
     expect(readViewLocation(`#/mission/${mission}/extra`).explicitMission).toBe(false)
+  })
+
+  it('火星默认从完整 EDL 开始，未知 TW1 剖面不进入仿真', () => {
+    expect(DEFAULT_MARS_MISSION).toBe('TW1_FULL_EDL')
+    expect(isMarsProfile(DEFAULT_MARS_MISSION)).toBe(true)
+    expect(isMarsProfile('TW1_UNKNOWN')).toBe(false)
+    expect(readViewLocation('#/mission/TW1_UNKNOWN')).toEqual({ view: 'HOME', explicitMission: false })
   })
 
   it('首页地址统一为 #home，仿真地址保留任务', () => {

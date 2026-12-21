@@ -200,7 +200,6 @@
 }
 .lobby-rail__title { margin: 0; font-size: 18px; font-weight: 700; line-height: 1.25; }
 .lobby-rail__status { color: var(--lobby-meta); font-size: 13px; white-space: nowrap; }
-.home-lobby[data-status='upcoming'] .lobby-rail__status { color: var(--domain-accent); }
 .home-lobby .lobby-rail__close {
   display: grid;
   place-items: center;
@@ -332,7 +331,6 @@
 }
 
 .lobby-rail__actions { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
-.lobby-rail__actions[data-single='true'] { grid-template-columns: minmax(0, 1fr); }
 .home-lobby :is(.lobby-launch-direct, .lobby-select) {
   display: inline-flex;
   justify-content: center;
@@ -385,48 +383,6 @@
 .lobby-horizon__site { color: var(--ink); font-weight: 600; }
 .lobby-horizon__coords { color: #d5deeb; font: 500 13px/1.4 var(--font-mono); }
 .home-lobby[data-stage='prepare'] .lobby-horizon { opacity: 0; visibility: hidden; }
-
-.lobby-upcoming-stage {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  opacity: 0;
-  transition: opacity 360ms var(--ease);
-}
-.lobby-upcoming-stage[data-active='true'] { opacity: 1; }
-.home-lobby[data-active='true'] .lobby-upcoming-stage[data-active='true'] { pointer-events: auto; }
-.lobby-upcoming-stage[data-domain='LUNAR_LANDING'] {
-  background:
-    radial-gradient(ellipse at 70% 67%, #8196b0, #303d58 16%, transparent 46%),
-    linear-gradient(167deg, #030611 10%, #0b1325 57%, #273853 81%);
-}
-.lobby-upcoming-stage[data-domain='LUNAR_LANDING']::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  opacity: .7;
-  background-image:
-    radial-gradient(circle at 26px 35px, #fff 0 .65px, transparent 1px),
-    radial-gradient(circle at 90px 57px, #aabddd 0 .7px, transparent 1.15px),
-    radial-gradient(circle at 134px 128px, #e4edff 0 1px, transparent 1.6px),
-    radial-gradient(circle at 166px 99px, #b9c9e4 0 .6px, transparent 1.05px);
-  background-size: 193px 149px, 173px 167px, 307px 277px, 239px 211px;
-}
-.lobby-upcoming-stage[data-domain='MARS_EDL'] {
-  background:
-    radial-gradient(ellipse at 72% 61%, rgb(233 143 82 / .72), transparent 55%),
-    linear-gradient(171deg, #190f16 6%, #542720 47%, #a95336 73%, #2a1416);
-}
-.lobby-upcoming-stage__terrain { position: absolute; inset: 0; width: 100%; height: 100%; }
-.lobby-upcoming-stage__vehicle {
-  position: absolute;
-  left: 67%;
-  bottom: 22%;
-  width: min(32vh, 27vw, 310px);
-  transform: translateX(-50%);
-  filter: drop-shadow(0 20px 25px rgb(0 0 0 / .57));
-}
-.lobby-upcoming-stage__vehicle svg { display: block; width: 100%; height: auto; }
 
 .lobby-sheet-scrim, .lobby-mobile-dock { display: none; }
 
@@ -965,7 +921,6 @@
     gap: 0;
   }
   .home-lobby .lobby-domain { gap: 4px; padding-inline: 2px; }
-  .lobby-domain[data-status='upcoming'] .lobby-domain__count { display: none; }
   .lobby-domain::after { inset-inline: 6px; }
 
   .lobby-setup {
@@ -1182,7 +1137,6 @@
   }
   .lobby-horizon { text-align: left; }
   .lobby-notice { width: auto; bottom: calc(max(10px, var(--safe-bottom)) + 182px); }
-  .lobby-upcoming-stage__vehicle { left: 55%; bottom: 30%; width: min(49vw, 260px); }
 }
 
 @media (max-width: 360px) {

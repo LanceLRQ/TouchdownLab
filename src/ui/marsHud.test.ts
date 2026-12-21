@@ -1,0 +1,207 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest'
+import { createKeybindings } from '@/app/keybindings'
+import type { MarsProfileId } from '@/core/mars/types'
+import { resetLocaleForTests, setLocale } from '@/i18n'
+import { AutoWarp } from '@/sim/autoWarp'
+import { createMarsSimulation } from '@/sim/marsSimulation'
+import { createMarsHud, MARS_SPEEDS, type MarsHudState } from './marsHud'
+
+let hud: ReturnType<typeof createMarsHud>
+afterEach(() => {
+  hud.dispose()
+  document.body.replaceChildren()
+  resetLocaleForTests()
+})
+
+function mount(profile: MarsProfileId = 'TW1_FULL_EDL') {
+  setLocale('zh')
+  const callbacks = {
+    onHome: vi.fn(), onStep: vi.fn(), onTogglePause: vi.fn(), onSpeed: vi.fn(), onDisclaimer: vi.fn(),
+    autoWarp: { onToggle: vi.fn(), onConfigChange: vi.fn(), onSkipObservation: vi.fn() },
+    onRewind: vi.fn(), onRestart: vi.fn(), onCameraChange: vi.fn(), onResetView: vi.fn(), onSwapCamera: vi.fn(),
+    onToggleQuality: vi.fn(), onTrajectoryVisible: vi.fn(), onHdaOverlayVisible: vi.fn(),
+    onMuted: vi.fn(), onVolume: vi.fn(), onMonteCarlo: vi.fn(), onStartRoverEgress: vi.fn(),
+    onManualMode: vi.fn(), onAvoidance: vi.fn(), onToggleAiHint: vi.fn(), onConfirmManualSite: vi.fn(),
+    onRetryManualSite: vi.fn(), onWatchAiSite: vi.fn(), onDrive: vi.fn(), onSelfie: vi.fn(), onSavePhoto: vi.fn(), onObstacleEditor: vi.fn(),
+    onManualGate: vi.fn(), onPickSite: vi.fn(), onDeferManualSite: vi.fn(),
+    alarms: { add: vi.fn(), toggle: vi.fn(), remove: vi.fn(), restore: vi.fn() },
+  }
+  const viewport = document.createElement('div')
+  hud = createMarsHud(callbacks, createKeybindings(), viewport)
+  document.body.append(hud.element)
+  const flight = createMarsSimulation({ profile })
+  const warp = new AutoWarp(MARS_SPEEDS)
+  const update = (insetMode: MarsHudState['insetMode'] = 'TRIM') => hud.update({ frame: flight.frame, flight, paused: true, fps: 59.8, rate: 1, camera: 'FOLLOW',
+    insetMode, alarms: [], quality: 'high', warp: warp.snapshot })
+  update()
+  const get = <T extends Element = HTMLElement>(selector: string) => hud.element.querySelector<T>(selector)!
+  return { get, flight, update, callbacks, viewport }
+}
+
+it('共享顶栏、11 个轨道任务节点、播放档位和双语黑障状态，区分预览与回退', () => {
+  const { get, flight, update, callbacks } = mount('TW1_ORBIT_SEP')
+  expect(get('.tw2-top.lunar-top .lunar-title').textContent).toBe('TIANWEN-1 · UTOPIA')
+  expect(get('.lunar-relay-chip').textContent).toContain('17.8')
+  expect(get('.tw2-fps').textContent).toBe('60 FPS')
+  expect(get('.lunar-event-arc').querySelectorAll('[data-arc-phase]')).toHaveLength(11)
+  expect(Array.from(get<HTMLSelectElement>('.lunar-playback .tw2-speed').options, o => Number(o.value))).toEqual([.25, .5, 1, 2, 4, 8, 16, 32, 64])
+  const select = () => get('[data-arc-phase=SEPARATION]').dispatchEvent(new MouseEvent('click'))
+  select()
+  expect(get('.ui-arc__popover-details').textContent).toContain('预计')
+  expect(get('.ui-arc__popover-actions').hidden).toBe(true)
+  flight.stepBy(17)
+  update()
+  select()
+  get('.ui-arc__confirm').click()
+  expect(callbacks.onRewind).toHaveBeenCalledWith(15)
+  flight.stepBy(685)
+  update()
+  expect(get('.lunar-relay-chip').dataset.blackout).toBe('true')
+  hud.handleShortcut('toggleDecisionLog')
+  expect(get('.mars-log').querySelectorAll('.skip-decision')).toHaveLength(flight.events.length + flight.decisions.length)
+  setLocale('en')
+  expect(get('.lunar-relay-chip').textContent).toContain('blackout')
+  expect(get('.mars-log').textContent).toContain('iterations')
+  expect(get('.mars-log').textContent).toContain('BLACKOUT_START')
+  expect(get('.tw2-phase').textContent).toBe('Hypersonic entry')
+})
+
+it('侧栏自动切换走廊、机载和避障视图，尊重手动折叠与纯净模式', () => {
+  const { get, flight, update, callbacks } = mount('TW1_CHUTE_TO_LAND')
+  const profile = get<HTMLDetailsElement>('#mars-profile-inset')
+  const radar = get<HTMLDetailsElement>('#mars-hazard-dock')
+  expect(profile.open).toBe(true)
+  expect(radar.open).toBe(false)
+  expect(get('#mars-corridor canvas').getAttribute('aria-label')).toContain('速度')
+  expect(get('.lunar-side-panels').children).toHaveLength(3)
+  for (const name of ['profileInset', 'cameraInset', 'hazardDock']) {
+    const input = get<HTMLInputElement>('[name=' + name + ']')
+    input.click()
+    expect(input.checked).toBe(false)
+    input.click()
+    expect(input.checked).toBe(true)
+  }
+  get('[name=hdaOverlay]').click()
+  expect(callbacks.onHdaOverlayVisible).toHaveBeenCalledWith(false)
+  flight.stepBy(45)
+  update('CHUTE')
+  expect(get('#mars-camera-inset summary').textContent).toContain('降落伞')
+  get('#mars-camera-inset button').click()
+  expect(callbacks.onSwapCamera).toHaveBeenCalledOnce()
+  flight.stepBy(175)
+  update('LCAM')
+  expect(get('#mars-camera-inset summary').textContent).toContain('LCAM')
+  expect(radar.open).toBe(true)
+  expect(get('.lunar-radar__legend').textContent).toContain('背罩禁区')
+  get('#mars-hazard-dock summary').click()
+  update()
+  expect(radar.open).toBe(false)
+  hud.handleShortcut('toggleCleanView')
+  expect(hud.cameraInset.visible).toBe(false)
+  expect(get('.lunar-bottom .lunar-control-rail').hidden).toBe(true)
+  get('.skip-restore').click()
+  expect(hud.cameraInset.visible).toBe(true)
+  expect(radar.open).toBe(false)
+})
+
+it('悬停自动打开雷达，顶部结果横幅沿用月球布局，触地后保留播放与驶离操作', () => {
+  const { get, flight, update, callbacks, viewport } = mount('TW1_HOVER_HDA')
+  const result = get('.lunar-result.mars-result')
+  Object.defineProperties(result, { offsetTop: { value: 66 }, offsetHeight: { value: 110 } })
+  Object.defineProperty(get('.lunar-bottom'), 'offsetHeight', { value: 190 })
+  expect(get<HTMLDetailsElement>('#mars-hazard-dock').open).toBe(true)
+  expect(get('.lunar-event-arc').querySelectorAll('[data-arc-phase]')).toHaveLength(3)
+  flight.stepBy(20)
+  update()
+  expect(get('.lunar-radar__canvas').hidden).toBe(false)
+  expect(get('.lunar-radar__legend').textContent).toContain('LiDAR')
+  flight.stepBy(100)
+  update()
+  expect(viewport.style.inset).toBe('176px 0px 190px 0px')
+  hud.handleShortcut('toggleCleanView')
+  expect(viewport.style.inset).toBe('')
+  hud.handleShortcut('toggleCleanView')
+  expect(viewport.style.inset).toBe('176px 0px 190px 0px')
+  expect(result.parentElement).toBe(hud.element)
+  expect(result.dataset.verdict).toBe('SAFE_TOUCHDOWN')
+  expect(result.querySelectorAll('.tw2-reading')).toHaveLength(6)
+  expect(result.textContent).toContain(flight.state.touchdown!.verticalSpeedMps.toFixed(2))
+  expect(get<HTMLButtonElement>('.lunar-playback button').disabled).toBe(false)
+  get('.mars-result .ui-button--primary').click()
+  expect(callbacks.onStartRoverEgress).toHaveBeenCalledOnce()
+  flight.stepBy(3)
+  update('MAST')
+  expect(get('.mars-result .ui-button--primary').hidden).toBe(true)
+  expect(get('#mars-camera-inset summary').textContent).toContain('桅杆')
+  setLocale('en')
+  expect(result.textContent).toContain('Safe touchdown')
+  flight.rewindTo(13)
+  update()
+  expect(result.hidden).toBe(true)
+  expect(viewport.style.inset).toBe('')
+})
+
+it('工程面板复用参数编辑器，恢复所选剖面的默认值，应用时才重跑，卸载释放订阅', () => {
+  const { get, callbacks, flight } = mount()
+  get('.ui-top__drawer').click()
+  get('#mars-pane-settings-tab').click()
+  get('#mars-pane-settings .tw2-actions button').click()
+  const dialog = get<HTMLDialogElement>('.mars-settings')
+  const change = (name: string, value: string) => {
+    const field = get<HTMLInputElement>('.mars-settings [name=' + name + ']')
+    field.value = value
+    field.dispatchEvent(new Event('change'))
+  }
+  change('profile', 'TW1_HOVER_HDA')
+  change('windSpeedMps', '21')
+  get('.mars-settings .tw2-actions button:last-child').click()
+  get('.mars-settings [name=manualSitePick]').click()
+  expect(flight.config.profile).toBe('TW1_FULL_EDL')
+  get('.mars-settings .ui-button--primary').click()
+  expect(dialog.open).toBe(false)
+  expect(callbacks.onRestart).toHaveBeenCalledWith(expect.objectContaining({
+    profile: 'TW1_HOVER_HDA', windSpeedMps: 5, initialPropellantKg: 209.5, manualSitePick: true,
+  }))
+  const label = get('.ui-top__return')
+  const before = label.textContent
+  hud.dispose()
+  setLocale('en')
+  expect(label.textContent).toBe(before)
+  expect(document.querySelector('.mars-hud')).toBeNull()
+})
+
+it('背罩排斥区优先显示禁区标签并拒绝确认，风险地形允许挑战，撞击后可复盘 AI', () => {
+  const { flight, get, update, callbacks } = mount('TW1_HOVER_HDA')
+  flight.setManualSitePick(true)
+  flight.stepBy(25)
+  const { x, y } = flight.state.positionEnu
+  flight.state.backshellExclusion = { x, y, radiusM: 2 }
+  flight.setManualSitePreview(x, y)
+  update()
+  const confirm = get<HTMLButtonElement>('.mars-site .ui-button--primary')
+  const badge = get('.mars-site .lunar-verdict')
+  expect(badge.textContent).toContain('背罩坠落禁区')
+  expect(confirm.disabled).toBe(true)
+  expect(flight.confirmManualSite()).toBe(false)
+  setLocale('en')
+  expect(badge.textContent).toContain('In Backshell Exclusion Zone')
+  flight.setManualSitePreview(x + 60, y)
+  update()
+  expect(confirm.disabled).toBe(true)
+  flight.state.backshellExclusion = undefined
+  const map = flight.state.hazardMap!
+  const rock = map.roughnessM.indexOf(Math.max(...map.roughnessM))
+  flight.setManualSitePreview(map.originX + (rock % map.width) * map.spacingM,
+    map.originY + Math.floor(rock / map.width) * map.spacingM)
+  update()
+  expect(confirm.disabled).toBe(false)
+  expect(flight.confirmManualSite()).toBe(true)
+  flight.stepBy(100)
+  update()
+  expect(flight.outcome).not.toBe('SAFE_TOUCHDOWN')
+  expect(get('.mars-duel').hidden).toBe(false)
+  expect(get('.mars-duel').textContent).toContain('AI wins')
+  get('.mars-result .tw2-actions button:nth-child(2)').click()
+  expect(callbacks.onRetryManualSite).toHaveBeenCalledOnce()
+})
