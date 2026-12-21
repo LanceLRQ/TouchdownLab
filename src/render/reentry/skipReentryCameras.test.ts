@@ -2,7 +2,8 @@
 import * as THREE from 'three'
 import { expect, it } from 'vitest'
 import { EARTH } from '@/core/constants'
-import { SIZIWANG_LZ } from '@/core/reentry/change5Returner'
+import { defaultSkipReentryConfig, SIZIWANG_LZ } from '@/core/reentry/change5Returner'
+import { createSkipReentrySimulation } from '@/sim/skipReentrySimulation'
 import { enuToThreeVector3 } from '../adapters'
 import { Change5ReturnerModel } from './change5ReturnerModel'
 import { SkipReentryCameraRig } from './skipReentryCameras'
@@ -57,6 +58,31 @@ it('机体 -Z 映射为模型 -Y，大底迎风 19°，迎风镜头在前，跟�
   expect(plasma.dot(flow)).toBeGreaterThan(0)
   expect(plasma.length()).toBeLessThan(follow.length())
   model.dispose()
+})
+
+it.each([0, 10])('风速 %i m/s，垂降至减速伞充满期间舱体与迎风镜头不翻转', windSpeedMps => {
+  const sim = createSkipReentrySimulation(defaultSkipReentryConfig({ windSpeedMps }))
+  const rig = new SkipReentryCameraRig()
+  rig.setMode('PLASMA')
+  sim.stepBy(sim.estimatedSchedule.drogueS - 25)
+  const first = sim.renderFrame()
+  const body = new THREE.Quaternion().copy(first.attitudeEnu)
+  const attitude = new THREE.Quaternion()
+  const view = rig.update(first, 0).quaternion.clone()
+  let maxBody = 0, maxView = 0
+  for (let i = 0; i < 1600; i++) {
+    sim.stepBy(.02)
+    const current = sim.renderFrame()
+    const next = rig.update(current, .02).quaternion
+    maxView = Math.max(maxView, view.angleTo(next))
+    maxBody = Math.max(maxBody, body.angleTo(attitude.copy(current.attitudeEnu)))
+    view.copy(next)
+    body.copy(attitude)
+  }
+  expect(sim.state.drogueInflation).toBe(1)
+  expect(maxBody).toBeLessThan(THREE.MathUtils.degToRad(1))
+  expect(maxView).toBeLessThan(THREE.MathUtils.degToRad(1))
+  rig.dispose()
 })
 
 it('伞绳竖直、主伞不出画、伞载相机位于伞下，地面站固定追焦', () => {

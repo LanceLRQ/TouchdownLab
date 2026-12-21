@@ -83,7 +83,8 @@ export class SkipReentryCameraRig {
     radial.subVectors(focus, earth).normalize()
     camera.up.copy(radial)
     enuToThreeVector3(frame.airflowDirectionEnu, flow)
-    side.crossVectors(flow, radial).normalize()
+    if (frame.descentRightEnu) enuToThreeVector3(frame.descentRightEnu, side)
+    else side.crossVectors(flow, radial).normalize()
     const zoom = Math.exp(offset.zoom)
     const fit = Math.max(1, 1 / camera.aspect)
     let distance: number

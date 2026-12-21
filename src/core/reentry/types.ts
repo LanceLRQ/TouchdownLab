@@ -121,6 +121,10 @@ export interface SkipReentryRenderFrame extends SkipReentryTelemetrySample {
   /** 由返回器指向相对气流上游的单位矢量。 */
   airflowDirectionEci: Vec3
   airflowDirectionEnu: Vec3
+  /** 垂降时保留最后可靠的横向参考，供机体和镜头共用。 */
+  descentRightEnu?: Vec3
+  /** 从伞舱盖分离起算的秒数，分离前为零。 */
+  deploymentS: number
   charProgress: number
   coverSeparated: boolean
   orbiter: SkipReentryOrbiterState | null

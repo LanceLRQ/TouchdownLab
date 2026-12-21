@@ -57,7 +57,6 @@ export class Change5ReturnerModel {
     rings: 1, seamColumns: 12 }), metalness: .82, roughness: .86 })
   private readonly cold = new THREE.Color(0x77797d)
   private readonly burnt = new THREE.Color(0x1c1512)
-  private coverTime?: number
   private disposed = false
 
   constructor() {
@@ -234,9 +233,7 @@ export class Change5ReturnerModel {
       jet.visible = !frame.coverSeparated && power > .01 && (i % 2 === 0) === (bankRateDegS > 0) && pulse > -.6
       jet.scale.y = .18 * power * (1 + .38 * pulse)
     })
-    if (!frame.coverSeparated || t < (this.coverTime ?? t)) this.coverTime = undefined
-    else this.coverTime ??= t
-    const age = t - (this.coverTime ?? t)
+    const age = frame.deploymentS
     cover.visible = age < 25 && frame.mainInflation === 0
     cover.position.set(age * 2.3, .54 + 2 * age + 3 * Math.sqrt(age), Math.sin(age * 2) * .65)
     cover.rotation.z = .28 * Math.sin(age * 2)

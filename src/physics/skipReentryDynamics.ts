@@ -180,16 +180,18 @@ export function stepSkipReentryDynamics(state: SkipDynamicsState, config: SkipRe
 }
 
 /** 机体 +Z 指向舱盖，+X 对准升力平面。伞绳张紧后转为阻尼摆。 */
-export function skipEntryAttitude(state: SkipDynamicsState, data: SkipFlightData, deploymentS: number): Quat {
+export function skipEntryAttitude(state: SkipDynamicsState, data: SkipFlightData, deploymentS: number,
+  descentRight?: Vec3): Quat {
   const aft = V.negate(V.normalize(data.air))
   const base = Q.fromVectors({ x: 0, y: 0, z: 1 }, aft)
-  const up = Q.rotateInverse(base, data.up)
+  const up = Q.rotateInverse(base, descentRight ? V.cross(descentRight, data.air) : data.up)
   const roll = Math.atan2(up.y, up.x) - state.bankDeg * DEG
   const trim = spec.trimAoaDeg * DEG
   const aligned = Q.multiply(base, Q.fromEuler(roll, trim, 0))
   if (state.coverSeparated) {
     const swing = 0.12 * Math.sin(1.4 * deploymentS) * Math.exp(-deploymentS / 12)
-    const hanging = Q.multiply(Q.fromVectors({ x: 0, y: 0, z: 1 }, data.up), Q.fromEuler(0, swing, 0))
+    const upright = Q.multiply(Q.fromVectors(aft, data.up), base)
+    const hanging = Q.multiply(upright, Q.fromEuler(roll, swing, 0))
     return Q.slerp(aligned, hanging, smoothstep(0, 2, deploymentS))
   }
   if (state.entryTimeS > 15 && state.t < state.entryTimeS) {

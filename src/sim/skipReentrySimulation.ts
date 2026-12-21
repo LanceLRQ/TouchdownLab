@@ -1,3 +1,4 @@
+import type { Vec3 } from '@/types'
 import { EARTH } from '@/core/constants'
 import { DEG, Q, RAD, V } from '@/core/math'
 import { CHANGE5_RETURNER_SPEC as spec, SIZIWANG_LZ as site, defaultSkipReentryConfig } from '@/core/reentry/change5Returner'
@@ -47,6 +48,7 @@ export function createSkipReentrySimulation(config: SkipReentryConfig) {
   let command: ReturnType<typeof guide> | undefined
   let predictedProfile: readonly SkipReentryPredictionPoint[] | undefined
   let gLoad = 0, coverTimeS = 0
+  let descentRight: Vec3 | undefined
   let orbiter = { r: state.r, v: state.v }
   let thrustN = 0, orbiterTime = 0
 
@@ -119,6 +121,10 @@ export function createSkipReentrySimulation(config: SkipReentryConfig) {
       state.phase = 'DROGUE_DESCENT'
       event('COVER_SEPARATION', '伞舱盖分离', 'Chute cover separation')
       event('DROGUE_DEPLOY', '减速伞展开', 'Drogue deployment')
+    }
+    // 距垂直不足 3° 时水平气流将趋于零，按仿真步锁定方位，避免依赖渲染帧率。
+    if (!descentRight && (state.coverSeparated || data.verticalSpeedMps < -Math.cos(3 * DEG) * data.airSpeedMps)) {
+      descentRight = V.normalize(V.cross(previous.air, previous.up))
     }
     if (state.phase === 'DROGUE_DESCENT' && next.parachute.stages[0].status === 'CUT') {
       state.phase = 'MAIN_CHUTE_DESCENT'
@@ -226,7 +232,8 @@ export function createSkipReentrySimulation(config: SkipReentryConfig) {
   }
 
   function renderFrame(): SkipReentryRenderFrame {
-    const attitudeEci = skipEntryAttitude(state, data, state.t - coverTimeS)
+    const deploymentS = state.coverSeparated ? state.t - coverTimeS : 0
+    const attitudeEci = skipEntryAttitude(state, data, deploymentS, descentRight)
     const airflowDirectionEci = V.normalize(data.air)
     const enuToEci = Q.fromEuler(site.longitude * DEG + EARTH.rotationRate * state.t + Math.PI / 2, 0, Math.PI / 2 - site.latitude * DEG)
     const current = sample()
@@ -243,8 +250,9 @@ export function createSkipReentrySimulation(config: SkipReentryConfig) {
       velocityEnu: eciVectorToEnu(airRelativeVelocity(state.r, state.v, V.zero()), site, state.t),
       attitudeEci, attitudeEnu: Q.multiply(Q.conjugate(enuToEci), attitudeEci),
       airflowDirectionEci, airflowDirectionEnu: eciVectorToEnu(airflowDirectionEci, site, state.t),
+      descentRightEnu: descentRight && eciVectorToEnu(descentRight, site, state.t),
       charProgress: Math.min(1, state.heatLoadJpm2 / spec.maxHeatLoadJpm2),
-      coverSeparated: state.coverSeparated, orbiter: orbiterState(), predictedProfile: predictedProfile ?? [],
+      coverSeparated: state.coverSeparated, deploymentS, orbiter: orbiterState(), predictedProfile: predictedProfile ?? [],
       nominalProfile: referenceFlight(config.startMode).profile, outcome,
       extrema: { ...extrema, blackoutSegments: extrema.blackoutSegments.map(segment => ({ ...segment })) },
     }

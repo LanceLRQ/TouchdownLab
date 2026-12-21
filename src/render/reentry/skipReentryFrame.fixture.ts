@@ -11,7 +11,7 @@ export function frame(values: Partial<SkipReentryRenderFrame> = {}): SkipReentry
     distanceToTargetKm: 0, downrangeKm: 0, latDeg: 42.3, lonDeg: 111.3, speedMps: 9300,
     verticalSpeedMps: -60, airSpeedMps: 9300, dynamicPressurePa: 7200, mach: 29, gLoad: 4,
     heatFluxWpm2: 1500000, wallTemperatureK: 2500, heatLoadJpm2: 2e8, blackout: true, charProgress: .4,
-    drogueInflation: 0, mainInflation: 0, coverSeparated: false, orbiter: null, outcome: null,
+    drogueInflation: 0, mainInflation: 0, coverSeparated: false, deploymentS: 0, orbiter: null, outcome: null,
     predictedProfile: [], nominalProfile: [],
     extrema: { firstDipAltM: 0, skipApogeeAltM: 0, firstPeakG: 0, secondPeakG: 0, peakGLoad: 0,
       peakHeatFluxWpm2: 0, blackoutSegments: [] },
