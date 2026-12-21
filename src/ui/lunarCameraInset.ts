@@ -4,19 +4,15 @@ import { bi } from '@/i18n'
 import { dockingProjection, LUNAR_LENS_LIMITS, type LunarCameraMode } from '@/render/lunar/lunarCameras'
 import type { LunarInsetCameraMode, LunarOrbitInsetAngles } from '@/render/lunar/lunarSceneController'
 import { broadcastButton as button, numberText } from './broadcastUi'
-import { ChevronDown, createIcon, Maximize2 } from './icons'
-import { bindLocale, el, setText } from './localizedDom'
+import { createBroadcastCameraInset } from './broadcastCameraInset'
+import { bindLocale, setText } from './localizedDom'
 
 const INITIAL_ANGLES = { azimuth: 0, elevation: 0, zoom: 1 }
 const ORBIT_ANGLES = { azimuth: -.48, elevation: .28, zoom: 1 }
 
 export function createLunarCameraInset(onSwapCamera: (next: LunarCameraMode) => LunarCameraMode) {
-  const element = el('details', 'tw2-pip lunar-camera-inset')
-  const summary = el('summary', 'tw2-pip__summary')
-  summary.append(el('span', undefined, ['画中画相机', 'PiP camera']), createIcon(ChevronDown, { size: 13 }))
-  const modes = el('div', 'lunar-camera-inset__modes')
-  modes.setAttribute('role', 'group')
-  bindLocale(modes, ['相机模式', 'Camera mode'], 'aria-label')
+  const inset = createBroadcastCameraInset(swapCamera)
+  const { element, modes, canvas, overlay, caption, swap } = inset
   const pad = button(['着陆器回望', 'Pad view'], () => select('PAD_LOOKBACK'))
   pad.hidden = true
   const optical = button(['光学靶标', 'Target'], () => select('DOCKING_OPTICAL'))
@@ -24,33 +20,17 @@ export function createLunarCameraInset(onSwapCamera: (next: LunarCameraMode) => 
   const lcam = button(['机载下视 LCAM', 'LCAM'], () => select('LCAM'))
   const moon = button(['3D 环月', '3D Moon'], () => select('ORBIT_3D'))
   const cameras = [['LCAM', lcam], ['PAD_LOOKBACK', pad], ['DOCKING_OPTICAL', optical], ['ORBIT_3D', moon]] as const
-  const swap = button(['与主画面互换', 'Swap with main view'], () => {
+  function swapCamera() {
     const previous = onSwapCamera(mode === 'ORBIT_3D' ? 'ORBIT' : mode)
     const preferred = previous === 'ORBIT' ? 'ORBIT_3D' : previous
     const available = cameras.filter(([, item]) => !item.hidden && !item.disabled).map(([name]) => name)
     const next = available.find(name => name === preferred) ?? available.find(name => name !== mode)
     if (next && next !== mode) select(next)
-  }, Maximize2, true)
+  }
   for (const [name, item] of cameras) {
     item.dataset.mode = name
-    modes.append(item)
+    modes.insertBefore(item, swap)
   }
-  modes.append(swap)
-  const canvas = el('canvas')
-  canvas.width = 288
-  canvas.height = 180
-  const overlay = el('canvas', 'lunar-optical-overlay')
-  overlay.width = canvas.width
-  overlay.height = canvas.height
-  overlay.hidden = true
-  const image = el('div', 'lunar-camera-inset__image')
-  image.append(canvas, overlay)
-  const caption = el('span', 'lunar-camera-inset__caption')
-  element.append(summary, modes, image, caption)
-
-  let intersecting = typeof IntersectionObserver === 'undefined'
-  const observer = intersecting ? undefined : new IntersectionObserver(([entry]) => { intersecting = entry.isIntersecting })
-  observer?.observe(canvas)
   const angles: LunarOrbitInsetAngles = { ...INITIAL_ANGLES }
   let mode: LunarInsetCameraMode = 'LCAM'
   let altitude = 0
@@ -115,7 +95,7 @@ export function createLunarCameraInset(onSwapCamera: (next: LunarCameraMode) => 
   return {
     element, canvas, angles,
     get mode() { return mode },
-    get visible() { return element.open && !element.hidden && intersecting },
+    get visible() { return inset.visible },
     drawOptical(rv: LunarRendezvous) {
       if (mode === 'DOCKING_OPTICAL') drawOptical(overlay, rv, angles.zoom ?? 1, angles.azimuth, angles.elevation)
     },
@@ -139,7 +119,7 @@ export function createLunarCameraInset(onSwapCamera: (next: LunarCameraMode) => 
       if (!orbital && mode !== 'LCAM') select('LCAM')
       else label()
     },
-    dispose() { observer?.disconnect() },
+    dispose: inset.dispose,
   }
 }
 

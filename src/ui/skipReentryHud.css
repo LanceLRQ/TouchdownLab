@@ -20,7 +20,7 @@
   opacity: 0;
 }
 .skip-hud .skip-restore:is(:hover, :focus-visible) { opacity: 1; }
-.skip-hud:has(.skip-result:not([hidden])) .lunar-side-panels {
+.skip-hud:has(.lunar-result:not([hidden])) .lunar-side-panels {
   top: calc(var(--top-controls-top) + var(--skip-result-h, 100px) + 12px);
 }
 .skip-profile-inset .skip-tabs, .skip-scale, .skip-summary, .skip-legend { display: flex; align-items: center; gap: 4px; }

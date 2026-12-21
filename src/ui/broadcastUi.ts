@@ -1,6 +1,7 @@
 import { formatClock } from '@/core/missionClock'
 import type { BilingualText } from '@/i18n'
-import { createIcon } from './icons'
+import { createIcon, Volume2, VolumeX } from './icons'
+import { attachTooltip } from './tooltip'
 import { bindLocale, el } from './localizedDom'
 
 export function clockText(t: number) {
@@ -12,6 +13,17 @@ export function numberText(value: number, digits: number) {
   if (!Number.isFinite(value)) return '—'
   const normalized = Math.abs(value) < 0.5 * 10 ** -digits ? 0 : value
   return normalized.toFixed(digits)
+}
+
+// 结算时让主画面和分屏都落在卡片与底栏之间，沿用主程序的视口尺寸监听。
+export function createResultViewportFit(viewport: HTMLElement | undefined, element: HTMLElement, result: HTMLElement,
+  drawer: HTMLElement, footer: HTMLElement, compact?: MediaQueryList) {
+  return () => {
+    if (!viewport) return
+    const visible = !element.hidden && !result.hidden && result.offsetHeight && !(compact?.matches && !drawer.hidden)
+    viewport.style.inset = visible
+      ? `${result.offsetTop + result.offsetHeight}px ${drawer.offsetWidth}px ${footer.offsetHeight}px 0px` : ''
+  }
 }
 
 export function broadcastButton(label: BilingualText, action: () => void,
@@ -77,4 +89,66 @@ export function canvasSurface(canvas: HTMLCanvasElement, fallbackHeight: number)
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
   ctx.clearRect(0, 0, width, height)
   return { ctx, width, height }
+}
+
+export function createBroadcastSounds(callbacks: { onMuted(muted: boolean): void; onVolume(volume: number): void }) {
+  let muted = false
+  const sounds = [0, 1].map(() => {
+    const group = el('div', 'lunar-sound')
+    const mute = broadcastButton(['静音', 'Mute'], () => {
+      muted = !muted
+      for (const sound of sounds) {
+        sound.mute.setAttribute('aria-pressed', String(muted))
+        sound.mute.replaceChildren(createIcon(muted ? VolumeX : Volume2))
+      }
+      callbacks.onMuted(muted)
+    }, Volume2, true)
+    mute.setAttribute('aria-pressed', 'false')
+    attachTooltip(mute, ['静音', 'Mute'], { shortcut: 'M' })
+    const volume = el('input')
+    Object.assign(volume, { type: 'range', min: 0, max: 1, step: .01, value: .7 })
+    bindLocale(volume, ['音量', 'Volume'], 'aria-label')
+    volume.oninput = () => {
+      for (const sound of sounds) sound.volume.value = volume.value
+      callbacks.onVolume(volume.valueAsNumber)
+    }
+    group.append(mute, volume)
+    return { group, mute, volume }
+  })
+  return sounds
+}
+
+export function createBroadcastTabs(labels: readonly BilingualText[], panels: HTMLElement[], select: (index: number) => void) {
+  const bar = el('div', 'skip-tabs')
+  bar.setAttribute('role', 'tablist')
+  const tabs = labels.map((label, i) => {
+    const tab = broadcastButton(label, () => {
+      tabs.forEach((item, j) => {
+        item.tabIndex = i === j ? 0 : -1
+        item.setAttribute('aria-selected', String(i === j))
+        panels[j].hidden = i !== j
+      })
+      select(i)
+    })
+    tab.id = panels[i].id + '-tab'
+    tab.setAttribute('role', 'tab')
+    tab.setAttribute('aria-controls', panels[i].id)
+    panels[i].setAttribute('role', 'tabpanel')
+    panels[i].setAttribute('aria-labelledby', tab.id)
+    tab.tabIndex = i === 0 ? 0 : -1
+    tab.setAttribute('aria-selected', String(i === 0))
+    panels[i].hidden = i !== 0
+    tab.onkeydown = event => {
+      const index = ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key)
+      if (index < 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      const next = tabs[[(i + tabs.length - 1) % tabs.length, (i + 1) % tabs.length, 0, tabs.length - 1][index]]
+      next.focus()
+      next.click()
+    }
+    bar.append(tab)
+    return tab
+  })
+  return bar
 }

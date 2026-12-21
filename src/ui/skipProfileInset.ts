@@ -4,7 +4,7 @@ import type {
   SkipReentryStartMode, SkipReentryTelemetrySample as Sample,
 } from '@/core/reentry/types'
 import { bi, type BilingualText } from '@/i18n'
-import { broadcastButton as button, clockText, numberText, svg } from './broadcastUi'
+import { broadcastButton as button, createBroadcastTabs, clockText, numberText, svg } from './broadcastUi'
 import { ChevronDown, createIcon } from './icons'
 import { bindLocale, el, setText } from './localizedDom'
 import './asteroidCompareDock.css'
@@ -72,41 +72,6 @@ export const corridor = [
   { color: '#ff816e', edge: 0, points: [[0, 0], [2, 16], [5, 33], [8, 45], [10, 51], [11.5, 58]] },
   { color: '#659dff', edge: 150, points: [[0, 30], [2, 56], [5, 85], [7, 135], [9, 143], [11.5, 127]] },
 ] as const
-
-export function createSkipTabs(labels: readonly BilingualText[], panels: HTMLElement[], select: (index: number) => void) {
-  const bar = el('div', 'skip-tabs')
-  bar.setAttribute('role', 'tablist')
-  const tabs = labels.map((label, i) => {
-    const tab = button(label, () => {
-      tabs.forEach((item, j) => {
-        item.tabIndex = i === j ? 0 : -1
-        item.setAttribute('aria-selected', String(i === j))
-        panels[j].hidden = i !== j
-      })
-      select(i)
-    })
-    tab.id = panels[i].id + '-tab'
-    tab.setAttribute('role', 'tab')
-    tab.setAttribute('aria-controls', panels[i].id)
-    panels[i].setAttribute('role', 'tabpanel')
-    panels[i].setAttribute('aria-labelledby', tab.id)
-    tab.tabIndex = i === 0 ? 0 : -1
-    tab.setAttribute('aria-selected', String(i === 0))
-    panels[i].hidden = i !== 0
-    tab.onkeydown = event => {
-      const index = ['ArrowLeft', 'ArrowRight', 'Home', 'End'].indexOf(event.key)
-      if (index < 0) return
-      event.preventDefault()
-      event.stopPropagation()
-      const next = tabs[[(i + tabs.length - 1) % tabs.length, (i + 1) % tabs.length, 0, tabs.length - 1][index]]
-      next.focus()
-      next.click()
-    }
-    bar.append(tab)
-    return tab
-  })
-  return bar
-}
 
 function label(x: number, y: number, text: string, fill = '#a5b9d0', anchor = 'start') {
   const node = svg('text', { x, y, fill, 'text-anchor': anchor })
@@ -262,7 +227,7 @@ export function createSkipProfileInset() {
   let lowest = Infinity
   let latest: { frame: Frame; samples: readonly Sample[]; events: readonly SkipReentryEvent[]; mode: SkipReentryStartMode } | undefined
   const titles: readonly BilingualText[] = [['高度-时间', 'Altitude–Time'], ['航迹 / 走廊', 'Track / H–V'], ['地月总览', 'Cislunar']] as const
-  const tabs = createSkipTabs(titles, panels, i => { tab = i; draw() })
+  const tabs = createBroadcastTabs(titles, panels, i => { tab = i; draw() })
   bindLocale(tabs, ['再入视图', 'Entry views'], 'aria-label')
   const focus = button(['再入聚焦 0–150 km', 'Entry 0–150 km'], () => { manual = 'focus'; draw() })
   const full = button(['全程 0–5,000 km', 'Full 0–5,000 km'], () => { manual = 'full'; draw() })

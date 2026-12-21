@@ -11,15 +11,15 @@ import { createAlarmToast, type AutoWarpCallbacks } from './autoWarpControls'
 import { createBroadcastEventArc, type BroadcastEvent } from './broadcastEventArc'
 import { createBroadcastHeader } from './broadcastHeader'
 import { createBroadcastPlayback } from './broadcastPlayback'
-import { broadcastButton as button, clockText, numberText, reading } from './broadcastUi'
+import { broadcastButton as button, createBroadcastSounds, createBroadcastTabs, clockText, numberText, reading } from './broadcastUi'
 import { createHudVisibility } from './hudVisibility'
 import {
   ChevronDown, ChevronUp, createIcon, Crosshair, Eye, FileText, Moon, PanelLeft,
-  SlidersHorizontal, Sparkles, Volume2, VolumeX, X,
+  SlidersHorizontal, Sparkles, X,
 } from './icons'
 import { createInfoModal } from './infoModal'
 import { bindLocale, el, refreshLocalized, setText } from './localizedDom'
-import { createSkipProfileInset, createSkipTabs } from './skipProfileInset'
+import { createSkipProfileInset } from './skipProfileInset'
 import { createLunarControlHud } from './lunarControlHud'
 import { createSkipInstruments } from './skipReentryInstruments'
 import { attachTooltip } from './tooltip'
@@ -140,7 +140,7 @@ export function createSkipReentryHud(callbacks: SkipReentryHudCallbacks, binding
   const name: BilingualText = ['嫦娥五号 · 跳跃再入', 'Chang’e-5 · Skip Reentry']
   bindLocale(element, name, 'aria-label')
   let state: SkipReentryHudState | undefined
-  let camera = 0, muted = false, tab = 0
+  let camera = 0, tab = 0
   const listeners = new AbortController()
   const { signal } = listeners
   const singlePanel = window.matchMedia?.('(max-width: 980px)')
@@ -182,28 +182,7 @@ export function createSkipReentryHud(callbacks: SkipReentryHudCallbacks, binding
   attachTooltip(guidanceCheck.parentElement!, ['制导遥测', 'Guidance telemetry'], { shortcut: 'G' })
   bindLocale(visibility.menu.querySelector('[name=trajectory]')!.nextElementSibling!, ['三维轨迹', '3D trajectory'])
 
-  const sounds = [0, 1].map(() => {
-    const group = el('div', 'lunar-sound')
-    const mute = button(['静音', 'Mute'], () => {
-      muted = !muted
-      for (const sound of sounds) {
-        sound.mute.setAttribute('aria-pressed', String(muted))
-        sound.mute.replaceChildren(createIcon(muted ? VolumeX : Volume2))
-      }
-      callbacks.onMuted(muted)
-    }, Volume2, true)
-    mute.setAttribute('aria-pressed', 'false')
-    attachTooltip(mute, ['静音', 'Mute'], { shortcut: 'M' })
-    const volume = el('input')
-    Object.assign(volume, { type: 'range', min: 0, max: 1, step: .01, value: .7 })
-    bindLocale(volume, ['音量', 'Volume'], 'aria-label')
-    volume.oninput = () => {
-      for (const sound of sounds) sound.volume.value = volume.value
-      callbacks.onVolume(volume.valueAsNumber)
-    }
-    group.append(mute, volume)
-    return { group, mute, volume }
-  })
+  const sounds = createBroadcastSounds(callbacks)
   const params = createInfoModal('skip-settings', ['参数配置', 'Parameters'], ['再入参数', 'Entry parameters'])
   let draft: SkipReentryConfig
   const editor = createSkipReentryParamEditor(patch => { draft = { ...draft, ...patch }; editor.update(draft) })
@@ -353,7 +332,7 @@ export function createSkipReentryHud(callbacks: SkipReentryHudCallbacks, binding
     panel.tabIndex = 0
     return panel
   })
-  const drawerTabs = createSkipTabs([['再入姿控', 'Attitude'], ['NPC 制导', 'NPC'], ['飞行图表', 'Charts'], ['运行设置', 'Settings']],
+  const drawerTabs = createBroadcastTabs([['再入姿控', 'Attitude'], ['NPC 制导', 'NPC'], ['飞行图表', 'Charts'], ['运行设置', 'Settings']],
     panes, i => { tab = i; refresh() })
   drawerTabs.classList.add('ui-drawer__tabs', 'lunar-tabs')
   bindLocale(drawerTabs, ['工程数据', 'Engineering data'], 'aria-label')

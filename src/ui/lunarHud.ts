@@ -9,7 +9,7 @@ import type { TimelineAlarm } from '@/sim/alarmClock'
 import type { AutoWarpSnapshot } from '@/sim/autoWarp'
 import { LUNAR_OUTCOME_LABELS, lunarPhaseLabel, lunarMotion, type LunarSimulation } from '@/sim/lunarSimulation'
 import { LUNAR_RATES } from '@/sim/lunarWarp'
-import { broadcastButton as button, clockText, reading, numberText } from './broadcastUi'
+import { broadcastButton as button, clockText, createResultViewportFit, reading, numberText } from './broadcastUi'
 import { bindLocale, el, refreshLocalized, setText } from './localizedDom'
 import { createIcon, ChevronDown, ChevronUp, Crosshair, FileText, PanelLeft,
   SlidersHorizontal, Sparkles, X } from './icons'
@@ -499,13 +499,7 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   element.append(header, parking, siteNotice, sampling, phasing, dockingHud.reticle, dockingHud.panel, dockingHud.pad,
     sidePanels, footer, guidance.element, control.element, drawer.element, result, cleanControls,
     visibility.hint, ...dialogs.map(dialog => dialog.element))
-  // 结算时让主画面和分屏都落在卡片与底栏之间，沿用主程序的视口尺寸监听。
-  function fitResultViewport() {
-    if (!viewport) return
-    const visible = !element.hidden && !result.hidden && result.offsetHeight && !(compact?.matches && !drawer.element.hidden)
-    viewport.style.inset = visible
-      ? `${result.offsetTop + result.offsetHeight}px ${drawer.element.offsetWidth}px ${footer.offsetHeight}px 0px` : ''
-  }
+  const fitResultViewport = createResultViewportFit(viewport, element, result, drawer.element, footer, compact)
   let lastFooterHeight = 0
   function syncFooterHeight(triggerRefresh = false) {
     if (element.hidden) return
