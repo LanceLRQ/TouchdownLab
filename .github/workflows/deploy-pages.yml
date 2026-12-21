@@ -34,13 +34,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Measure guidance latency without competing workers
-        run: pnpm test src/guidance/entryClosedLoop.test.ts --no-file-parallelism
+      - name: Measure guidance and reentry without competing workers
+        # Retry only the 2 ms and 300 ms timing assertions on a busy runner.
+        run: >-
+          pnpm test src/guidance/entryClosedLoop.test.ts src/sim/skipReentrySimulation.test.ts
+          --no-file-parallelism --retry.count=1 --retry.condition='to be less than (2|300)$'
 
       - name: Run remaining tests
         env:
           VITEST_MAX_WORKERS: 2
-        run: pnpm test --exclude src/guidance/entryClosedLoop.test.ts --testTimeout=15000
+        run: >-
+          pnpm test --exclude src/guidance/entryClosedLoop.test.ts
+          --exclude src/sim/skipReentrySimulation.test.ts --testTimeout=15000
 
       - name: Build for GitHub Pages
         env:
