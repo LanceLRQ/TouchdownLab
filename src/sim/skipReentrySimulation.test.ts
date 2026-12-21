@@ -87,6 +87,21 @@ describe.each(['SEPARATION_5000KM', 'ENTRY_120KM'] as const)('%s 标称闭环', 
   })
 })
 
+it('滚转推力区分加速、匀速和反向制动，开伞后关机', () => {
+  const sim = createSkipReentrySimulation({ ...config, startMode: 'ENTRY_120KM' })
+  sim.stepBy(15.1)
+  expect(sim.renderFrame().rcsThrottle).toBeCloseTo(1)
+  sim.stepBy(2)
+  expect(sim.renderFrame().rcsThrottle).toBeCloseTo(0)
+  sim.stepBy(.5)
+  expect(sim.state.bankRateDegS).toBeGreaterThan(0)
+  expect(sim.renderFrame().rcsThrottle).toBeCloseTo(-1)
+  sim.stepBy(sim.estimatedSchedule.drogueS - sim.state.t + .2)
+  const descent = sim.renderFrame()
+  expect(descent.rcsThrottle).toBe(0)
+  expect(descent.deploymentS).toBeCloseTo(.2)
+})
+
 it('分离推开、点火、底影与预报快照均按仿真时间推进', () => {
   const sim = createSkipReentrySimulation(config)
   sim.stepBy(15)

@@ -47,7 +47,7 @@ export function createSkipReentrySimulation(config: SkipReentryConfig) {
   let data = skipFlightData(state, config)
   let command: ReturnType<typeof guide> | undefined
   let predictedProfile: readonly SkipReentryPredictionPoint[] | undefined
-  let gLoad = 0, coverTimeS = 0
+  let gLoad = 0, coverTimeS = 0, rcsThrottle = 0
   let descentRight: Vec3 | undefined
   let orbiter = { r: state.r, v: state.v }
   let thrustN = 0, orbiterTime = 0
@@ -109,6 +109,7 @@ export function createSkipReentrySimulation(config: SkipReentryConfig) {
 
   function fly(dt: number) {
     const roll = stepSkipEntryRcs(state, state.coverSeparated ? 0 : command!.debug.bankCmdDeg, dt)
+    rcsThrottle = (roll.bankRateDegS - state.bankRateDegS) / (dt * spec.maxRollAccelDegS2)
     state.bankDeg = roll.bankDeg
     state.bankRateDegS = roll.bankRateDegS
     const next = stepSkipReentryDynamics(state, config, data, dt)
@@ -251,6 +252,7 @@ export function createSkipReentrySimulation(config: SkipReentryConfig) {
       attitudeEci, attitudeEnu: Q.multiply(Q.conjugate(enuToEci), attitudeEci),
       airflowDirectionEci, airflowDirectionEnu: eciVectorToEnu(airflowDirectionEci, site, state.t),
       descentRightEnu: descentRight && eciVectorToEnu(descentRight, site, state.t),
+      rcsThrottle: state.coverSeparated ? 0 : rcsThrottle,
       charProgress: Math.min(1, state.heatLoadJpm2 / spec.maxHeatLoadJpm2),
       coverSeparated: state.coverSeparated, deploymentS, orbiter: orbiterState(), predictedProfile: predictedProfile ?? [],
       nominalProfile: referenceFlight(config.startMode).profile, outcome,

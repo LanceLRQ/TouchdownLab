@@ -7,7 +7,7 @@ export function frame(values: Partial<SkipReentryRenderFrame> = {}): SkipReentry
     t: 120, phase: 'INITIAL_CAPTURE', positionEci: zero, velocityEci: zero, attitudeEci: identity,
     positionEnu: { ...zero, z: 60000 }, velocityEnu: { ...zero, x: 9300 }, attitudeEnu: identity,
     airflowDirectionEci: { ...zero, x: 1 }, airflowDirectionEnu: { ...zero, x: 1 },
-    bankDeg: 0, bankRateDegS: 0, bankCmdDeg: 0, altitudeM: 61050, altitudeAglM: 60000,
+    bankDeg: 0, bankRateDegS: 0, bankCmdDeg: 0, rcsThrottle: 0, altitudeM: 61050, altitudeAglM: 60000,
     distanceToTargetKm: 0, downrangeKm: 0, latDeg: 42.3, lonDeg: 111.3, speedMps: 9300,
     verticalSpeedMps: -60, airSpeedMps: 9300, dynamicPressurePa: 7200, mach: 29, gLoad: 4,
     heatFluxWpm2: 1500000, wallTemperatureK: 2500, heatLoadJpm2: 2e8, blackout: true, charProgress: .4,

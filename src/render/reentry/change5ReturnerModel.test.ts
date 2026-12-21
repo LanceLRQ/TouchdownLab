@@ -65,26 +65,21 @@ it('首峰保留亮度余量，次峰更弱，回拨后气流、烧蚀和火星�
   m.dispose()
 })
 
-it('烧蚀保留，辐射与鞘套随双峰起落，喷口成对反向工作', () => {
+it('烧蚀保留，辐射与鞘套随双峰起落', () => {
   const m = new Change5ReturnerModel()
   const tile = m.shield.mesh.material
   m.update(separation)
   const cold = tile.color.r
   expect(m.plasma.visible).toBe(false)
   expect(tile.emissiveIntensity).toBe(0)
-  const entry = frame({ bankRateDegS: 16, t: 0 })
+  const entry = frame()
   m.update(entry)
   expect(tile.emissiveIntensity).toBeGreaterThan(3)
   expect(tile.color.r).toBeLessThan(cold)
   expect(m.plasma.visible).toBe(true)
   const energy = m.plasma.material.uniforms.energy.value
-  const jets = m.body.getObjectsByProperty('name', 'roll-rcs').flatMap(p => p.children.slice(1).map(port => port.children[0]))
-  const left = jets.filter(jet => jet.visible)
-  expect(left.length).toBe(4)
-  m.update({ ...entry, dynamicPressurePa: 50, bankRateDegS: -16 })
+  m.update({ ...entry, dynamicPressurePa: 50 })
   expect(m.plasma.material.uniforms.energy.value).toBeLessThan(energy)
-  expect(left.every(jet => !jet.visible)).toBe(true)
-  expect(jets.filter(jet => jet.visible)).toHaveLength(4)
   m.update(frame({ phase: 'KEPLER_ARC', altitudeM: 117000, heatFluxWpm2: 11000, charProgress: .66 }))
   expect(m.plasma.visible).toBe(false)
   expect(tile.emissiveIntensity).toBe(0)
@@ -92,6 +87,36 @@ it('烧蚀保留，辐射与鞘套随双峰起落，喷口成对反向工作', (
   m.update(frame({ phase: 'SECOND_ENTRY', charProgress: 1 }))
   expect(m.plasma.visible).toBe(true)
   expect(tile.color.r).toBeLessThan(baked)
+  m.dispose()
+})
+
+it('四组滚转喷口贴口扩散、匀速关阀、制动换向，弹盖后停喷', () => {
+  const m = new Change5ReturnerModel()
+  const entry = frame({ bankRateDegS: 16, rcsThrottle: 1, t: 0 })
+  m.update(entry)
+  const jets = m.object.getObjectByName('roll-exhaust') as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  const positions = jets.geometry.getAttribute('iPositionSize')
+  const colors = jets.geometry.getAttribute('iColorAlpha')
+  expect(jets.material.uniforms.uNoise.value).toBe(m.plasma.material.uniforms.uNoise.value)
+  expect(jets.visible).toBe(true)
+  const plume = jets.geometry.instanceCount / 4
+  expect(plume).toBeGreaterThan(1)
+  for (let i = 0; i < positions.count; i += plume) {
+    const tip = i + plume - 1
+    expect(positions.getW(tip)).toBeGreaterThan(positions.getW(i))
+    expect(colors.getW(tip)).toBeLessThan(colors.getW(i))
+  }
+  expect(positions.getX(0)).toBeCloseTo(.1265)
+  expect(positions.getZ(0)).toBeCloseTo(.443)
+  expect(positions.getX(plume - 1)).toBeGreaterThan(positions.getX(0))
+  m.update({ ...entry, rcsThrottle: 0 })
+  expect(jets.visible).toBe(false)
+  m.update({ ...entry, rcsThrottle: -1 })
+  expect(jets.visible).toBe(true)
+  expect(positions.getX(plume - 1)).toBeLessThan(positions.getX(0))
+  expect(positions.getX(0)).toBeCloseTo(-.1265)
+  m.update({ ...entry, coverSeparated: true })
+  expect(jets.visible).toBe(false)
   m.dispose()
 })
 

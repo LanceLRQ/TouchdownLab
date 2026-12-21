@@ -123,6 +123,8 @@ export interface SkipReentryRenderFrame extends SkipReentryTelemetrySample {
   airflowDirectionEnu: Vec3
   /** 垂降时保留最后可靠的横向参考，供机体和镜头共用。 */
   descentRightEnu?: Vec3
+  /** 有符号滚转推力，正值增加倾侧角。 */
+  rcsThrottle: number
   /** 从伞舱盖分离起算的秒数，分离前为零。 */
   deploymentS: number
   charProgress: number

@@ -5,6 +5,7 @@ import { enuToThreeVector3 } from '../adapters'
 import { createParachuteCluster } from '../capsuleChute'
 import { disposeModel } from '../lunar/change4Model'
 import { foilNormals } from '../lunar/change4Textures'
+import { createParticleBillboards } from '../particles'
 import { HEAT_RADIATION_GLSL, REENTRY_IONIZATION_START, reentryAppearance } from '../reentryPlasma'
 import { applyShadowFlags } from '../shadowRig'
 import { paintedMetalTextures, returnerShieldTextures, stainlessSteelTextures } from '../textures'
@@ -15,6 +16,7 @@ const radius = spec.diameterM / 2, half = spec.heightM / 2
 const [drogue, main] = CHANGE5_RETURNER_CHUTES.stages
 const fabric = { canopyCount: 1, primaryColor: 0xe02118, secondaryColor: 0xfffaf0 }
 const up = new THREE.Vector3(0, 1, 0)
+const puffsPerJet = 10
 
 function lathe(profile: number[][], segments = 40) {
   return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segments)
@@ -49,7 +51,8 @@ export class Change5ReturnerModel {
   readonly cover = new THREE.Group()
   readonly drogue = createParachuteCluster({ ...fabric, pattern: 'stripes', canopyRadius: Math.sqrt(drogue.referenceArea / Math.PI), riserLength: 4.4 })
   readonly main = createParachuteCluster({ ...fabric, pattern: 'rings', canopyRadius: Math.sqrt(main.referenceArea / Math.PI), riserLength: 10.5 })
-  private readonly jets: THREE.Mesh[] = []
+  private readonly exhaust = createParticleBillboards(4 * puffsPerJet, this.flow.noise)
+  private readonly ports: { mouth: THREE.Vector3; direction: THREE.Vector3; side: number }[] = []
   private readonly pilot = new THREE.Group()
   private readonly inverse = new THREE.Quaternion()
   private readonly inverseFlow = new THREE.Vector3()
@@ -149,9 +152,13 @@ export class Change5ReturnerModel {
       [.487, .177, .039, .013, steel], [.393, .426, .044, .025, gold],
     ] as const) body.add(new THREE.Mesh(lathe([[r, y], [r - slope, y + h]]), mat))
     const nozzle = new THREE.CylinderGeometry(.043, .022, .085, 8, 1, true)
-    const flame = new THREE.ConeGeometry(.038, 1, 8, 1, true).translate(0, .5, 0)
-    const blue = new THREE.MeshBasicMaterial({ color: new THREE.Color(.48, 1.24, 2.1), transparent: true,
-      opacity: .52, blending: THREE.AdditiveBlending, depthWrite: false })
+    const { mesh, spin } = this.exhaust
+    mesh.name = 'roll-exhaust'
+    mesh.material.blending = THREE.AdditiveBlending
+    mesh.visible = false
+    mesh.geometry.instanceCount = spin.count
+    for (let i = 0; i < spin.count; i++) spin.setXY(i, i * 2.4, i * .618)
+    object.add(mesh)
     for (let i = 0; i < 4; i++) {
       const pod = new THREE.Group()
       pod.name = 'roll-rcs'
@@ -164,13 +171,9 @@ export class Change5ReturnerModel {
         const port = new THREE.Mesh(nozzle, steel)
         port.position.x = side * .084
         port.rotation.z = -side * Math.PI / 2
-        const jet = new THREE.Mesh(flame, blue)
-        jet.position.y = .042
-        jet.scale.y = 0
-        jet.visible = false
-        port.add(jet)
         pod.add(port)
-        this.jets.push(jet)
+        const mouth = port.localToWorld(new THREE.Vector3(0, nozzle.parameters.height / 2, 0))
+        this.ports.push({ mouth, direction: up.clone().transformDirection(port.matrixWorld), side })
       }
     }
     body.add(new THREE.Mesh(lathe([[.22, .54], [.22, .558], [0, .558]]), dark))
@@ -203,7 +206,7 @@ export class Change5ReturnerModel {
   }
 
   update(frame: SkipReentryRenderFrame) {
-    const { t, attitudeEnu: q, heatFluxWpm2, charProgress, bankRateDegS } = frame
+    const { t, attitudeEnu: q, heatFluxWpm2, charProgress, rcsThrottle } = frame
     const { object, shield, plasma, cover } = this
     enuToThreeVector3(frame.positionEnu, object.position)
     object.position.y += half
@@ -227,12 +230,26 @@ export class Change5ReturnerModel {
       * (1 - smoothstep(frame.altitudeM, 90000, 100000)) * (.94 + .06 * Math.sin(t * 22))
     this.flow.update(t, appearance, strength)
     plasma.quaternion.setFromUnitVectors(up, this.inverseFlow.copy(shield.air).negate())
-    this.jets.forEach((jet, i) => {
-      const power = Math.abs(bankRateDegS) / spec.maxRollRateDegS
-      const pulse = Math.sin(t * 32 + Math.floor(i / 2) * .4)
-      jet.visible = !frame.coverSeparated && power > .01 && (i % 2 === 0) === (bankRateDegS > 0) && pulse > -.6
-      jet.scale.y = .18 * power * (1 + .38 * pulse)
-    })
+    const { mesh, positionSize, colorAlpha } = this.exhaust
+    const power = Math.abs(rcsThrottle)
+    mesh.visible = !frame.coverSeparated && power > .01
+    if (mesh.visible) {
+      const expansion = smoothstep(frame.altitudeM, 2000, 30000)
+      const pulse = Math.sqrt(power) * (.92 + .08 * Math.sin(t * 43))
+      let i = 0
+      for (const { mouth, direction, side } of this.ports) {
+        // 正倾侧对应绕机体 -Y 转动，喷气方向与反作用力相反。
+        if (side * rcsThrottle < 0) continue
+        for (let j = 0; j < puffsPerJet; j++, i++) {
+          const age = j === 0 ? 0 : (j + .35 * Math.sin(t * 31 - i * 1.7)) / puffsPerJet
+          const d = age * (.24 + .24 * expansion) * pulse
+          const size = .078 + d * (.16 + .27 * expansion)
+          positionSize.setXYZW(i, mouth.x + d * direction.x, mouth.y, mouth.z + d * direction.z, size)
+          colorAlpha.setXYZW(i, .92 - age * .6, 1.12 - age * .42, 1.42, pulse * (.48 + .35 * Math.exp(-age * 15)) * (1 - age) ** 2.3)
+        }
+      }
+      positionSize.needsUpdate = colorAlpha.needsUpdate = true
+    }
     const age = frame.deploymentS
     cover.visible = age < 25 && frame.mainInflation === 0
     cover.position.set(age * 2.3, .54 + 2 * age + 3 * Math.sqrt(age), Math.sin(age * 2) * .65)
@@ -253,6 +270,5 @@ export class Change5ReturnerModel {
     this.flow.noise.dispose()
     disposeModel(this.object)
     this.object.clear()
-    this.jets.length = 0
   }
 }

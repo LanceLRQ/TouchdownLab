@@ -204,7 +204,7 @@ void main() {
 }
 `
 
-export function createParticleBillboards(capacity: number) {
+export function createParticleBillboards(capacity: number, noise = tileableNoiseTexture({ size: 256, seed: 307 })) {
   const quad = new THREE.PlaneGeometry(1, 1)
   const geometry = new THREE.InstancedBufferGeometry()
   geometry.index = quad.index
@@ -222,7 +222,6 @@ export function createParticleBillboards(capacity: number) {
   geometry.setAttribute('iReentry', reentryShape)
   geometry.instanceCount = 0
 
-  const noise = tileableNoiseTexture({ size: 256, seed: 307 })
   const material = new THREE.ShaderMaterial({
     vertexShader: PARTICLE_VERTEX_SHADER,
     fragmentShader: PARTICLE_FRAGMENT_SHADER,
