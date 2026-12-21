@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { V } from '@/core/math'
+import { defaultMarsConfig } from '@/core/mars/tianwen1Spec'
+import type { MarsOrbiterState } from '@/core/mars/types'
+import { createFlatPadTerrain } from '@/core/terrain'
+import { marsFlightData, marsInitialEntry, stepMarsCoast } from './marsEntryDynamics'
+import { marsBackshellSeparation, predictMarsImpact, releaseMarsDebris, stepMarsDebris, stepMarsOrbiter } from './marsDebris'
+
+const config = defaultMarsConfig({ profile: 'TW1_ORBIT_SEP' })
+const ground = createFlatPadTerrain(-1.5)
+const pose = { positionEnu: V.create(0, 0, 1350), velocityEnu: V.create(0, 0, -64) }
+
+describe('火星分离体独立积分', () => {
+  it('分离脉冲只施加一次，30 s 后独立抬轨', () => {
+    let coast = stepMarsCoast(marsInitialEntry(config), 15)
+    let orbiter: MarsOrbiterState = { ...coast, separated: false, thrustN: 0, burnDirectionEnu: V.zero() }
+    for (let i = 0; i < 600; i++) {
+      orbiter = stepMarsOrbiter(orbiter, i, 1)
+      coast = stepMarsCoast(coast, 1)
+      if (!i) expect(V.distance(orbiter.velocityEnu, coast.velocityEnu)).toBeCloseTo(0.65, 3)
+      if (i === 29 || i === 280) expect(orbiter.thrustN).toBe(0)
+      if (i === 30) expect(orbiter.thrustN).toBe(3000)
+    }
+    expect(marsFlightData(orbiter, config).altitudeAglM).toBeGreaterThan(marsFlightData(coast, config).altitudeAglM + 50000)
+  })
+  it('大底先落地，带伞背罩随风漂移，预测与触地真值相符', () => {
+    const tracks = (['HEATSHIELD', 'BACKSHELL'] as const).map(kind => {
+      let body = releaseMarsDebris(kind, pose, 10)
+      const forecast = predictMarsImpact(body, config, ground)
+      for (let i = 1; i <= 4000 && !body.impactEnu; i++) body = stepMarsDebris(body, config, ground, 10 + i / 50, 0.02)
+      expect(body.impactEnu?.z).toBe(-1.5)
+      expect(body.impactTimeS! * 50 % 1).not.toBe(0)
+      expect(V.distance(body.impactEnu!, forecast)).toBeLessThan(0.4)
+      expect(stepMarsDebris(body, config, ground, 120, 0.02)).toBe(body)
+      return body
+    })
+    expect(tracks[0].impactTimeS!).toBeLessThan(tracks[1].impactTimeS!)
+    expect(tracks[1].positionEnu.x).toBeGreaterThan(tracks[0].positionEnu.x + 90)
+  })
+  it('忽略解锁瞬间，离开 8 m 后回撞或持续处于尾迹均有判据', () => {
+    const body = releaseMarsDebris('BACKSHELL', pose, 0)
+    expect(marsBackshellSeparation(body, pose, 0).collision).toBe(false)
+    const clear = { ...pose, positionEnu: V.create(0, 0, 1320) }
+    const check = marsBackshellSeparation(body, clear, 4)
+    expect(check).toMatchObject({ minSeparationM: 30, warning: true, collision: false })
+    expect(marsBackshellSeparation({ ...body, minSeparationM: check.minSeparationM }, pose, 5).collision).toBe(true)
+    expect(marsBackshellSeparation(body, clear, 7).collision).toBe(true)
+  })
+})
