@@ -64,7 +64,7 @@ pnpm install
 pnpm dev          # 默认监听 0.0.0.0:5180（支持本机与局域网访问）
 ```
 
-> 环境要求：Node.js ≥ 20，pnpm ≥ 10（`packageManager` 已锁定为 pnpm）。可选配置见 [.env.example](./.env.example)（`VITE_HO3_MEDIA_BASE_URL` 用于外置托管天问二号 4h 复盘参考对照包，未配置时零外链请求，自动使用 3D 模型对照与本地 MP4 拖入）。
+> 环境要求：Node.js 24（在项目根目录运行 `nvm use` 可切换到 `.nvmrc` 指定的版本），pnpm ≥ 10（`packageManager` 已锁定为 pnpm）。可选配置见 [.env.example](./.env.example)（`VITE_HO3_MEDIA_BASE_URL` 用于外置托管天问二号 4h 复盘参考对照包，未配置时零外链请求，自动使用 3D 模型对照与本地 MP4 拖入）。
 
 常用开发命令：
 

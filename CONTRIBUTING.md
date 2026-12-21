@@ -14,7 +14,7 @@ Thank you for your interest in contributing! Please review the engineering guide
 - 完善中英文技术文档、参数溯源标注与国际化文案
 
 ### 2. 开发环境与提交前检查
-- 环境要求：Node.js ≥ 20，**pnpm ≥ 10**（项目已锁定 `packageManager` 为 `pnpm`，请勿使用 `npm` 或 `yarn` 生成冲突的 lockfile）。
+- 环境要求：Node.js 24（在项目根目录运行 `nvm use` 可切换到 `.nvmrc` 指定的版本），**pnpm ≥ 10**（项目已锁定 `packageManager` 为 `pnpm`，请勿使用 `npm` 或 `yarn` 生成冲突的 lockfile）。
 - 发起 Pull Request 前，请确保本地以下命令全部通过：
   ```bash
   pnpm install
@@ -59,7 +59,7 @@ Thank you for your interest in contributing! Please review the engineering guide
 - Documentation improvements, parameter sourcing, and bilingual (ZH/EN) refinements
 
 ### 2. Environment & Pre-PR Checks
-- Requirements: Node.js ≥ 20 and **pnpm ≥ 10** (`packageManager` is locked to `pnpm`; please do not commit `npm` or `yarn` lockfiles).
+- Requirements: Node.js 24 (run `nvm use` at the repository root to use the version in `.nvmrc`) and **pnpm ≥ 10** (`packageManager` is locked to `pnpm`; please do not commit `npm` or `yarn` lockfiles).
 - Ensure all checks pass before opening a Pull Request:
   ```bash
   pnpm install

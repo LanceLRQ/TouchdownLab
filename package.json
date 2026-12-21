@@ -7,7 +7,7 @@
   "description": "TouchdownLab — Spacecraft Landing & Recovery Simulator (6-DOF closed-loop GNC & 3D WebGL2 visualization for reusable rockets & asteroid sampling)",
   "packageManager": "pnpm@11.15.0",
   "engines": {
-    "node": ">=20",
+    "node": "24.x",
     "pnpm": ">=10"
   },
   "scripts": {

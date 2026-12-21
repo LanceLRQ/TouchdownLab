@@ -62,7 +62,7 @@ pnpm install
 pnpm dev          # Listens on 0.0.0.0:5180 by default (local & LAN access)
 ```
 
-> Requirements: Node.js ≥ 20, pnpm ≥ 10 (`packageManager` is pinned to pnpm). See [.env.example](./.env.example) for optional `VITE_HO3_MEDIA_BASE_URL` (external static bucket such as Cloudflare R2 for optional 4h comparison packs; when unset, zero remote requests are made and the UI falls back cleanly to 3D model view + local MP4 drag-and-drop).
+> Requirements: Node.js 24 (run `nvm use` at the repository root to use the version in `.nvmrc`), pnpm ≥ 10 (`packageManager` is pinned to pnpm). See [.env.example](./.env.example) for optional `VITE_HO3_MEDIA_BASE_URL` (external static bucket such as Cloudflare R2 for optional 4h comparison packs; when unset, zero remote requests are made and the UI falls back cleanly to 3D model view + local MP4 drag-and-drop).
 
 Common commands:
 
