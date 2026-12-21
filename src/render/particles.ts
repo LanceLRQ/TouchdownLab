@@ -204,7 +204,7 @@ void main() {
 }
 `
 
-function createParticleBillboards(capacity: number) {
+export function createParticleBillboards(capacity: number) {
   const quad = new THREE.PlaneGeometry(1, 1)
   const geometry = new THREE.InstancedBufferGeometry()
   geometry.index = quad.index

@@ -8,7 +8,10 @@ it('含隐藏伞系及激波的完整面数小于 8000，钟形舱的尺寸与�
   const model = new Change5ReturnerModel()
   let triangles = 0
   model.object.traverse(child => {
-    if (child instanceof THREE.Mesh) triangles += (child.geometry.index ?? child.geometry.attributes.position).count / 3
+    if (child instanceof THREE.Mesh) {
+      const g = child.geometry
+      triangles += (g.index ?? g.attributes.position).count / 3 * (g instanceof THREE.InstancedBufferGeometry ? g.instanceCount : 1)
+    }
   })
   expect(triangles).toBeLessThan(8000)
   expect(model.body.getObjectsByProperty('name', 'roll-rcs')).toHaveLength(4)
@@ -18,9 +21,48 @@ it('含隐藏伞系及激波的完整面数小于 8000，钟形舱的尺寸与�
   expect(size.x).toBeCloseTo(spec.diameterM, 5)
   expect(size.z).toBeCloseTo(spec.diameterM, 5)
   expect(size.y).toBeCloseTo(spec.heightM, 5)
-  expect(model.shield.mesh.material.roughnessMap).toBeTruthy()
-  expect(model.shield.mesh.material.bumpMap).toBeTruthy()
+  const side = model.body.getObjectByName('thermal-skin') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  for (const { material } of [model.shield.mesh, side]) {
+    expect(material.map?.colorSpace).toBe(THREE.SRGBColorSpace)
+    expect(material.roughnessMap?.colorSpace).toBe(THREE.NoColorSpace)
+    expect(material.normalMap?.colorSpace).toBe(THREE.NoColorSpace)
+    expect(material.roughnessMap?.source).not.toBe(material.map?.source)
+  }
+  const lip = model.body.getObjectByName('shield-rim')!
+  const ray = new THREE.Raycaster(new THREE.Vector3(0, -.39, 1), new THREE.Vector3(0, 0, -1))
+  expect(ray.intersectObjects([side, lip])[0].object).toBe(lip)
+  expect(side.receiveShadow && side.castShadow).toBe(true)
+  expect(model.cover.children[0].receiveShadow).toBe(true)
   model.dispose()
+})
+
+it('首峰保留亮度余量，次峰更弱，回拨后气流、烧蚀和火星可复现', () => {
+  const m = new Change5ReturnerModel()
+  const tile = m.shield.mesh.material
+  const first = frame({ heatFluxWpm2: 2548000, wallTemperatureK: 2696, t: 1287 })
+  m.update(frame({ heatFluxWpm2: 1500000 }))
+  const rising = tile.emissiveIntensity
+  m.update(first)
+  expect(tile.emissiveIntensity).toBeGreaterThan(rising)
+  const sparks = m.plasma.getObjectByName('ablation-sparks') as THREE.Mesh<THREE.InstancedBufferGeometry>
+  const wake = m.plasma.getObjectByName('plasma-trail') as THREE.Mesh<THREE.InstancedBufferGeometry, THREE.ShaderMaterial>
+  expect(m.plasma.getObjectByName('plasma-sheath')).toBeDefined()
+  expect(wake.material.depthWrite).toBe(false)
+  expect(wake.material.uniforms.uNoise.value).toBe(m.plasma.material.uniforms.uNoise.value)
+  const positions = sparks.geometry.getAttribute('iPositionSize')
+  const sample = positions.array.slice()
+  expect(sparks.visible).toBe(true)
+  expect(new THREE.Vector3(0, -1, 0).applyQuaternion(m.plasma.quaternion).distanceTo(m.shield.air)).toBeLessThan(1e-6)
+  m.update({ ...first, t: 1287.1 })
+  expect(positions.array).not.toEqual(sample)
+  m.update(frame({ t: 2028, heatFluxWpm2: 654000, wallTemperatureK: 1919 }))
+  expect(tile.emissiveIntensity).toBeLessThan(rising)
+  m.update(separation)
+  expect(m.plasma.visible).toBe(false)
+  expect(sparks.visible).toBe(false)
+  m.update(first)
+  expect(positions.array).toEqual(sample)
+  m.dispose()
 })
 
 it('烧蚀保留，辐射与鞘套随双峰起落，喷口成对反向工作', () => {
@@ -86,6 +128,9 @@ it('释放全部网格、绳索、共享材质和贴图各一次', () => {
     if (!(child instanceof THREE.Mesh || child instanceof THREE.LineSegments)) return
     resources.add(child.geometry)
     resources.add(child.material)
+    if (child.material instanceof THREE.ShaderMaterial && child.material.uniforms.uNoise) {
+      resources.add(child.material.uniforms.uNoise.value)
+    }
     for (const value of Object.values(child.material)) if (value instanceof THREE.Texture) resources.add(value)
   })
   const spies = [...resources].map(resource => vi.spyOn(resource, 'dispose'))

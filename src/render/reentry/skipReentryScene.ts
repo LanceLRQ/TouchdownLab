@@ -7,7 +7,7 @@ import { CloudLayer } from '../clouds'
 import { FloatingOrigin } from '../floatingOrigin'
 import { Change5OrbiterModel } from '../lunar/change5OrbiterModel'
 import { PostProcessingPipeline } from '../postprocessing'
-import { createSceneContext, setSunShadowForAltitude, type SceneContext } from '../scene'
+import { createSceneContext, type SceneContext } from '../scene'
 import { SkyAtmosphere } from '../sky'
 import { WorldScenery } from '../world'
 import { Change5ReturnerModel } from './change5ReturnerModel'
@@ -143,6 +143,9 @@ export class SkipReentryScene {
     for (const child of object.children) child.visible = child === bus
     bus.getObjectByName('CE5_RETURNER')!.visible = false
     bus.add(this.plume)
+    // 阴影窗口跟随 1.26 m 返回器，收窄深度范围以保留喷口和环带的接触阴影。
+    this.context.shadowRig.setConfig({ halfExtentMinM: 2, halfExtentMaxM: 22, lightDistanceM: 40,
+      cameraNearM: 1, cameraFarM: 80, depthBias: -.00001, pcfRadius: 1.2 })
     this.context.shadowRig.setSunDirection(sunlight)
     this.sky.setMoon({ visible: false, direction: moon, phaseLightDir: sunlight })
     scene.add(this.sky.object, this.clouds.object, this.world.object, this.returner.object, object, this.trajectory.object)
@@ -233,8 +236,9 @@ export class SkipReentryScene {
       light.position.set(target.x + 5, target.y + 18, target.z + 19)
       light.target.position.set(target.x, target.y + 6, target.z)
     }
-    setSunShadowForAltitude(sun, frame.altitudeAglM)
-    shadowRig.update(target, camera.position.distanceTo(target))
+    const distance = camera.position.distanceTo(target)
+    sun.castShadow = distance < 100 || frame.altitudeAglM <= 600
+    shadowRig.update(target, distance)
     this.clouds.updateForCamera(camera.position, this.world.earthCenterY)
     this.origin.render(camera, true, () => {
       this.sky.update(camera, true, this.world.earthCenterY)

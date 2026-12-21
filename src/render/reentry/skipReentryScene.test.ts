@@ -163,6 +163,19 @@ it('远月默认关闭，分离与开普勒段月盘在视场内，轨道器随 
   scene.dispose()
 })
 
+it('高空近景用米级阴影窗口，环绕地球远景关闭投影', () => {
+  const scene = new SkipReentryScene(document.createElement('div'))
+  const sun = scene.returner.object.parent!.children.find(o => o instanceof THREE.DirectionalLight) as THREE.DirectionalLight
+  scene.setMode('PLASMA')
+  scene.render(frame())
+  expect(sun.castShadow).toBe(true)
+  expect(sun.shadow.camera.right).toBeLessThan(5)
+  scene.setMode('ORBIT')
+  scene.render(frame(), 0, true)
+  expect(sun.castShadow).toBe(false)
+  scene.dispose()
+})
+
 it('动态实飞光带、NPC 虚线、显隐、回退、浮动原点、画质与释放', () => {
   vi.clearAllMocks()
   const root = document.createElement('div')

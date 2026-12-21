@@ -43,6 +43,15 @@ export function localReentryFlow(
   else out.normalize().applyQuaternion(inverse.copy(bodyOrientation).conjugate())
 }
 
+// 共用热辐射色阶。各飞行器按自己的迎风几何和热负荷计算局部温度。
+export const HEAT_RADIATION_GLSL = /* glsl */ `
+vec3 heatRadiation(float temperature) {
+  vec3 radiation = mix(vec3(0.34, 0.014, 0.004), vec3(2.8, 0.46, 0.045),
+    smoothstep(0.07, 0.64, temperature));
+  return mix(radiation, vec3(5.1, 2.45, 0.95), smoothstep(0.57, 0.93, temperature));
+}
+`
+
 /** 瓦缝沿用原色贴图的细节，热辐射只加在隔热瓦材质上。 */
 export function heatShieldEmission(
   material: THREE.MeshStandardMaterial, heat: { value: number }, airDir: THREE.Vector3, flap?: THREE.Vector4,
@@ -56,6 +65,7 @@ export function heatShieldEmission(
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTilePos = position;\nvTileNormal = objectNormal;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
+${HEAT_RADIATION_GLSL}
 uniform float uHeat;
 uniform vec3 uAirDir;
 uniform vec4 uFlapShape;
@@ -78,9 +88,7 @@ if (uHeat > 0.0) {
     hotSpot = max(0.81 * leading, root);
   }
   float temperature = uHeat * incidence * (0.52 + 0.48 * hotSpot);
-  vec3 radiation = mix(vec3(0.34, 0.014, 0.004), vec3(2.8, 0.46, 0.045),
-    smoothstep(0.07, 0.64, temperature));
-  radiation = mix(radiation, vec3(5.1, 2.45, 0.95), smoothstep(0.57, 0.93, temperature));
+  vec3 radiation = heatRadiation(temperature);
   float joints = mix(0.62, 1.0, smoothstep(0.006, 0.034, diffuseColor.r));
   totalEmissiveRadiance += radiation * temperature * joints;
 }`)
@@ -184,10 +192,20 @@ void main() {
 }
 `
 
+export const PLASMA_STREAM_GLSL = /* glsl */ `
+uniform sampler2D uNoise;
+float plasmaStreak(vec2 stream, out vec4 broad) {
+  broad = texture2D(uNoise, stream * vec2(0.75, 0.72));
+  vec4 fine = texture2D(uNoise, stream * vec2(1.75, 2.2) + vec2(0.0, broad.r * 0.08));
+  float ribbons = 0.52 * broad.g + 0.48 * fine.b;
+  return smoothstep(0.42, 0.76, ribbons);
+}
+`
+
 const PLASMA_FRAGMENT = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_fragment>
-uniform sampler2D uNoise;
+${PLASMA_STREAM_GLSL}
 uniform float uIntensity;
 uniform float uWarmth;
 uniform float uTime;
@@ -229,10 +247,8 @@ void main() {
 #else
   // 高超声速细长拉丝噪声：沿流向极低频、横向高频，避免云团块感。
   vec2 stream = vec2(x * 0.42 - uTime * 1.45, y * 7.2 + sign(vSide) * 0.61);
-  vec4 broad = texture2D(uNoise, stream * vec2(0.75, 0.72));
-  vec4 fine = texture2D(uNoise, stream * vec2(1.75, 2.2) + vec2(0.0, broad.r * 0.08));
-  float ribbons = 0.52 * broad.g + 0.48 * fine.b;
-  float streak = smoothstep(0.42, 0.76, ribbons);
+  vec4 broad;
+  float streak = plasmaStreak(stream, broad);
   float downstreamFade = smoothstep(0.0, 0.12, x) * pow(1.0 - smoothstep(0.18, 0.96, x), 1.85);
   float tailRim = rim * (1.0 - smoothstep(0.25, 0.86, x));
 #ifdef WRAP_SHEATH

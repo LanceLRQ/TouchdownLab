@@ -543,6 +543,29 @@ export function stainlessSteelTextures(options: StainlessSteelOptions = {}): Sur
   )
 }
 
+/** 返回器球冠展开至平面，中央圆片和六扇区的缝隙同时刻入法线与粗糙度。 */
+export function returnerShieldTextures(): SurfaceTextures {
+  const size = 512
+  return surfaceTextures('returner-shield', size, size, () => {
+    const field = createField(size, size)
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = y * size + x, dx = x - 255.5, dy = y - 255.5
+        const r = Math.hypot(dx, dy), angle = Math.atan2(dy, dx)
+        const sector = r < 89 ? -1 : Math.floor(angle * 3 / Math.PI)
+        const seam = Math.abs(r - 89) < 1.25 || r > 89 && Math.abs(Math.sin(3 * angle)) * r < 3.5
+        const pores = hash2(x, y, 5) - .5
+        const grain = tileableFbm(x / size, y / size, 26, 4, 51) - .5
+        const shade = seam ? .16 : .66 + .09 * hash2(sector, 0, 18) + .28 * grain + .13 * pores
+        setColor(field, i, shade, shade * .97, shade * .92)
+        field.roughness[i] = seam ? .98 : .82 + .19 * grain + .1 * pores
+        field.heightField[i] = seam ? -.7 : .15 * grain + .06 * pores
+      }
+    }
+    return field
+  }, .85)
+}
+
 export interface HexTileOptions {
   /** 贴图在 u 方向容纳的瓦片列数（横向间距 √3·r） */
   columns?: number
