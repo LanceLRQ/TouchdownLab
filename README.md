@@ -46,9 +46,19 @@
       <sub>嫦娥四号 · 2 km 光学粗避障</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/images/tw1-descent.webp" alt="天问一号 · 乌托邦平原上空的动力下降" width="100%" /><br />
+      <sub>天问一号 · 乌托邦平原上空的动力下降</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/images/tw1-selfie.webp" alt="天问一号 · 分离相机拍摄祝融号与着陆平台" width="100%" /><br />
+      <sub>天问一号 · 分离相机拍摄祝融号与着陆平台</sub>
+    </td>
+  </tr>
 </table>
 
-TouchdownLab 在浏览器中模拟地球火箭回收、小行星接触采样、月球软着陆、采样返回与跳跃式再入回收。**11 款载具、25 个任务剖面**包括 8 款地球载具的 13 个回收剖面、天问二号在小行星 2016 HO3（469219 Kamoʻoalewa）的 3 个剖面、嫦娥四号的 4 个月背着陆剖面，以及嫦娥五号从环月降轨、交会转移月壤到半弹道跳跃式再入四子王旗的 5 个剖面。
+TouchdownLab 在浏览器中模拟航天器着陆与回收。**12 款载具、29 个任务剖面**涵盖 8 款地球载具的 13 个回收剖面、天问二号在小行星 2016 HO3（469219 Kamoʻoalewa）的 3 个剖面、嫦娥四号的 4 个月背着陆剖面、嫦娥五号的 5 个采样返回与再入剖面，以及天问一号从火星进入到祝融号巡视的 4 个剖面。
 
 **核心不是动画，是闭环算法**——完整六自由度变质量刚体动力学、多段闭环制导与姿态控制、真实执行机构延迟与饱和约束，以及**把制导每个周期的在线决策过程实时摊开给你看**。全程无脚本、无预设关键帧：箭体在哪里、姿态是多少、何时点火、烧多少推进剂，全部由物理积分与闭环制导实时求解。
 
@@ -82,17 +92,18 @@ pnpm preview      # 预览生产构建产物
 
 <table>
   <tr>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/falcon9.svg" alt="猎鹰 9 号" height="86" /><br /><sub><strong>猎鹰 9 号</strong><br />液氧煤油 · 陆/海</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/falcon-heavy.svg" alt="重型猎鹰" height="86" /><br /><sub><strong>重型猎鹰</strong><br />27 机三芯 · 4 剖面</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/super-heavy.svg" alt="超重助推器" height="86" /><br /><sub><strong>超重助推器</strong><br />液氧甲烷 · 塔臂</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/starship.svg" alt="星舰飞船" height="86" /><br /><sub><strong>星舰飞船</strong><br />液氧甲烷 · 再入</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/new-glenn.svg" alt="新格伦" height="86" /><br /><sub><strong>新格伦</strong><br />液氧甲烷 · 悬停海收</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/new-shepard.svg" alt="新谢泼德" height="86" /><br /><sub><strong>新谢泼德</strong><br />液氧液氢 · 双体回收</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/zhuque3.svg" alt="朱雀三号" height="86" /><br /><sub><strong>朱雀三号</strong><br />液氧甲烷 · 返/下</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/cz10b.svg" alt="长征十号乙" height="86" /><br /><sub><strong>长征十号乙</strong><br />液氧煤油 · 网捕</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/tianwen2.svg" alt="天问二号" height="86" /><br /><sub><strong>天问二号</strong><br />小行星 2016 HO3</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/change4.svg" alt="嫦娥四号" height="86" /><br /><sub><strong>嫦娥四号</strong><br />环月 · 避障</sub></td>
-    <td align="center" width="9%"><img src="./src/assets/vehicles/change5.svg" alt="嫦娥五号" height="86" /><br /><sub><strong>嫦娥五号</strong><br />采样 · 交会</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/falcon9.svg" alt="猎鹰 9 号" height="86" /><br /><sub><strong>猎鹰 9 号</strong><br />液氧煤油 · 陆/海</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/falcon-heavy.svg" alt="重型猎鹰" height="86" /><br /><sub><strong>重型猎鹰</strong><br />27 机三芯 · 4 剖面</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/super-heavy.svg" alt="超重助推器" height="86" /><br /><sub><strong>超重助推器</strong><br />液氧甲烷 · 塔臂</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/starship.svg" alt="星舰飞船" height="86" /><br /><sub><strong>星舰飞船</strong><br />液氧甲烷 · 再入</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/new-glenn.svg" alt="新格伦" height="86" /><br /><sub><strong>新格伦</strong><br />液氧甲烷 · 悬停海收</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/new-shepard.svg" alt="新谢泼德" height="86" /><br /><sub><strong>新谢泼德</strong><br />液氧液氢 · 双体回收</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/zhuque3.svg" alt="朱雀三号" height="86" /><br /><sub><strong>朱雀三号</strong><br />液氧甲烷 · 返/下</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/cz10b.svg" alt="长征十号乙" height="86" /><br /><sub><strong>长征十号乙</strong><br />液氧煤油 · 网捕</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/tianwen2.svg" alt="天问二号" height="86" /><br /><sub><strong>天问二号</strong><br />小行星 2016 HO3</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/change4.svg" alt="嫦娥四号" height="86" /><br /><sub><strong>嫦娥四号</strong><br />环月 · 避障</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/change5.svg" alt="嫦娥五号" height="86" /><br /><sub><strong>嫦娥五号</strong><br />采样 · 交会</sub></td>
+    <td align="center" width="8%"><img src="./src/assets/vehicles/tianwen1.svg" alt="天问一号" height="86" /><br /><sub><strong>天问一号</strong><br />火星 · 祝融号</sub></td>
   </tr>
 </table>
 
@@ -123,10 +134,16 @@ pnpm preview      # 预览生产构建产物
 | **嫦娥五号** | `CE5_SURFACE_ASCENT` | 着陆器顶 | 月面起飞与入轨 | 3000 N 主发、倾角与推力偏差实验、显式与开环制导对比 |
 | **嫦娥五号** | `CE5_ORBITAL_RENDEZVOUS` | 100 m 或 5 km 停泊点 | 环月交会对接 | LVLH 逼近、敏感器接力、21 s 抱爪捕获与 626 mm 样品转移 |
 | **嫦娥五号** | `CE5_SKIP_REENTRY` | 5,000 km 轨返分离或 120 km EI | 四子王旗半弹道跳跃式再入 | NPC 倾侧角“打水漂”制导、S 型反转、双黑障、两级伞回收与实时高度-时间画中画 |
+| **天问一号** | `TW1_ORBIT_SEP` | 两器分离前 15 s | 降轨分离与全程着陆 | 进入舱脱离、环绕器抬轨中继、滑行至 125 km 进入界面 |
+| **天问一号** | `TW1_FULL_EDL` | 125 km 进入界面前 15 s | 乌托邦平原软着陆 | 升力进入、等离子体黑障、倾侧反转、超音速开伞与动力下降 |
+| **天问一号** | `TW1_CHUTE_TO_LAND` | 18.5 km、Ma 2.95 | 配平、开伞与抛背罩 | 挑战开伞包络，选择方向规避下落的背罩 |
+| **天问一号** | `TW1_HOVER_HDA` | 火面上方 200 m | 100 m 悬停与祝融号驶离 | 自定义布障、激光选址对决、双轨驶离与火面巡视 |
 
 ---
 
 ## 核心特性
+
+- **天问一号与祝融号火星着陆巡视**（`MARS_EDL`）有三种玩法。手动闸门模式用 `A/D` 调整倾侧角，`R` 反转，`T/P/J` 依次控制配平翼、降落伞和背罩。也可布放岩块与浅坑，在 100 m 悬停时从雷达或 3D 火面选址，与同一起点的 AI 比较落点质量和剩余推进剂。触地后展开双轨，用 `W/A/S/D` 或触屏驾驶祝融号，最后用分离相机保存着巡合影 PNG。
 
 - **嫦娥五号月球采样返回与跳跃式再入**覆盖从 200 km 环月圆轨到四子王旗着陆的完整返回链路：着陆器在吕姆克山完成钻取、机械臂表取和展旗，实际落点与倾角决定上升器能否起飞；显式制导将上升器送入 15 × 180 km 轨道并经四次远程变轨在光学画中画中以三抱爪完成 21 s 捕获锁紧与 626 mm 样品转移，随后可一键接力进入 `CE5_SKIP_REENTRY`——从 5,000 km 轨返分离或 120 km 大气界面起算，以在线数值预测-校正（NPC）倾侧角控制和横向 S 反转完成“太空打水漂”、双黑障穿越与两级伞四子王旗回收，支持跳跃 vs 直接弹道对比、昼夜雪原切换、多 Worker 蒙特卡洛打靶与实时「高度—时间」剖面画中画。
 
@@ -159,7 +176,7 @@ pnpm preview      # 预览生产构建产物
 
 ### 3. 航天直播风交互界面（中英双语）
 
-- **全宽底部直播条与类 MechJeb 自动加速（Auto-Warp）**集成播放控制（开始 / 暂停 / 单步 +0.5 s / 重跑 / 地球 `0.25×–16×`、月球最高 `64×`、天问二号复盘最高 `512×` 倍速）、里程碑事件弧（或 4h 复盘曲线）、终局快捷操作与机位切换；开启**自动加速**后，长巡航段自动拉高倍速并在临近闹钟节点前平滑阶梯降速进入观察窗（支持倒计时提示、`立即加速` 跳过与着陆/采样终段保护），手动点选任意倍速即刻退出交还控制权。
+- **全宽底部直播条与类 MechJeb 自动加速（Auto-Warp）**集成播放控制（开始 / 暂停 / 单步 +0.5 s / 重跑 / 地球 `0.25×–16×`、月球与火星最高 `64×`、天问二号复盘最高 `512×` 倍速）、里程碑事件弧（或 4h 复盘曲线）、终局快捷操作与机位切换；开启**自动加速**后，长巡航段自动拉高倍速并在临近闹钟节点前平滑阶梯降速进入观察窗（支持倒计时提示、`立即加速` 跳过与着陆/采样终段保护），手动点选任意倍速即刻退出交还控制权。
 - **右侧工程数据抽屉（四标签页）**：
   - **动力燃料**：实时发动机点阵与推力/推重比、总节流、推进剂余量与 RCS 姿控
   - **制导算法**：落点/ZEM 雷达、`t_go`、ZEM/ZEV 与点火余量、俯仰/攻角双标尺、动压 `q`/马赫数与气动面，并在标题栏提供全量决策日志快捷入口
@@ -188,7 +205,7 @@ src/
 └── app/        应用装配、路由与状态协调
 ```
 
-`src/` 下有 **327 个 TypeScript 源文件（78,856 行）和 198 个测试文件（42,405 行），Vitest 共 2,418 项测试，默认运行 2,389 项，另有 29 项可选基准与矩阵测试**。项目启用 `strict` 模式，零前端框架依赖。小行星、月球与跳跃式再入域的物理、场景以及小行星复盘数据均按需懒加载。
+`src/` 下有 **375 个 TypeScript 源文件（88,234 行）和 225 个测试文件（46,753 行），Vitest 共 2,603 项测试，默认运行 2,574 项，另有 29 项可选基准与矩阵测试**。项目启用 `strict` 模式，零前端框架依赖。小行星、月球、跳跃式再入与火星 EDL 域的物理和场景按需懒加载，小行星复盘数据也按需加载。
 
 ---
 
@@ -209,6 +226,7 @@ src/
   - [docs/20-change4-orbital-descent-and-ui.md](./docs/20-change4-orbital-descent-and-ui.md) · 环月轨道、飞行界面、鹊桥中继、着陆器声学与算法对比
   - [docs/21-change5-sample-return.md](./docs/21-change5-sample-return.md) · 嫦娥五号月面采样、起飞入轨、环月交会与样品转移
   - [docs/22-change5-skip-reentry.md](./docs/22-change5-skip-reentry.md) · 嫦娥五号 5,000 km 轨返分离、半弹道跳跃式再入 NPC 制导与四子王旗回收
+  - [docs/24-tianwen1-mars-edl.md](./docs/24-tianwen1-mars-edl.md) · 天问一号火星 EDL 闸门、人工选址与祝融号巡视合影
 
 ---
 
