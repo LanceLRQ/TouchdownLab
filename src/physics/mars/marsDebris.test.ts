@@ -11,16 +11,26 @@ const ground = createFlatPadTerrain(-1.5)
 const pose = { positionEnu: V.create(0, 0, 1350), velocityEnu: V.create(0, 0, -64), attitudeEnu: Q.identity() }
 
 describe('火星分离体独立积分', () => {
-  it('分离脉冲只施加一次，30 s 后独立抬轨', () => {
+  it('沿解锁轴只施加一次分离脉冲，30 s 后独立抬轨并燃烧 250 s', () => {
     let coast = stepMarsCoast(marsInitialEntry(config), 15)
     let orbiter: MarsOrbiterState = { ...coast, separated: false, thrustN: 0, burnDirectionEnu: V.zero() }
-    for (let i = 0; i < 600; i++) {
-      orbiter = stepMarsOrbiter(orbiter, i, 1)
+    const attitudeEnu = Q.fromAxisAngle(V.create(0, 1, 0), Math.PI / 2)
+    orbiter = stepMarsOrbiter(orbiter, { ...coast, t: 15, attitudeEnu }, 0)
+    expect(V.distance(orbiter.velocityEnu, V.add(coast.velocityEnu, V.create(.65)))).toBeLessThan(1e-10)
+    let impulse = 0
+    for (let t = 16; t <= 615; t++) {
+      const before = orbiter
+      impulse += orbiter.thrustN
       coast = stepMarsCoast(coast, 1)
-      if (!i) expect(V.distance(orbiter.velocityEnu, coast.velocityEnu)).toBeCloseTo(0.65, 3)
-      if (i === 29 || i === 280) expect(orbiter.thrustN).toBe(0)
-      if (i === 30) expect(orbiter.thrustN).toBe(3000)
+      orbiter = stepMarsOrbiter(orbiter, { ...coast, t, attitudeEnu: Q.identity() }, 1)
+      if (t === 16) expect(V.distance(orbiter.velocityEnu, coast.velocityEnu)).toBeCloseTo(.65, 3)
+      if (t === 45 || t === 46 || t === 295 || t === 296) {
+        const dv = V.sub(orbiter.velocityEnu, stepMarsCoast(before, 1).velocityEnu)
+        expect(V.dot(dv, before.burnDirectionEnu)).toBeCloseTo(t === 46 || t === 295 ? 1.5 : 0, 5)
+      }
     }
+    expect(orbiter.releaseAttitudeEnu).toEqual(attitudeEnu)
+    expect(impulse).toBe(3000 * 250)
     expect(marsFlightData(orbiter, config).altitudeAglM).toBeGreaterThan(marsFlightData(coast, config).altitudeAglM + 50000)
   })
   it('大底先落地，带伞背罩随风漂移，预测与触地真值相符', () => {

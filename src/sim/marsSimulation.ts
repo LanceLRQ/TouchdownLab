@@ -243,8 +243,8 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
     }
     s.attitudeEnu = marsEntryAttitude(flow, s.bankDeg, s.trimWingDeploy, elapsed, descentRight, s.chuteSwingRad)
     if (coast) {
-      if (orbit && t === 15) transition('ORBITER_SEPARATION')
-      if (orbit && t === 45) transition('ENTRY_COAST', 'AVOIDANCE_BURN')
+      if (orbit && t === spec.orbiter.separationS) transition('ORBITER_SEPARATION')
+      if (orbit && t === spec.orbiter.ignitionS) transition('ENTRY_COAST', 'AVOIDANCE_BURN')
       if (t === entryTimeS) transition('HYPERSONIC_ENTRY', 'ENTRY_INTERFACE')
     }
     if (gLoad > spec.maxG) return finish('OVERLOAD_EXCEEDED')
@@ -553,10 +553,7 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
       } else {
         if (s.backshellAttached) flyEntry(dt, t)
         else flyPowered(dt, t)
-        if (s.orbiter) {
-          if (t <= 15) s.orbiter = { ...s.orbiter, positionEnu: s.positionEnu, velocityEnu: s.velocityEnu }
-          if (t >= 15) s.orbiter = stepMarsOrbiter(s.orbiter, (tick() - stride - 1500) / 100, t === 15 ? 0 : dt)
-        }
+        if (s.orbiter) s.orbiter = stepMarsOrbiter(s.orbiter, s, dt)
         updateDebris(t, dt)
         s.rover.positionEnu = V.add(s.positionEnu, Q.rotate(s.attitudeEnu, V.create(0, 0, deckHeightM)))
         s.rover.attitudeEnu = s.attitudeEnu

@@ -51,6 +51,7 @@ export interface MarsDebrisBody extends MarsPose {
 }
 export interface MarsOrbiterState extends MarsPose {
   separated: boolean
+  releaseAttitudeEnu?: Quat
   thrustN: number
   burnDirectionEnu: Vec3
 }

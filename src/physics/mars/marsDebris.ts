@@ -1,22 +1,25 @@
-import { V } from '@/core/math'
+import { Q, V } from '@/core/math'
 import { TIANWEN1_SPEC as spec, UTOPIA_LZ } from '@/core/mars/tianwen1Spec'
-import type { MarsDebrisBody, MarsLanderState, MarsOrbiterState, MarsPose, MarsSimConfig } from '@/core/mars/types'
+import type { MarsDebrisBody, MarsLanderState, MarsOrbiterState, MarsPose, MarsSimConfig, MarsState } from '@/core/mars/types'
 import type { TerrainField } from '@/core/terrain'
 import { stepSkipOrbit } from '../skipReentryDynamics'
 import { marsAtmosphereAt, marsWindAt } from './marsAtmosphere'
 import { marsFrames, marsGravity } from './marsEntryDynamics'
 
-/** 飞行器沿当地法线分离，环绕器在分离后 30 s 以 3 kN 抬升近火点。 */
-export function stepMarsOrbiter(body: MarsOrbiterState, elapsedS: number, dt: number): MarsOrbiterState {
-  const r = body.positionEnu
+/** 解锁时沿进入舱本体 +Z 退出对接环，随后环绕器独立沿当地法线抬轨。 */
+export function stepMarsOrbiter(body: MarsOrbiterState, entry: MarsPose & Pick<MarsState, 't' | 'attitudeEnu'>, dt: number): MarsOrbiterState {
+  const { separationS, separationSpeedMps, ignitionS, cutoffS, thrustN, massKg } = spec.orbiter
+  const { t, positionEnu, velocityEnu, attitudeEnu } = entry
+  if (t < separationS) return { ...body, positionEnu, velocityEnu }
+  // 上一帧的推力作用于本步，步末时刻的推力与事件、尾焰同步。
+  const burn = V.scale(body.burnDirectionEnu, body.thrustN / massKg)
+  const { r, v } = body.separated
+    ? stepSkipOrbit({ r: body.positionEnu, v: body.velocityEnu }, dt, (p, u) => V.add(marsGravity(p, u), burn))
+    : { r: positionEnu, v: V.add(velocityEnu, Q.rotate(attitudeEnu, V.create(0, 0, separationSpeedMps))) }
   const up = marsFrames.localUp(marsFrames.enuToEci(r, UTOPIA_LZ, 0))
   const burnDirectionEnu = marsFrames.eciVectorToEnu(up, UTOPIA_LZ, 0)
-  const v = body.separated ? body.velocityEnu : V.add(body.velocityEnu, V.scale(burnDirectionEnu, 0.65))
-  const thrustN = elapsedS >= 30 && elapsedS < 280 ? 3000 : 0
-  // 环绕器质量约 2 t。独立积分，不将抬轨加速度传给进入舱。
-  const burn = V.scale(burnDirectionEnu, thrustN / 2000)
-  const next = stepSkipOrbit({ r, v }, dt, (p, u) => V.add(marsGravity(p, u), burn))
-  return { positionEnu: next.r, velocityEnu: next.v, separated: true, thrustN, burnDirectionEnu }
+  return { positionEnu: r, velocityEnu: v, separated: true, releaseAttitudeEnu: body.releaseAttitudeEnu ?? attitudeEnu,
+    thrustN: t >= ignitionS && t < cutoffS ? thrustN : 0, burnDirectionEnu }
 }
 
 export function releaseMarsDebris(kind: MarsDebrisBody['kind'], pose: MarsPose & Pick<MarsLanderState, 'attitudeEnu'>, t: number): MarsDebrisBody {

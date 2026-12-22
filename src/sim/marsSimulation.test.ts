@@ -28,7 +28,8 @@ describe('天问一号闭环飞行', () => {
     if (profile === 'TW1_ORBIT_SEP') {
       expect(sim.frame.orbiter?.separated).toBe(true)
       expect(sim.frame.orbiter?.positionEnu).toEqual(sim.state.positionEnu)
-      expect(V.distance(sim.frame.orbiter!.velocityEnu, sim.state.velocityEnu)).toBeCloseTo(0.65, 7)
+      const kick = V.sub(sim.frame.orbiter!.velocityEnu, sim.state.velocityEnu)
+      expect(V.distance(kick, Q.rotate(sim.state.attitudeEnu, V.create(0, 0, .65)))).toBeLessThan(1e-9)
     }
     sim.stepBy(1800)
     const { state, events, extrema, telemetry } = sim
@@ -111,6 +112,30 @@ describe('天问一号闭环飞行', () => {
     sim.stepBy(2.01)
     expect(sim.state.phase).toBe('ROVER_EGRESS')
     expect(sim.rover.phase).toBe('RAMP_DEPLOY')
+  })
+
+  it('环绕器在抬轨事件当帧点火，关机与分离姿态可回拨重放', () => {
+    const sim = simulate({ profile: 'TW1_ORBIT_SEP' })
+    sim.stepBy(15)
+    const attitude = sim.state.attitudeEnu
+    sim.stepBy(29.95)
+    expect(sim.frame.orbiter!.thrustN).toBe(0)
+    sim.stepBy(.05)
+    expect(sim.events.at(-1)).toMatchObject({ code: 'AVOIDANCE_BURN', t: 45 })
+    const ignition = sim.frame.orbiter!
+    expect(ignition.thrustN).toBe(3000)
+    expect(ignition.releaseAttitudeEnu).toEqual(attitude)
+    sim.stepBy(249.95)
+    expect(sim.frame.orbiter!.thrustN).toBe(3000)
+    sim.stepBy(.05)
+    const cutoff = sim.frame.orbiter!
+    expect(cutoff.thrustN).toBe(0)
+    sim.rewindTo(14.95)
+    expect(sim.frame.orbiter!.releaseAttitudeEnu).toBeUndefined()
+    sim.stepBy(30.05)
+    expect(sim.frame.orbiter).toEqual(ignition)
+    sim.stepBy(250)
+    expect(sim.frame.orbiter).toEqual(cutoff)
   })
 
   it('密度改变时开伞高度和抛底间隔随轨迹变化，抛底当步累计比力穿过 320 m/s', () => {

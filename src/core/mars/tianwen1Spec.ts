@@ -19,6 +19,8 @@ export const TIANWEN1_SPEC = {
   trimAoaDeg: -10, hypersonicLD: 0.15, hypersonicCd: 1.48, deployedCd: 1.56, supersonicCdRise: 0.53,
   trimWingDurationS: 2.5, trimWingAngleDeg: 35, maxRollRateDegS: 22, maxRollAccelDegS2: 18,
   maxG: 15, maxHeatLoadJpm2: 100e6,
+  // 轨道剖面采用压缩时间，分离、点火和关机均从剖面起点计时。
+  orbiter: { separationS: 15, separationSpeedMps: .65, ignitionS: 45, cutoffS: 295, thrustN: 3000, massKg: 2000 },
   chute: {
     type: 'SAWTOOTH_DGB', areaM2: 200, diameterM: 15.96, lines: 48, riserM: 28, lengthM: 34,
     // 充满时刻含拉直时间。瞬态开伞力系数按实飞峰值反标，与稳降 Cd 分开。
