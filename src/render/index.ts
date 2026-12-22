@@ -9,7 +9,7 @@ import * as THREE from 'three'
 import type { BoosterId, BoosterWorldPose, CompanionFocusTarget, CompanionSnapshot, FocusTarget, TriSplitLayout, ViewportSlotInfo, ActuatorState, AudioListenerPose, CatchMechanismState, DerivedState, NetCatchMechanismState, RenderInterpolation, SimConfig, Vec3, VehicleState } from '@/types'
 import { createSceneContext, setSunShadowForAltitude, type SceneOptions } from './scene'
 import type { RenderQuality } from './quality'
-import { vehicleSpec } from '@/vehicle/spec'
+import { rcsMaxTorquePerAxis, vehicleSpec } from '@/vehicle/spec'
 import type { VehicleModel } from './vehicleModel'
 import { getCachedVehicleFactory, loadVehicleFactory, loadVehicleModel } from './vehicleLoader'
 import { yieldToNextFrame } from './nextFrame'
@@ -22,7 +22,7 @@ import { CameraRig, isTriSplitAvailable, netCatchTowerView, resolveSupportedCame
 import type { CameraMode, CameraTarget, MultiCameraUpdateInput, ShowcaseStage } from './cameras'
 import { enuToThreeVector3 } from './adapters'
 import { RenderPose } from './interpolation'
-import { superHeavyRcsJet } from './superHeavyRcs'
+import { createRcsNozzles, updateRcsJets } from './rcsJets'
 import { SkyAtmosphere } from './sky'
 import { CloudLayer, CLOUD_UNIFORMS } from './clouds'
 import { ParticleSystem, type ImpactBurstKind, type ParticleContext } from './particles'
@@ -344,7 +344,11 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
    * 粒子系统每帧的输入。向量一次分配、每帧原地改写（60 fps 热路径）；与布景相关的
    * 三项（发射台位置、着陆面高度、海/陆）随 applyConfig 一起更新。
    */
-  function createParticleContext(model: VehicleModel): ParticleContext {
+  interface RocketParticleContext extends ParticleContext {
+    rcsNozzles: ReturnType<typeof createRcsNozzles>
+  }
+
+  function createParticleContext(model: VehicleModel): RocketParticleContext {
     return {
       phase: 'PRELAUNCH',
       dt: 0,
@@ -354,7 +358,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
       throttle: 0,
       altitude: 0,
       rcsFiring: false,
-      rcsNozzles: model.getRcsMounts().map(() => ({ position: new THREE.Vector3(), direction: new THREE.Vector3() })),
+      rcsNozzles: createRcsNozzles(model),
       launchPad: initialPad.clone(),
       targetGroundY: world.touchdownGroundY,
       seaLanding: world.seaLanding,
@@ -389,7 +393,6 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
     configureTrails()
     applyShadowFlags(rocket.object)
   }
-  const rcsWorldQuaternion = new THREE.Quaternion()
 
   function resize(): void {
     const width = Math.max(1, container.clientWidth)
@@ -507,7 +510,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
     postprocessing.releaseSlotsFrom(active.length)
   }
 
-  function updateParticlePose(context: ParticleContext, model: VehicleModel, state: VehicleState, derived: DerivedState, actuator: ActuatorState, groundY: number): void {
+  function updateParticlePose(context: RocketParticleContext, model: VehicleModel, state: VehicleState, derived: DerivedState, actuator: ActuatorState, groundY: number): void {
     context.phase = state.phase
     context.rocketBase.copy(model.getBasePosition())
     context.rocketAxis.set(0, 1, 0).applyQuaternion(model.getBodyQuaternion())
@@ -519,19 +522,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
     context.rcsScale = setup.vehicle === 'NEW_SHEPARD' ? 0.28 : 1
     context.reentry = setup.vehicle === 'STARSHIP' ? model.getReentryParticles?.() : undefined
     if (context.rcsFiring) {
-      model.object.updateMatrixWorld()
-      const mounts = model.getRcsMounts()
-      for (let k = 0; k < mounts.length; k++) {
-        const mount = mounts[k]!
-        const nozzle = context.rcsNozzles[k]!
-        mount.getWorldPosition(nozzle.position)
-        if (setup.vehicle === 'SUPER_HEAVY') {
-          nozzle.intensity = superHeavyRcsJet(k, actuator.rcsTorque, nozzle.direction)
-        } else {
-          nozzle.direction.set(1, 0, 0)
-        }
-        nozzle.direction.applyQuaternion(mount.getWorldQuaternion(rcsWorldQuaternion))
-      }
+      updateRcsJets(context.rcsNozzles, model, actuator.rcsTorque, derived.comOffset, rcsMaxTorquePerAxis(vehicleSpec(setup.vehicle)))
     }
   }
 
