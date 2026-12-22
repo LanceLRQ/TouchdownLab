@@ -23,6 +23,8 @@ import { tileableNoiseTexture } from './textures'
 // 以下均为渲染层视觉参数，不引自任何文档
 export const LENGTH_VACUUM_BOOST = 1.6
 const SHUTDOWN_S = 0.18
+// 堆叠飞船的喷口顺序为三台海平面机、三台真空机。按第 16 飞灯图相对时刻错峰。
+const HOT_STAGE_DELAY_S = [0.18, 0.46, 0.46, 0, 0, 0.27]
 const TEA_TEB_CORE = new THREE.Color(0.48, 1.0, 0.62)
 const TEA_TEB_BODY = new THREE.Color(0.12, 0.92, 0.36)
 const METHANE_FLASH_COLOR = new THREE.Color(0.75, 0.92, 1.0)
@@ -59,7 +61,7 @@ export function plumeExpansionFromDensity(densityRatio: number): number {
 export interface PlumeShield {
   envelope: THREE.Vector4
   rotation: THREE.Matrix3
-  jets: { origin: THREE.Vector3; open: number }[]
+  jets: { origin: THREE.Vector3; open: number; power: number }[]
   open: number
   transmission: number
 }
@@ -327,6 +329,8 @@ export class PlumeSystem {
   private readonly nozzleActive: Uint8Array
   private readonly ignitionAge: Float32Array
   private readonly shutdownAge: Float32Array
+  private readonly shutdownDuration: Float64Array
+  private previousCount = 0
   private readonly lastThrottle: Float32Array
   private readonly lastLightEnvelope: Float32Array
   private lastSimTimeS: number | null = null
@@ -357,6 +361,7 @@ export class PlumeSystem {
     this.nozzleActive = new Uint8Array(nozzleCount)
     this.ignitionAge = new Float32Array(nozzleCount).fill(-1)
     this.shutdownAge = new Float32Array(nozzleCount).fill(-1)
+    this.shutdownDuration = new Float64Array(nozzleCount).fill(SHUTDOWN_S)
     this.lastThrottle = new Float32Array(nozzleCount)
     this.lastLightEnvelope = new Float32Array(nozzleCount)
     // 一些箭型通过 slice 返回喷口索引，预先生成掩码以免切换台数时分配数组。
@@ -449,6 +454,7 @@ export class PlumeSystem {
   }
 
   reset(): void {
+    this.previousCount = 0
     this.nozzleActive.fill(0)
     this.ignitionAge.fill(-1)
     this.shutdownAge.fill(-1)
@@ -481,6 +487,13 @@ export class PlumeSystem {
     const colors = catchLanding ? CATCH_PLUME_COLORS : PLUME_COLORS[profile.propellant]
     const length = lerp(profile.minLength, profile.maxLength, throttle) * lerp(LENGTH_VACUUM_BOOST, 1, densityRatio)
     const firingMask = this.firingMasks[actuator.enginesFiring]
+    // 只在超重实际换组后调整可见喷流。倒计时建压也经过 13 → 33，不套用返场时序。
+    const booster = profile.clustered && this.plumeMeshes.length === 33
+    const count = throttle > 0 ? actuator.enginesFiring : 0
+    const meco = booster && this.previousCount === 33 && count === 5
+    const boostback = booster && this.previousCount === 13 && count === 33 && simTimeS > 0
+    const coast = booster && this.previousCount === 3 && count === 0 && !catchLanding
+    this.previousCount = count
     // 加色混合以辐亮度表现通透度。BE-3 在稀薄大气中的外焰也应同步变淡。
     const luminosity = profile.propellant === 'HYDROGEN' ? lerp(0.72, 0.24, expansion) : 1
     const intensity = (0.6 + 0.6 * throttle) * profile.perEngineIntensity(actuator.enginesFiring) * lerp(1, 0.65, expansion) * luminosity
@@ -488,7 +501,7 @@ export class PlumeSystem {
     const diamondCount = lerp(MACH_DIAMOND_COUNT, 2.5, expansion)
     const diamondStrength = clamp(1 - expansion * 1.5, 0, 1) * (profile.propellant === 'HYDROGEN' ? 0.6 : kerosene ? 1 : 1.2)
     const mixing = profile.clustered ? smoothstep(3, 24, actuator.enginesFiring) : 0
-    const spoolS = kerosene ? 0.36 : 0.50
+    const spoolS = kerosene || shield ? 0.36 : 0.50
     const flashS = catchLanding ? 0.36 : kerosene ? 0.22 : 0.20
     const staggerStepS = ((kerosene ? 0.14 : 0.18) - 0.03) / Math.max(1, this.plumeMeshes.length - 2)
     let lightPower = 0
@@ -498,6 +511,7 @@ export class PlumeSystem {
 
     for (let i = 0; i < this.plumeMeshes.length; i++) {
       const mesh = this.plumeMeshes[i]!
+      if (shield) shield.jets[i]!.power = 0
       const lit = throttle > 0 && (actuator.activeNozzles?.includes(i) ?? (firingMask?.[i] === 1))
       const wasLit = this.nozzleActive[i] === 1
       this.nozzleActive[i] = lit ? 1 : 0
@@ -511,11 +525,18 @@ export class PlumeSystem {
           mesh.visible = false
           continue
         }
+        if (wasLit && booster) {
+          // 中环先灭，外环隔台分两批收束。返场结束时留一束较长的中心余焰。
+          const duration = meco && i >= 13 ? (i % 2 ? 0.72 : 1.18)
+            : coast && i === 2 ? 0.38 : SHUTDOWN_S
+          this.shutdownDuration[i] = duration + 0.02 * Math.sin(i * 2.4)
+        }
+        const duration = this.shutdownDuration[i]!
         const previousAge = wasLit ? 0 : this.shutdownAge[i]!
         this.shutdownAge[i] = previousAge + stepS
         const age = this.shutdownAge[i]!
-        const previousFade = 1 - previousAge / SHUTDOWN_S
-        const fade = age >= SHUTDOWN_S - 1e-7 ? 0 : 1 - age / SHUTDOWN_S
+        const previousFade = 1 - previousAge / duration
+        const fade = age >= duration - 1e-7 ? 0 : 1 - age / duration
         // 从最后可见的一帧继续淡出，保留关机前的排焰长度和亮度。
         u.uLength.value *= lerp(0.25, 1, fade) / lerp(0.25, 1, previousFade)
         u.uIntensity.value *= fade / previousFade
@@ -534,7 +555,9 @@ export class PlumeSystem {
 
       this.shutdownAge[i] = -1
       this.ignitionAge[i] = snap ? Infinity : (wasLit ? this.ignitionAge[i]! : 0) + stepS
-      const staggerS = i === 0 ? 0 : Math.fround(0.03 + (i - 1) * staggerStepS)
+      // 返场先亮交错的十台外环机，再补齐另十台。沿用单机错峰，保留组内的细微差异。
+      if (boostback && i >= 13 && !wasLit) this.ignitionAge[i]! -= i % 2 ? 0.49 : 0.99
+      const staggerS = shield ? HOT_STAGE_DELAY_S[i]! : i === 0 ? 0 : Math.fround(0.03 + (i - 1) * staggerStepS)
       const localT = this.ignitionAge[i]! - staggerS
       mesh.visible = localT >= 0
       if (!mesh.visible) continue
@@ -579,6 +602,7 @@ export class PlumeSystem {
         u.uBodyColor.value.lerp(kerosene ? TEA_TEB_BODY : METHANE_FLASH_COLOR, flash * (kerosene ? 0.88 : 0.45))
         u.uRimColor.value.lerp(kerosene ? TEA_TEB_BODY : METHANE_FLASH_COLOR, flash * (kerosene ? 0.72 : 0.35))
       }
+      if (shield) shield.jets[i]!.power = intensityScale
       this.lastThrottle[i] = throttle
       this.lastLightEnvelope[i] = intensityScale
       const lightThrottle = throttle * intensityScale

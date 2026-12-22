@@ -965,3 +965,24 @@ it('长征十号乙动态记录烟熏并随仿真快照锁爪，重跑重新堆�
   expect(upper.visible).toBe(false)
   model.dispose()
 })
+
+it('堆叠飞船先点亮两台真空机，再按 2、3、4、6 台建推，回拨清空点火过程', () => {
+  const model = new SuperHeavyModel()
+  const jets = model.object.getObjectsByProperty('name', 'engine-plume')
+  const show = (t: number) => {
+    const { state, derived, actuator } = sample(t < 100 ? 'MECO' : 'HOT_STAGING', t)
+    model.update(state, derived, actuator, 0)
+    return jets.flatMap((jet, i) => jet.visible ? [i] : [])
+  }
+  expect(show(99.99)).toEqual([])
+  expect(show(100)).toEqual([3, 4])
+  const vents = model.object.getObjectByName('hot-stage-vents') as THREE.Mesh<THREE.InstancedBufferGeometry>
+  const flux = vents.geometry.getAttribute('iColorAlpha')
+  expect(flux.getW(2 * flux.count / 32)).toBeGreaterThan(flux.getW(18 * flux.count / 32))
+  expect(show(100.22)).toEqual([0, 3, 4])
+  expect(show(100.34)).toEqual([0, 3, 4, 5])
+  expect(show(100.48)).toHaveLength(6)
+  expect(show(99.99)).toEqual([])
+  expect(show(100)).toEqual([3, 4])
+  model.dispose()
+})

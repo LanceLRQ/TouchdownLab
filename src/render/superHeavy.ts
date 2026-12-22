@@ -113,7 +113,7 @@ export class SuperHeavyModel implements VehicleModel {
   private readonly shield: PlumeShield = {
     envelope: new THREE.Vector4(TRUSS_OUTSIDE, DOME_TOP_Y, BOOSTER_LENGTH, TRUSS_INSIDE),
     rotation: new THREE.Matrix3(),
-    jets: this.upper.engines.map(() => ({ origin: new THREE.Vector3(), open: 0 })),
+    jets: this.upper.engines.map(() => ({ origin: new THREE.Vector3(), open: 0, power: 0 })),
     open: 0,
     transmission: 0,
   }
@@ -496,15 +496,15 @@ export class SuperHeavyModel implements VehicleModel {
 
     const e = rotation.elements
     this.ventFlux.fill(0.22)
-    for (const { origin, open: free } of jets) {
-      if (free === 1) continue
+    for (const { origin, open: free, power: jetPower } of jets) {
+      if (jetPower === 0 || free === 1) continue
       const run = Math.max(0, origin.y - DOME_TOP_Y) / Math.max(0.15, e[4])
       const hx = origin.x - run * e[3], hz = origin.z - run * e[5]
       const radius = Math.max(0.1, Math.hypot(hx, hz))
       for (let i = 0; i < VENT_WINDOWS.length; i++) {
         const { x, z } = VENT_WINDOWS[i]!
         const alignment = Math.max(0, (hx * x + hz * z) / radius)
-        this.ventFlux[i]! += 0.68 * (1 - free) * alignment ** 4
+        this.ventFlux[i]! += 0.68 * jetPower * (1 - free) * alignment ** 4
       }
     }
 
