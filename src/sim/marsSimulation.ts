@@ -105,6 +105,8 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   const history: Checkpoint[] = []
   let hoverDecision: Checkpoint | undefined
   function checkpoint() {
+    // 手动指令可在两个积分步之间触发事件，连同初始状态一起在保存快照前采样。
+    if (history.at(-1)?.eventsLength !== events.length) telemetry.push(sample())
     history.push(snapshot())
   }
 
@@ -516,7 +518,7 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
         s.rover.attitudeEnu = s.attitudeEnu
       }
       const changed = events.length !== before
-      if (changed || !landed && tick() % (s.backshellAttached ? 50 : 10) < stride) telemetry.push(sample())
+      if (!changed && !landed && tick() % (s.backshellAttached ? 50 : 10) < stride) telemetry.push(sample())
       if (changed || tick() % 200 < stride) checkpoint()
       if (s.manualSite.status === 'AWAITING') {
         hoverDecision = history.at(-1)
@@ -564,7 +566,6 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   }
   if (s.phase === 'HYPERSONIC_ENTRY') updateEntryGuide()
   sequence()
-  telemetry.push(sample())
   checkpoint()
   return {
     terrain, stepBy, rewindTo, renderFrame, events, telemetry, decisions, extrema,
