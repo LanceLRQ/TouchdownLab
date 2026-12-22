@@ -343,8 +343,8 @@ export class SuperHeavyModel implements VehicleModel {
     this.add(pins, pinSteel, 'booster-catch-pins').position.y = BOOSTER_CATCH_PIN_HEIGHT
 
     // ---- RCS：热分离环下方，方位与栅格翼错开 ----
-    for (const deg of [30, 150, 270, 0]) {
-      const angle = ((deg + 15) * Math.PI) / 180
+    for (const deg of [45, 135, 225, 315]) {
+      const angle = (deg * Math.PI) / 180
       const mount = new THREE.Object3D()
       mount.position.set(BOOSTER_RADIUS * Math.cos(angle), ringBottom - 2, -BOOSTER_RADIUS * Math.sin(angle))
       mount.rotation.y = angle

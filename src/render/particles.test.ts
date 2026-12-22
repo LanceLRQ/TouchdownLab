@@ -365,6 +365,17 @@ describe('ParticleSystem', () => {
     system.dispose()
   })
 
+  it('RCS 只从选中的挂点生成粒子', () => {
+    const system = new ParticleSystem()
+    const rcsNozzles = [0, 1].map(intensity => ({
+      position: new THREE.Vector3(intensity ? 10 : -10, 10, 0), direction: new THREE.Vector3(1, 0, 0), intensity,
+    }))
+    system.update(liftoffContext({ phase: 'COAST', enginesFiring: 0, altitude: 80_000, rcsFiring: true, rcsNozzles }))
+    expect(system.liveCount).toBeGreaterThan(0)
+    expect(positions(system).filter((_, i) => i % 4 === 0).every(x => x >= 10)).toBe(true)
+    system.dispose()
+  })
+
   it('高速平移时 RCS 短羽流仍接在喷口附近，关阀后消散', () => {
     const system = new ParticleSystem()
     const nozzle = { position: new THREE.Vector3(0, 11, 0), direction: new THREE.Vector3(1, 0, 0) }

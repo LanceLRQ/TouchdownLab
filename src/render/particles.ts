@@ -90,7 +90,7 @@ export interface ParticleContext {
   /** RCS 羽流尺寸缩放（紧凑型亚轨道火箭按箭体尺度缩小）。 */
   rcsScale?: number
   /** RCS 喷口世界坐标与朝外方向（4 组） */
-  rcsNozzles: ReadonlyArray<{ position: THREE.Vector3; direction: THREE.Vector3 }>
+  rcsNozzles: ReadonlyArray<{ position: THREE.Vector3; direction: THREE.Vector3; intensity?: number }>
   /** 发射台中心世界坐标（y 为台面地面） */
   launchPad: THREE.Vector3
   /** 回收目标处的地面/甲板世界 y（场景原点处） */
@@ -720,6 +720,7 @@ export class ParticleSystem {
       const coneSpread = lerp(0.04, 0.18, highAlt)
       const drag = lerp(2.5, 1.6, highAlt)
       c.rcsNozzles.forEach((nozzle, k) => {
+        if (nozzle.intensity === 0) return
         const { direction, position } = nozzle
         const right = this.rcsRight.set(0, 1, 0)
         if (Math.abs(direction.y) > 0.9) right.set(1, 0, 0)

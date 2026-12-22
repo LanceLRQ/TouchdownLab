@@ -22,6 +22,7 @@ import { CameraRig, isTriSplitAvailable, netCatchTowerView, resolveSupportedCame
 import type { CameraMode, CameraTarget, MultiCameraUpdateInput, ShowcaseStage } from './cameras'
 import { enuToThreeVector3 } from './adapters'
 import { RenderPose } from './interpolation'
+import { superHeavyRcsJet } from './superHeavyRcs'
 import { SkyAtmosphere } from './sky'
 import { CloudLayer, CLOUD_UNIFORMS } from './clouds'
 import { ParticleSystem, type ImpactBurstKind, type ParticleContext } from './particles'
@@ -524,8 +525,12 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
         const mount = mounts[k]!
         const nozzle = context.rcsNozzles[k]!
         mount.getWorldPosition(nozzle.position)
-        // 挂载点局部 +X 是径向朝外（rocket.ts 的约定）
-        nozzle.direction.set(1, 0, 0).applyQuaternion(mount.getWorldQuaternion(rcsWorldQuaternion))
+        if (setup.vehicle === 'SUPER_HEAVY') {
+          nozzle.intensity = superHeavyRcsJet(k, actuator.rcsTorque, nozzle.direction)
+        } else {
+          nozzle.direction.set(1, 0, 0)
+        }
+        nozzle.direction.applyQuaternion(mount.getWorldQuaternion(rcsWorldQuaternion))
       }
     }
   }
