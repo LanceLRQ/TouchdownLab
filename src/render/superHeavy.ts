@@ -36,6 +36,12 @@ const AFT_SKIRT_TOP = 4.2
 const HOT_STAGE_RING_HEIGHT = 3.6
 const RING_BAYS = 16
 const PUFFS_PER_WINDOW = 14
+const PUFF_INTERVAL = 0.02 // s，首片贴在窗口，其余 13 片按仿真时钟轮换
+const VENT_WINDOWS = Array.from({ length: RING_BAYS * 2 }, (_, i) => {
+  const upper = i % 2 === 0
+  const angle = (Math.floor(i / 2) + (upper ? 0.3 : 0.7)) * 2 * Math.PI / RING_BAYS
+  return { x: Math.cos(angle), z: -Math.sin(angle), y: upper ? 0.45 : -0.45 }
+})
 const DOME_BASE_Y = BOOSTER_LENGTH - HOT_STAGE_RING_HEIGHT + 0.18
 const DOME_HEIGHT = 1.75
 const DOME_TOP_Y = DOME_BASE_Y + DOME_HEIGHT
@@ -115,7 +121,19 @@ export class SuperHeavyModel implements VehicleModel {
   private readonly relativeRotation = new THREE.Matrix4()
   private readonly rayStart = new THREE.Vector3()
   private readonly rayDirection = new THREE.Vector3()
-  private readonly vents = createParticleBillboards(RING_BAYS * 2 * PUFFS_PER_WINDOW)
+  private readonly gridfin = new THREE.MeshStandardMaterial({ color: 0x42474c, metalness: 0.74, roughness: 0.56 })
+  private readonly dome = new THREE.MeshStandardMaterial({ color: 0x3b4046, metalness: 0.72, roughness: 0.64 })
+  private readonly ringSteel = new THREE.MeshStandardMaterial({ color: 0x8d8e8e, metalness: 0.78, roughness: 0.43 })
+  private readonly vents = createParticleBillboards(VENT_WINDOWS.length * PUFFS_PER_WINDOW)
+  private readonly ventFlux = new Float32Array(VENT_WINDOWS.length)
+  private readonly ventLayers = Array.from({ length: PUFFS_PER_WINDOW }, () => ({
+    birth: -Infinity, origin: new THREE.Vector3(), velocity: new THREE.Vector3(), rotation: new THREE.Quaternion(),
+    flux: new Float32Array(VENT_WINDOWS.length), power: 0, opening: 0,
+  }))
+  private readonly ventCenter = new THREE.Vector3()
+  private readonly ventRotation = new THREE.Quaternion()
+  private readonly puffPosition = new THREE.Vector3()
+  private lastVentTime = Infinity
   private readonly upperActuator: ActuatorState = {
     throttleActual: 1,
     enginesFiring: 6,
@@ -168,12 +186,10 @@ export class SuperHeavyModel implements VehicleModel {
   }
 
   private build(): THREE.InstancedMesh {
+    const { gridfin, dome, ringSteel } = this
     const steel = stainlessMaterial(36)
     const skirt = new THREE.MeshStandardMaterial({ color: 0x8e9196, metalness: 0.85, roughness: 0.42 })
-    const ringSteel = new THREE.MeshStandardMaterial({ color: 0x8d8e8e, metalness: 0.78, roughness: 0.43 })
-    const dome = new THREE.MeshStandardMaterial({ color: 0x3b4046, metalness: 0.72, roughness: 0.64 })
     const aftShield = new THREE.MeshStandardMaterial({ color: 0x1d1e21, roughness: 0.9 })
-    const gridfin = new THREE.MeshStandardMaterial({ color: 0x42474c, metalness: 0.74, roughness: 0.56 })
     const pinSteel = new THREE.MeshStandardMaterial({ color: 0x8a8e93, metalness: 0.85, roughness: 0.35 })
     const nozzleMetal = engineMetalMaterial('raptor')
     this.materials.push(steel.material, skirt, ringSteel, dome, aftShield, gridfin, pinSteel, nozzleMetal)
@@ -358,7 +374,7 @@ export class SuperHeavyModel implements VehicleModel {
    * 分离后的运动是渲染层的示意：分离瞬间速度 + 沿机头方向的恒定加速度。
    */
   private updateUpperStage(phase: Phase, t: number, derived: DerivedState): void {
-    this.vents.mesh.visible = false
+    if (phase !== 'HOT_STAGING' && phase !== 'FLIP' && this.vents.mesh.visible) this.clearVents()
     const attached = UPPER_STAGE_ATTACHED.has(phase)
     // 渲染器在飞行中途才创建（或中途切换任务）时，第一帧就已过了分离点：飞船早已
     // 飞远，不能在此刻才从箭顶"分离"出来
@@ -392,7 +408,7 @@ export class SuperHeavyModel implements VehicleModel {
       const actuator = phase === 'HOT_STAGING' ? this.upperActuator : this.upperActuatorOff
       if (phase === 'HOT_STAGING') this.updateShield(0)
       this.upperPlume.update(derived, actuator, t, false, BOOSTER_LENGTH - DOME_TOP_Y)
-      if (phase === 'HOT_STAGING') this.updateVents(t)
+      if (phase === 'HOT_STAGING') this.updateVents(t, derived)
       return
     }
     const elapsed = t - this.upperSeparationTime
@@ -412,7 +428,7 @@ export class SuperHeavyModel implements VehicleModel {
     const gap = offset.addScaledVector(axis, -BOOSTER_LENGTH).length()
     this.updateShield(gap)
     this.upperPlume.update(derived, this.upperActuator, t, false, Math.max(0, axial))
-    if (phase === 'FLIP') this.updateVents(t)
+    if (phase === 'FLIP') this.updateVents(t, derived)
   }
 
   /** 在助推器局部坐标裁切射线到箭体的高度区间，检查整段（包括翻转中的箭尾）。
@@ -458,31 +474,82 @@ export class SuperHeavyModel implements VehicleModel {
     this.shield.open = 1 - (1 - this.shield.transmission) * (1 - THREE.MathUtils.smoothstep(gap, 0, 12))
   }
 
-  /** 穹顶将喷流导向斜撑两侧的三角窗。两级拉开后，侧向排气和轴向长焰交叠过渡。 */
-  private updateVents(t: number): void {
+  private clearVents(): void {
+    this.lastVentTime = Infinity
+    this.vents.mesh.visible = false
+    this.ringSteel.emissive.setScalar(0)
+    this.dome.emissive.setScalar(0)
+    this.gridfin.emissive.setScalar(0)
+  }
+
+  /** 用受阻喷束在穹顶上的投影分配排气量，近侧的三角窗更亮。 */
+  private updateVents(t: number, derived: DerivedState): void {
     const { mesh, positionSize, colorAlpha } = this.vents
     const power = this.upperPlume.emissionLevel
-    const opening = this.shield.open
-    const strength = power * (1 - opening)
-    mesh.visible = strength > 0
-    if (!mesh.visible) return
-    for (let i = 0; i < RING_BAYS * 2; i++) {
-      const upper = i % 2 === 0
-      const angle = (Math.floor(i / 2) + (upper ? 0.3 : 0.7)) * 2 * Math.PI / RING_BAYS
-      const x = Math.cos(angle), z = -Math.sin(angle)
-      const y = upper ? 0.45 : -0.45
-      const reach = (5.5 + 1.4 * Math.sin(t * 9 + i * 2.4)) * power * (1 + 0.45 * opening)
-      for (let j = 0; j < PUFFS_PER_WINDOW; j++) {
-        const k = i * PUFFS_PER_WINDOW + j
-        const s = j / PUFFS_PER_WINDOW
-        const wave = Math.sin(t * 24 - s * 11 + i * 3.7)
-        const travel = s * reach
-        const radius = BOOSTER_RADIUS - 0.3 + travel
-        const size = 0.72 + travel * (0.60 + 0.15 * wave)
-        positionSize.setXYZW(k, x * radius, y + travel * (0.1 * wave - 0.18 * s), z * radius, size)
-        colorAlpha.setXYZW(k, 3.1, 1.5 - 1.28 * s, 0.53 - 0.49 * s, strength * (1 - s) ** 2 * 0.55)
+    const { open, rotation, jets } = this.shield
+    const strength = power * (1 - open)
+    if (!strength && !mesh.visible) return
+    const glow = strength * (1 + 0.8 * Math.sin(Math.PI * power))
+    this.ringSteel.emissive.setRGB(0.43, 0.105, 0.022).multiplyScalar(glow)
+    this.dome.emissive.copy(this.ringSteel.emissive).multiplyScalar(1.6)
+    this.gridfin.emissive.copy(this.ringSteel.emissive).multiplyScalar(0.11)
+
+    const e = rotation.elements
+    this.ventFlux.fill(0.22)
+    for (const { origin, open: free } of jets) {
+      if (free === 1) continue
+      const run = Math.max(0, origin.y - DOME_TOP_Y) / Math.max(0.15, e[4])
+      const hx = origin.x - run * e[3], hz = origin.z - run * e[5]
+      const radius = Math.max(0.1, Math.hypot(hx, hz))
+      for (let i = 0; i < VENT_WINDOWS.length; i++) {
+        const { x, z } = VENT_WINDOWS[i]!
+        const alignment = Math.max(0, (hx * x + hz * z) / radius)
+        this.ventFlux[i]! += 0.68 * (1 - free) * alignment ** 4
       }
     }
+
+    // 每个时间片记录一次喷出时的姿态、平动速度与亮度。将惯性位置变回当前局部坐标，
+    // 避免翻转时拖着离开窗口的气团旋转。回拨时按当前状态重建，暂停不推进。
+    const inverse = this.inverseStage.copy(this.stage.quaternion).invert()
+    const count = PUFFS_PER_WINDOW - 1
+    const tick = Math.floor(t / PUFF_INTERVAL)
+    mesh.visible = false
+    for (let j = 0; j < PUFFS_PER_WINDOW; j++) {
+      const layer = this.ventLayers[j]!
+      const birth = j === 0 ? t : (tick - (tick + j - 1) % count) * PUFF_INTERVAL
+      const age = t - birth
+      if (j === 0 || layer.birth !== birth || t < this.lastVentTime) {
+        layer.birth = birth
+        layer.rotation.copy(this.stage.quaternion)
+        enuToThreeVector3(derived.enuVelocity, layer.velocity)
+        layer.origin.copy(this.stage.position).addScaledVector(layer.velocity, -age)
+        layer.opening = open
+        layer.power = power
+        for (let i = 0; i < VENT_WINDOWS.length; i++) layer.flux[i] = glow * this.ventFlux[i]!
+      }
+      const center = this.ventCenter.copy(layer.origin).addScaledVector(layer.velocity, age).sub(this.stage.position).applyQuaternion(inverse)
+      const orient = this.ventRotation.copy(inverse).multiply(layer.rotation)
+      const s = age / (count * PUFF_INTERVAL)
+      for (let i = 0; i < VENT_WINDOWS.length; i++) {
+        const k = i * PUFFS_PER_WINDOW + j
+        const flux = layer.flux[i]!
+        if (flux === 0) {
+          colorAlpha.setW(k, 0)
+          continue
+        }
+        mesh.visible = true
+        const { x, y, z } = VENT_WINDOWS[i]!
+        const wave = Math.sin(birth * 21 + i * 3.7)
+        const travel = s * layer.power * (12 + 3 * Math.sin(birth * 9 + i * 2.4) + 2 * wave)
+        const radius = BOOSTER_RADIUS - 0.3 + travel
+        const bend = Math.max(0, travel - 0.55) * (0.27 * wave - 0.18 * s - 0.65 * layer.opening)
+        const p = this.puffPosition.set(x * radius, mesh.position.y + y + bend, z * radius)
+          .applyQuaternion(orient).add(center).sub(mesh.position)
+        positionSize.setXYZW(k, p.x, p.y, p.z, 0.82 + travel * (0.61 + 0.16 * wave))
+        colorAlpha.setXYZW(k, 3 - 2.2 * s, 1.25 - s, 0.45 - 0.28 * s, flux * (1 - s) ** 2 * 0.235)
+      }
+    }
+    this.lastVentTime = t
     positionSize.needsUpdate = true
     colorAlpha.needsUpdate = true
   }
@@ -492,7 +559,7 @@ export class SuperHeavyModel implements VehicleModel {
     this.updatedSinceReset = false
     this.upper.group.visible = true
     this.upperPlume.reset()
-    this.vents.mesh.visible = false
+    this.clearVents()
     for (const fin of this.gridfins) fin.deflectPivot.rotation.y = 0
   }
 

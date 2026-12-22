@@ -591,6 +591,7 @@ export class PlumeSystem {
     this.engineLight.position.y = -Math.min(2, clearance * 0.5)
     this.engineLight.intensity = ENGINE_LIGHT_INTENSITY * Math.sqrt(lightPower) * luminosity
     this.engineLight.color.copy(this.engineLightBaseColor)
+    if (shield) this.engineLight.color.lerp(CATCH_FLASH_CORE, 0.9 * (1 - shield.open))
     if (kerosene && firingNozzles > 0) this.engineLight.color.lerp(TEA_TEB_BODY, flashTotal / firingNozzles)
     if (catchLanding && firingNozzles > 0) this.engineLight.color.lerp(CATCH_FLASH_BODY, flashTotal / firingNozzles)
 

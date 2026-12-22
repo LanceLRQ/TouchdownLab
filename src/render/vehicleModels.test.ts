@@ -530,7 +530,8 @@ it('热分离横移时先放开无遮挡喷口，侧喷与外焰交叠，回拨�
   const model = new SuperHeavyModel()
   const jets = model.object.getObjectsByProperty('name', 'engine-plume') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]
   const bell = model.object.getObjectByName('engine-plume-outer-bell')!
-  const vents = model.object.getObjectByName('hot-stage-vents')!
+  const vents = model.object.getObjectByName('hot-stage-vents') as THREE.Mesh<THREE.InstancedBufferGeometry>
+  const flux = vents.geometry.getAttribute('iColorAlpha')
   const show = (t: number, east: number) => {
     const { state, derived, actuator } = sample(t < 101 ? 'HOT_STAGING' : 'FLIP', t)
     derived.airDensity = 0
@@ -545,8 +546,11 @@ it('热分离横移时先放开无遮挡喷口，侧喷与外焰交叠，回拨�
   expect(Math.min(...split)).toBeLessThan(6)
   expect(vents.visible).toBe(true)
   expect(bell.visible).toBe(true)
+  // 助推器向东移，落在穹顶西侧的喷束应让西窗更亮。横移反向时对调。
+  expect(flux.getW(flux.count / 2)).toBeGreaterThan(flux.getW(0))
   expect(show(102, 5)).toEqual(split)
   const reversed = show(102, -5)
+  expect(flux.getW(0)).toBeGreaterThan(flux.getW(flux.count / 2))
   expect(reversed[3]).toBeGreaterThan(split[3]!)
   expect(reversed[4]).toBeLessThan(split[4]!)
   expect(show(102, 0)).toEqual(jets.map(() => expect.closeTo(5.67, 4)))
@@ -610,6 +614,50 @@ it('热分离窗侧喷跟随建推，拉开间距时与持续伸长的轴向尾�
   model.reset()
   expect(vents.visible).toBe(false)
   show(141)
+  expect(vents.visible).toBe(false)
+  model.dispose()
+})
+
+it('级间残焰脱离窗口后按原方向飘散，反光随撞击消退，回拨和重置清空残留', () => {
+  const model = new SuperHeavyModel()
+  const vents = model.object.getObjectByName('hot-stage-vents') as THREE.Mesh<THREE.InstancedBufferGeometry>
+  const ring = model.object.getObjectByName('hot-stage-ring') as THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>
+  const light = model.object.getObjectByProperty('isPointLight', true) as THREE.PointLight
+  const positions = vents.geometry.getAttribute('iPositionSize')
+  const colors = vents.geometry.getAttribute('iColorAlpha')
+  const show = (t: number, east = 0, roll = 0) => {
+    const { state, derived, actuator } = sample(t < 101 ? 'HOT_STAGING' : 'FLIP', t)
+    derived.enuPosition.x = east
+    derived.roll = roll
+    model.update(state, derived, actuator, 0)
+    model.object.updateMatrixWorld(true)
+  }
+  show(100)
+  expect(ring.material.emissive.r).toBeGreaterThan(0)
+  expect(light.color.r).toBeGreaterThan(light.color.b)
+  show(101)
+  show(101.04)
+  const reference = Array.from({ length: positions.count }, (_, i) =>
+    new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(vents.matrixWorld))
+  show(101.04, 18, 0.5)
+  expect(vents.visible).toBe(true)
+  expect(colors.getW(0)).toBe(0)
+  expect(ring.material.emissive.r).toBe(0)
+  expect(light.color.b).toBeGreaterThan(light.color.r)
+  let airborne = 0
+  for (let i = 0; i < positions.count; i++) {
+    if (colors.getW(i) <= 0.004) continue
+    const point = new THREE.Vector3().fromBufferAttribute(positions, i).applyMatrix4(vents.matrixWorld)
+    expect(point.distanceTo(reference[i]!)).toBeLessThan(1e-4)
+    airborne++
+  }
+  expect(airborne).toBeGreaterThan(32)
+  show(101.4, 18)
+  expect(vents.visible).toBe(false)
+  show(100)
+  expect(vents.visible).toBe(true)
+  model.reset()
+  expect(ring.material.emissive.r).toBe(0)
   expect(vents.visible).toBe(false)
   model.dispose()
 })
