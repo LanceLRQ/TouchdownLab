@@ -26,9 +26,9 @@ const SELFIE_SPOT_M = 3.55
 const ROCK_CLEARANCE_M = .55
 
 // 向量、四元数、DEM 和制导结果均整项替换。只复制会原地更新的闸门、机构和车辙。
-function copyState(state: MarsState): MarsState {
+function copyState(state: MarsState, tracks = state.rover.tracks.slice()): MarsState {
   return { ...state, manualGates: { ...state.manualGates }, manualSite: { ...state.manualSite },
-    rover: { ...state.rover, tracks: state.rover.tracks.slice() } }
+    rover: { ...state.rover, tracks } }
 }
 
 function metrics(s: MarsState): MarsSiteRunMetrics {
@@ -98,7 +98,8 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
     propellantKg: s.propellantKg, altitudeM: altitude() })
 
   function snapshot() {
-    return { state: copyState(s), guide, avoidance, descentRight, gLoad, openingLoadN, extrema: { ...extrema },
+    // 车辙只追加，回拨时从当前轨迹截取前缀，避免每个快照都保留整条轨迹。
+    return { state: copyState(s, []), tracksLength: s.rover.tracks.length, guide, avoidance, descentRight, gLoad, openingLoadN, extrema: { ...extrema },
       telemetryLength: telemetry.length, eventsLength: events.length, decisionsLength: decisions.length }
   }
   type Checkpoint = ReturnType<typeof snapshot>
@@ -530,7 +531,7 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   }
 
   function restore(point: Checkpoint) {
-    s = copyState(point.state)
+    s = copyState(point.state, s.rover.tracks.slice(0, point.tracksLength))
     guide = point.guide
     avoidance = point.avoidance
     descentRight = point.descentRight
