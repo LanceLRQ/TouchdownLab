@@ -10,7 +10,7 @@
  */
 
 import type { CatchMechanismState, CatchVerdict, DerivedState, VehicleState, Vec3 } from '@/types'
-import { DEG } from '@/core/math'
+import { DEG, V } from '@/core/math'
 import { CATCH_SETTLE_STROKE_M, CATCH_SETTLE_TIME_S, TOWER } from '@/core/constants'
 import { CATCH_PLANE_HEIGHT, armInnerHalfGap, catchSettleMotion, horizontalDistanceToTower } from '@/core/towerGeometry'
 import type { VehicleSpec } from '@/vehicle/spec'
@@ -74,7 +74,7 @@ export interface CatchState {
   /** 本步新出的判决，状态机读走后清空 */
   pendingVerdict: CatchVerdict | null
   /** 捕获那一刻的状态快照，供 FlightOutcome 使用 */
-  atCatch: { offsets: CatchOffsets; verticalSpeed: number; horizontalSpeed: number; tilt: number } | null
+  atCatch: { offsets: CatchOffsets; baseOffsets: CatchOffsets; verticalSpeed: number; horizontalSpeed: number; tilt: number } | null
   /** 上一步的终末高度，用于检测穿越捕获面 */
   prevHeight: number
   /** 成功锁止后经过的缓冲时间 (s)。 */
@@ -98,6 +98,7 @@ export function createCatchState(spec?: VehicleSpec): CatchState {
 
 /** 箭体纵轴（箭头方向）的 ENU 单位矢量，由派生的俯仰/偏航角还原。 */
 function bodyAxisEnu(derived: DerivedState): { x: number; y: number; z: number } {
+  if (derived.targetEnuFrame) return derived.targetEnuFrame.nose
   const c = Math.cos(derived.pitch)
   return { x: c * Math.sin(derived.yaw), y: c * Math.cos(derived.yaw), z: Math.sin(derived.pitch) }
 }
@@ -137,18 +138,66 @@ function bodySpansArms(spec: VehicleSpec, heightAbovePlane: number, arms: CatchM
   return heightAbovePlane <= armTop && heightAbovePlane + spec.length >= armBottom
 }
 
-function judgeAtPlane(state: VehicleState, derived: DerivedState, catchState: CatchState): CatchVerdict {
-  const offsets = catchOffsets(derived)
-  const vz = Math.max(0, -derived.verticalSpeed)
-  const vh = Math.hypot(derived.enuVelocity.x, derived.enuVelocity.y)
+/** 与模型的局部 +X 一致，双销沿 nose × belly 排列。仅在进臂后计算。 */
+function boosterPins(state: VehicleState, derived: DerivedState, pinHeight: number) {
+  const axis = bodyAxisEnu(derived)
+  const frame = derived.targetEnuFrame
+  const lateral = frame ? V.cross(axis, frame.belly) : V.create(Math.cos(derived.roll), Math.sin(derived.roll), 0)
+  const center = V.scale(axis, pinHeight)
+  const offsets = {
+    closing: derived.enuPosition.x + center.x,
+    alongArm: -(derived.enuPosition.y + center.y),
+  }
+  const railCenter = (TOWER.armClosedGap + TOWER.catchRailWidth) / 2
+  const arm = V.scale(lateral, railCenter)
+  const height = derived.terminalHeight + center.z - pinHeight
+  const omega = frame
+    ? V.add(V.scale(axis, state.w.x), V.sub(V.scale(frame.belly, state.w.z), V.scale(lateral, state.w.y)))
+    : V.zero()
+  const velocity = V.add(derived.enuVelocity, V.cross(omega, center))
+  const delta = V.cross(omega, arm)
+  return {
+    offsets, arm,
+    first: height - Math.abs(arm.z), last: height + Math.abs(arm.z),
+    descent: -velocity.z + Math.abs(delta.z),
+    speed: Math.max(Math.hypot(velocity.x + delta.x, velocity.y + delta.y),
+      Math.hypot(velocity.x - delta.x, velocity.y - delta.y)),
+  }
+}
+
+/** 将每个销的承力垫投影到本侧活动导轨，绕箭轴转过 180° 时左右互换。 */
+function pinsOnRails(pins: ReturnType<typeof boosterPins>, angle: number): boolean {
+  const { offsets, arm } = pins
+  const pivot = (TOWER.armClosedGap + TOWER.armWidth) / 2
+  const sin = Math.sin(angle), cos = Math.cos(angle)
+  for (const sign of [-1, 1]) {
+    const side = arm.x < 0 ? -sign : sign
+    const dx = side * (offsets.closing + sign * arm.x) - pivot
+    const dz = TOWER.faceToAxis + offsets.alongArm - sign * arm.y
+    const across = dx * cos - dz * sin + (TOWER.armWidth - TOWER.catchRailWidth) / 2
+    const along = dx * sin + dz * cos - TOWER.faceToAxis
+    const projected = Math.abs(arm.x * cos + side * arm.y * sin) / ((TOWER.armClosedGap + TOWER.catchRailWidth) / 2)
+    if (Math.abs(across) >= TOWER.catchRailWidth * (1 + projected) / 2 ||
+        Math.abs(along) >= TOWER.catchRailLength / 2) return false
+  }
+  return true
+}
+
+function judgeAtPlane(state: VehicleState, derived: DerivedState, catchState: CatchState, pins?: ReturnType<typeof boosterPins>): CatchVerdict {
+  const baseOffsets = catchOffsets(derived)
+  const offsets = pins?.offsets ?? baseOffsets
+  const vz = Math.max(0, -derived.verticalSpeed, pins?.descent ?? 0)
+  const horizontalSpeed = Math.hypot(derived.enuVelocity.x, derived.enuVelocity.y)
+  const vh = Math.max(horizontalSpeed, pins?.speed ?? 0)
   const tilt = tiltOf(derived)
-  catchState.atCatch = { offsets, verticalSpeed: derived.verticalSpeed, horizontalSpeed: vh, tilt }
+  catchState.atCatch = { offsets, baseOffsets, verticalSpeed: derived.verticalSpeed, horizontalSpeed, tilt }
 
   const limits = CATCH_LIMITS
   if (
     !catchState.armsOnBody ||
-    Math.abs(offsets.closing) > limits.closingOffset ||
-    Math.abs(offsets.alongArm) > limits.alongArmOffset ||
+    (pins && !pinsOnRails(pins, catchState.arms.armOpenAngle)) ||
+    Math.max(Math.abs(offsets.closing), Math.abs(baseOffsets.closing)) > limits.closingOffset ||
+    Math.max(Math.abs(offsets.alongArm), Math.abs(baseOffsets.alongArm)) > limits.alongArmOffset ||
     vz > limits.hardVerticalSpeed ||
     vh > limits.hardHorizontalSpeed ||
     tilt > limits.hardTilt
@@ -197,6 +246,15 @@ export function updateCatch(
   }
 
   const descending = state.phase === 'LANDING_BURN' || state.phase === 'AERO_DESCENT'
+  const inArmHeight = bodySpansArms(spec, h, catchState.arms)
+  const pins = spec.id === 'SUPER_HEAVY' && descending && inArmHeight ? boosterPins(state, derived, pinHeight) : undefined
+  if (pins) {
+    // 接触箭身时取导轨高度处的截面，避免把倾斜箭体当成直筒。
+    const axis = bodyAxisEnu(derived)
+    const distance = axis.z > 0 ? Math.min(spec.length, (pinHeight - h) / axis.z) : 0
+    offsets.closing += distance * axis.x
+    offsets.alongArm -= distance * axis.y
+  }
   if (
     !catchState.closeCommanded &&
     descending &&
@@ -214,7 +272,7 @@ export function updateCatch(
   // 截面 [|x|−r, |x|+r] 与臂截面 [内侧, 内侧+臂宽] 相交。整个箭体在两臂之外（偏得
   // 很远、或者还在空中横移）就谈不上碰臂
   const alongInZone = offsets.alongArm > -TOWER.faceToAxis - radius && offsets.alongArm < ARM_TIP_ALONG + radius
-  const spans = alongInZone && bodySpansArms(spec, h, catchState.arms)
+  const spans = alongInZone && inArmHeight
   const contactHalfGap = radius + Math.abs(offsets.closing)
   const outsideArms = Math.abs(offsets.closing) - radius > armInnerHalfGap(catchState.arms.armOpenAngle) + TOWER.armWidth
 
@@ -247,16 +305,18 @@ export function updateCatch(
     }
   }
 
-  // 捕获销穿过臂顶（终末高度由正变非正）的那一步判决，只判一次
-  if (catchState.verdict === null && catchState.prevHeight > 0 && h <= 0 && descent > 0) {
-    const verdict = judgeAtPlane(state, derived, catchState)
+  // 低侧先到时若无导轨支撑则已错失，否则等到高侧也落上导轨才可锁止。
+  const missedFirst = pins && pins.first <= 0 && (!catchState.armsOnBody || !pinsOnRails(pins, catchState.arms.armOpenAngle))
+  const clearance = pins?.last ?? h
+  if (catchState.verdict === null && catchState.prevHeight > 0 && (clearance <= 0 || missedFirst) && descent > 0) {
+    const verdict = judgeAtPlane(state, derived, catchState, pins)
     catchState.verdict = verdict
     catchState.pendingVerdict = verdict
     if (verdict === 'CAUGHT' || verdict === 'HARD_CATCH') {
       catchState.arms = { ...catchState.arms, armOpenAngle: 0 }
     }
   }
-  catchState.prevHeight = h
+  catchState.prevHeight = clearance
 }
 
 /** 状态机读取本步新出的判决（读后清空）。 */

@@ -106,6 +106,16 @@ describe('塔臂捕获着陆律（docs/13 §7.5）', () => {
     expect(V.length(V.create(cmd.aCmd.x, cmd.aCmd.y, 0))).toBe(0)
   })
 
+  it('超重低档按装订侧风反向补偿，扶正阶段停止补偿', () => {
+    const ctx = makeCtx()
+    const env = { ...ctx.env, wind: () => V.create(8, -4, 0) }
+    const guidance = createCatchBurnGuidance({ ...ctx, env })
+    const cmd = guidance.compute(STATE, derived({ h: 150, vz: -30 }))
+    expect(cmd.aCmd.x).toBeLessThan(0)
+    expect(cmd.aCmd.y).toBeCloseTo(-cmd.aCmd.x / 2)
+    expect(guidance.compute(STATE, derived({ h: 2, vz: -4 })).aCmd.x).toBe(0)
+  })
+
   it('低档段推力倾角不超过 10°', () => {
     const guidance = createCatchBurnGuidance(makeCtx())
     guidance.compute(STATE, derived({ h: 300, vz: -40 }))

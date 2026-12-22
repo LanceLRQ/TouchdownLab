@@ -89,8 +89,8 @@ export const SUPER_HEAVY_SPEC: VehicleSpec = {
     liftSlope: 2.5,
     /** 单片阻力系数 [近似]：栅格翼格栅迎风，按翼面积取约 1.3 */
     dragCoefficient: 1.3,
-    /** 120° 等分 [官方]，与渲染层 superHeavy.ts 的布置一致 */
-    azimuths: [90 * DEG, 210 * DEG, 330 * DEG],
+    /** V3 对向双翼与第三片翼 [近似]，按模型编号依次位于 BODY −Y、+Y、+Z。 */
+    azimuths: [Math.PI, 0, Math.PI / 2],
   },
 
   rcs: {

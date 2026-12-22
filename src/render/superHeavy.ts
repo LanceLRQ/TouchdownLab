@@ -39,7 +39,6 @@ const GRIDFIN_SPAN = 5.2
 const GRIDFIN_CHORD = 4.6
 const GRIDFIN_DEPTH = 0.62
 const GRIDFIN_PIVOT_OFFSET = 0.18
-const GRIDFIN_AZIMUTHS_DEG = [0, 180, 270]
 
 /** 发动机环：半径、台数、是否可摆；喷口半径 0.6 m，外环外缘贴齐箭体外壁 */
 const ENGINE_RINGS = [
@@ -250,8 +249,9 @@ export class SuperHeavyModel implements VehicleModel {
     })
     this.ownedGeometries.push(finGeometry)
     const housings: THREE.BufferGeometry[] = []
-    for (const deg of GRIDFIN_AZIMUTHS_DEG) {
-      const angle = (deg * Math.PI) / 180
+    for (const azimuth of vehicleSpec('SUPER_HEAVY').gridFin.azimuths!) {
+      // 模型本地 +X = BODY −Y，+Z = BODY +Z。
+      const angle = azimuth - Math.PI
       const mountPivot = new THREE.Object3D()
       const radius = BOOSTER_RADIUS + GRIDFIN_PIVOT_OFFSET
       mountPivot.position.set(radius * Math.cos(angle), GRIDFIN_MOUNT_Y, -radius * Math.sin(angle))

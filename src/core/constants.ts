@@ -233,6 +233,8 @@ export const TOWER = {
   armDepth: 2.4,
   catchRailWidth: 0.5,
   catchRailHeight: 0.3,
+  /** 承力导轨以捕获轴线为中心，沿臂方向前后各 7 m。 */
+  catchRailLength: 14,
   /** 闭合时两臂内侧间隙 (m)：箭体直径 9 m + 两侧各 0.3 m 缓冲 */
   armClosedGap: 9.6,
   /** 单臂最大张开角 (rad)：臂端在箭体轴线处的内侧间隙由 9.6 m 张到约 26 m */

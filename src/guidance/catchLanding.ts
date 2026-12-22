@@ -315,6 +315,14 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
     // 补偿真实姿态翻转与TVC作动的侧向制动延迟；旧助推器保持原位置误差。
     const lookahead = options.lateralCapture ? 2 : 0
     let lateral = lateralCommand(V.create(r.x - target.x + v.x * lookahead, r.y - target.y + v.y * lookahead, 0), V.create(v.x, v.y, 0), lowStageBrake, lowStage, options.lateralPositionGain, options.lateralVelocityGain)
+    if (spec.id === 'SUPER_HEAVY' && lowStage) {
+      // 近竖直时，装订侧风对细长箭身的法向力和展开栅格翼的阻力会持续推偏双销。
+      const wind = ctx.env.wind(derived.altitude)
+      const fin = spec.gridFin
+      const area = spec.refArea + 0.5 * fin.count * fin.area * (fin.dragCoefficient ?? 0)
+      const drift = derived.airDensity * Math.abs(v.z) * area / mass
+      lateral = V.sub(lateral, V.create(wind.x * drift, wind.y * drift, 0))
+    }
     if (lowStage && timeToPlane < UPRIGHT_TIME &&
       (!options.lateralCapture || (h < 5 && Math.hypot(r.x, r.y) < 1 && Math.hypot(v.x, v.y) < .3))) lateral = V.zero()
     if (V.length(lateral) > lateralCap) saturated.push('lateral_authority')

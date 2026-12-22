@@ -71,6 +71,20 @@ describe('任务配置（docs/13 §4.1）', () => {
 })
 
 describe('N 片栅格翼分配（docs/13 §7.4）', () => {
+  it('V3 对向双翼差动产生俯仰，第三片翼单独提供偏航分量', () => {
+    const moments = [0, 1, 2].map(i => {
+      const angles: [number, number, number, number] = [0, 0, 0, 0]
+      angles[i] = 0.1
+      return gridfinMoment(SUPER_HEAVY_SPEC, angles, 40_000, 1)
+    })
+    const [left, right, third] = moments
+    expect(left!.y).toBeLessThan(0)
+    expect(right!.y).toBeCloseTo(-left!.y, 6)
+    expect(left!.z + right!.z).toBeCloseTo(0, 6)
+    expect(third!.z).toBeGreaterThan(0)
+    expect(third!.y).toBeCloseTo(0, 6)
+  })
+
   const vectors = [
     { x: 1.3e5, y: -2.4e5, z: 7.7e4 },
     { x: 0, y: 3e5, z: 0 },

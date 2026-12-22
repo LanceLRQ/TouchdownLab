@@ -84,7 +84,7 @@ export interface GridFinSpec {
    * 各片在箭体横截面内的方位角 (rad)，自 BODY +Y 轴起向 +Z 量。
    *
    * 不填表示猎鹰 9 号的 4 片 X 形布局，走 `vehicle/aeroModel.ts` 里的原始公式；
-   * 填了就按均布 N 片的通用分配（docs/13 §7.4）。两条路径在 4 片时数学等价，
+   * 超重使用三片 T 形分配，其余按均布 N 片分配。两条路径在 4 片时数学等价，
    * 但运算次序不同，猎鹰 9 号保留原公式才能逐位复现金标准。
    */
   azimuths?: readonly number[]

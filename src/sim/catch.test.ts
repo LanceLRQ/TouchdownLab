@@ -94,7 +94,59 @@ describe('捕获判决（docs/13 §7.8）', () => {
   })
 
   it('倾角 3°~6°：HARD_CATCH', () => {
-    expect(descend({ vEnd: 1, tilt: 4 * DEG }).verdict).toBe('HARD_CATCH')
+    expect(descend({ vEnd: 1, y: -1, tilt: 4 * DEG }).verdict).toBe('HARD_CATCH')
+  })
+
+  it('销中心随倾角投影，箭底居中也可能沿臂越界', () => {
+    const contact = descend({ vEnd: 1, tilt: 3 * DEG }).atCatch!
+    expect(contact.baseOffsets.alongArm).toBeCloseTo(0)
+    expect(contact.offsets.alongArm).toBeCloseTo(-3.50, 2)
+    expect(descend({ vEnd: 1, tilt: 4 * DEG }).verdict).toBe('MISSED_ARMS')
+    expect(descend({ vEnd: 1, x: 0.6 }).verdict).toBe('MISSED_ARMS')
+  })
+
+  it('单侧先到仍要等另一侧承力', () => {
+    const s = createCatchState(SUPER_HEAVY_SPEC)
+    s.armsOnBody = true
+    s.arms.armOpenAngle = 0
+    const angle = 0.2 * DEG
+    const d = makeDerived({ h: 0, tilt: angle })
+    d.targetEnuFrame = {
+      nose: { x: Math.sin(angle), y: 0, z: Math.cos(angle) },
+      belly: { x: 0, y: 1, z: 0 },
+      up: { x: 0, y: 0, z: 1 },
+    }
+    updateCatch(s, SUPER_HEAVY_SPEC, makeState(), d, DT)
+    expect(s.verdict).toBeNull()
+    d.terminalHeight = d.enuPosition.z = -0.02
+    updateCatch(s, SUPER_HEAVY_SPEC, makeState(), d, DT)
+    expect(s.verdict).toBe('CAUGHT')
+  })
+
+  it.each([[0, 0, 'CAUGHT'], [180, 0, 'CAUGHT'], [90, 0, 'MISSED_ARMS'], [0, 0.04, 'MISSED_ARMS']] as const)(
+    '滚转 %d°、俯仰角速度 %d rad/s 时判为 %s', (roll, pitchRate, verdict) => {
+      const s = createCatchState(SUPER_HEAVY_SPEC)
+      s.armsOnBody = true
+      s.arms.armOpenAngle = 0
+      const d = makeDerived({ h: 0 })
+      d.targetEnuFrame = {
+        nose: { x: 0, y: 0, z: 1 },
+        belly: { x: Math.sin(roll * DEG), y: Math.cos(roll * DEG), z: 0 },
+        up: { x: 0, y: 0, z: 1 },
+      }
+      const state = makeState()
+      state.w.y = pitchRate
+      updateCatch(s, SUPER_HEAVY_SPEC, state, d, DT)
+      expect(s.verdict).toBe(verdict)
+    },
+  )
+
+  it('倾斜进塔时用臂高截面检查箭身', () => {
+    const s = createCatchState(SUPER_HEAVY_SPEC)
+    const d = makeDerived({ h: 10, tilt: 12 * DEG })
+    d.yaw = Math.PI / 2
+    updateCatch(s, SUPER_HEAVY_SPEC, makeState(), d, DT)
+    expect(s.verdict).toBe('ARM_STRIKE')
   })
 
   it('沿臂方向偏差超出 4 m：MISSED_ARMS', () => {
@@ -137,7 +189,7 @@ describe('捕获判决（docs/13 §7.8）', () => {
 
 describe.each([SUPER_HEAVY_SPEC, STARSHIP_SPEC])('$id 捕获后锁止', (spec) => {
   it.each([[1, 'CAUGHT'], [3, 'HARD_CATCH']] as const)('%s m/s 到达：%s 后短行程减速并停住', (vEnd, verdict) => {
-    const s = descend({ vEnd, x: 0.6 }, spec)
+    const s = descend({ vEnd, x: spec === SUPER_HEAVY_SPEC ? 0.2 : 0.6 }, spec)
     expect(s.verdict).toBe(verdict)
     expect(s.arms.armOpenAngle).toBe(0)
     expect(pinnedBaseHeight(s, spec)).toBeCloseTo(0, 9)

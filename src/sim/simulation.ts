@@ -482,7 +482,7 @@ export function createSimulation(config: SimConfig, options: { openEntry?: boole
     const t = state.t
     const height = pinnedBaseHeight(capture, vehicleSpec(cfg.vehicle))
     // 夹臂约束闭合轴，沿臂方向保留接触位置。
-    const position = V.create(0, -capture.atCatch!.offsets.alongArm, height)
+    const position = V.create(0, -capture.atCatch!.baseOffsets.alongArm, height)
     const r = enuToEci(position, targetSite, t)
     const up = enuVectorToEci(V.create(0, 0, 1), targetSite, t)
     const north = enuVectorToEci(V.create(0, 1, 0), targetSite, t)

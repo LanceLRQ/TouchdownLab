@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import type { ActuatorState, DerivedState, NetCatchMechanismState, Phase, VehicleState } from '@/types'
 import { TOWER } from '@/core/constants'
+import { SUPER_HEAVY_SPEC } from '@/vehicle/superHeavy'
 import { NET_GANTRY } from '@/core/netGeometry'
 import { BOOSTER_CATCH_PIN_HEIGHT, BOOSTER_LENGTH, BOOSTER_RADIUS, SuperHeavyModel } from './superHeavy'
 import { SHIP_CATCH_PIN_HEIGHT, SHIP_LENGTH, SHIP_RADIUS, StarshipModel, shipHeatingLevel, shipRadiusAt } from './starship'
@@ -406,6 +407,8 @@ describe('超重模型', () => {
       expect(fin.localToWorld(new THREE.Vector3(1, 0, 0)).y).toBeLessThan(fin.getWorldPosition(new THREE.Vector3()).y)
     }
     expect(azimuths).toEqual([0, 180, 270])
+    expect(azimuths).toEqual(SUPER_HEAVY_SPEC.gridFin.azimuths!.map(a =>
+      THREE.MathUtils.euclideanModulo(THREE.MathUtils.radToDeg(a) - 180, 360)))
     const bases = model.object.getObjectByName('booster-gridfin-housings')!
     for (const side of [-1, 1]) {
       const ray = new THREE.Raycaster(new THREE.Vector3(side * 4.56, pins.max.y + 1, 0), new THREE.Vector3(0, -1, 0))

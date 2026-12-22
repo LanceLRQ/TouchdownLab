@@ -114,7 +114,7 @@ export function gridfinMoment(
     }
   }
 
-  // 均布 N 片的通用形式（docs/13 §7.4）：片 i 位于方位角 φᵢ，滚转取各片平均，
+  // N 片的通用形式（docs/13 §7.4）：片 i 位于方位角 φᵢ，滚转取各片平均，
   // 俯仰/偏航按 cos φᵢ / sin φᵢ 投影。代入 4 片 X 形（φ = 0°/90°/180°/270°）即退化
   // 成上面的原始公式。元组里超出片数的位置恒为 0，不参与求和。
   const n = azimuths.length
@@ -147,6 +147,13 @@ export function gridfinDeflectionsForMoment(
   const dYaw = momentBody.z / k
   const azimuths = spec.gridFin.azimuths
   if (azimuths === undefined) return [dRoll + dPitch, dRoll + dYaw, dRoll - dPitch, dRoll - dYaw]
+
+  if (spec.id === 'SUPER_HEAVY') {
+    // T 形翼：δ₂−δ₁ = 3P/2，δ₃ = 3Y/2，三片之和为 3R。
+    const third = 1.5 * dYaw
+    const pair = (3 * dRoll - third) / 2
+    return [pair - 0.75 * dPitch, pair + 0.75 * dPitch, third, 0]
+  }
 
   // 均布时 Σcos φ = Σsin φ = 0、Σcos² = Σsin² = n/2、Σcos·sin = 0，正向模型的逆就是
   // 逐片 δᵢ = dRoll + dPitch·cos φᵢ + dYaw·sin φᵢ（n ≥ 3 时满秩，三轴都可控）

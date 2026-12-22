@@ -2,9 +2,6 @@
  * 超重 / 飞船的演示轨迹（docs/13 §6.7 外观验收）。与 demo.ts 的猎鹰 9 号轨迹一样
  * 不依赖仿真层：脚本化地给出位姿、发动机、栅格翼 / 襟翼与发射塔机构状态，只为让
  * 渲染层的全部动作过一遍，数值不作为物理事实。
- *
- * 阶段名沿用现有 `Phase`（P2 才加入热分离、捕获等新阶段）：超重的热分离借
- * `SEPARATION`，被夹臂托住后借 `TOUCHDOWN`。
  */
 
 import type { ActuatorState, CatchMechanismState, DerivedState, EngineCount, Phase, VehicleState } from '@/types'
@@ -40,6 +37,8 @@ function assemble(input: {
   t: number
   phase: Phase
   east: number
+  north?: number
+  northNext?: number
   altitude: number
   eastNext: number
   altitudeNext: number
@@ -56,7 +55,8 @@ function assemble(input: {
 }): DemoSample {
   const verticalSpeed = (input.altitudeNext - input.altitude) / input.dt
   const eastSpeed = (input.eastNext - input.east) / input.dt
-  const speed = Math.hypot(verticalSpeed, eastSpeed)
+  const northSpeed = ((input.northNext ?? 0) - (input.north ?? 0)) / input.dt
+  const speed = Math.hypot(verticalSpeed, eastSpeed, northSpeed)
   const airDensity = fakeAirDensity(input.altitude)
   const state: VehicleState = {
     t: input.t,
@@ -72,7 +72,7 @@ function assemble(input: {
     ...(input.heatFlux === undefined ? {} : { heatFlux: input.heatFlux }),
     altitude: input.altitude,
     terminalHeight: input.altitude - TOWER.catchPlaneHeight,
-    downrange: Math.abs(input.east),
+    downrange: Math.hypot(input.east, input.north ?? 0),
     speed,
     groundSpeed: speed,
     verticalSpeed,
@@ -86,8 +86,8 @@ function assemble(input: {
     yaw: input.yaw,
     roll: 0,
     // 脚本按离地高度编写；ENU 原点在 35 m 高的捕获面上（core/constants.ts STARBASE_SITES）
-    enuPosition: { x: input.east, y: 0, z: input.altitude - TOWER.catchPlaneHeight },
-    enuVelocity: { x: eastSpeed, y: 0, z: verticalSpeed },
+    enuPosition: { x: input.east, y: input.north ?? 0, z: input.altitude - TOWER.catchPlaneHeight },
+    enuVelocity: { x: eastSpeed, y: northSpeed, z: verticalSpeed },
     comOffset: 30,
     inertia: { x: 1, y: 1, z: 1 },
   }
@@ -118,7 +118,7 @@ const SH_PHASES: ReadonlyArray<readonly [Phase, number]> = [
   ['PITCH_KICK', 8],
   ['GRAVITY_TURN', 18],
   ['MECO', 156],
-  ['SEPARATION', 160],
+  ['HOT_STAGING', 160],
   ['FLIP', 163],
   ['BOOSTBACK', 172],
   ['COAST', 222],
@@ -128,18 +128,30 @@ const SH_PHASES: ReadonlyArray<readonly [Phase, number]> = [
 ]
 const SH_DURATION = 440
 
-const SH_ALTITUDE_M: Keyframe[] = [
-  [0, TOWER.mountTopHeight],
-  [8, TOWER.mountTopHeight + 120],
-  [60, 11_000],
-  [156, 68_000],
-  [172, 76_000],
-  [222, 95_000],
-  [340, 22_000],
-  [396, 1_100],
-  [410, 160],
-  [SH_CATCH_T, TOWER.catchPlaneHeight],
+// 三次 Hermite 插值保留节点竖速，避免点火和减机时短暂停住。
+const SH_ALTITUDE_M: [time: number, height: number, velocity: number][] = [
+  [0, TOWER.mountTopHeight, 0],
+  [8, TOWER.mountTopHeight + 120, 35],
+  [60, 11_000, 425],
+  [156, 68_000, 550],
+  [172, 76_000, 470],
+  [222, 95_000, 0],
+  [340, 22_000, -850],
+  [396, 1_100, -188],
+  [402, 430, -46],
+  [410, 140, -25],
+  [SH_CATCH_T, TOWER.catchPlaneHeight, catchSettleMotion(0).verticalSpeed],
 ]
+
+function boosterAltitude(t: number): number {
+  if (t <= 0) return TOWER.mountTopHeight
+  if (t >= SH_CATCH_T) return TOWER.catchPlaneHeight - catchSettleMotion(t - SH_CATCH_T).drop
+  const i = SH_ALTITUDE_M.findIndex(([time]) => time >= t)
+  const [t0, h0, v0] = SH_ALTITUDE_M[i - 1]!
+  const [t1, h1, v1] = SH_ALTITUDE_M[i]!
+  const u = (t - t0) / (t1 - t0)
+  return h0 + (h1 - h0) * u * u * (3 - 2 * u) + (t1 - t0) * u * (1 - u) * ((1 - u) * v0 - u * v1)
+}
 const SH_EAST_M: Keyframe[] = [
   [0, 0],
   [18, 300],
@@ -148,10 +160,11 @@ const SH_EAST_M: Keyframe[] = [
   [222, 70_000],
   [340, 6_000],
   [396, 120],
-  [412, 18],
-  [SH_CATCH_T, 0],
-  [SH_DURATION, 0],
+  [406, 0],
 ]
+// 东向偏差先收敛，再从塔外侧沿导轨靠近。机头先向塔、再向外制动，最后扶正。
+const SH_NORTH_M: Keyframe[] = [[222, 0], [396, -25], [403, -25], [416, 0]]
+const SH_TILT_NORTH_DEG: Keyframe[] = [[401, 0], [404, 5], [409, 0], [412, -6], [416, 0]]
 /**
  * 机头相对东向地平线的仰角 (deg)，超过 90° 即翻过竖直、机头朝西：上升朝东；翻转后
  * 朝西点火返场；滑行段经过竖直转回逆速度方向（速度朝西下方 → 机头朝东上方），
@@ -167,8 +180,7 @@ const SH_PITCH_DEG: Keyframe[] = [
   [290, 70],
   [340, 80],
   [396, 88],
-  [SH_CATCH_T, 90],
-  [SH_DURATION, 90],
+  [406, 90],
 ]
 
 function boosterEngines(phase: Phase, t: number): { throttle: number; engineCount: EngineCount } {
@@ -178,7 +190,7 @@ function boosterEngines(phase: Phase, t: number): { throttle: number; engineCoun
     case 'GRAVITY_TURN':
       return { throttle: t > 60 && t < 85 ? 0.75 : 1, engineCount: 33 }
     case 'MECO':
-    case 'SEPARATION':
+    case 'HOT_STAGING':
     case 'FLIP':
       return { throttle: 0.5, engineCount: 3 }
     case 'BOOSTBACK':
@@ -191,7 +203,8 @@ function boosterEngines(phase: Phase, t: number): { throttle: number; engineCoun
 }
 
 function boosterMechanism(t: number): CatchMechanismState {
-  const closeStart = SH_CATCH_T - 4
+  // 与此轨迹在物理步下首次触发合臂的时间同步。
+  const closeStart = SH_CATCH_T - 4.12
   const closing = Math.min(1, Math.max(0, (t - closeStart) / TOWER.armCloseTime))
   const { drop } = catchSettleMotion(t - SH_CATCH_T)
   return {
@@ -211,23 +224,32 @@ export const superHeavyDemo: DemoScenario = {
     const { throttle, engineCount } = boosterEngines(phase, t)
     const descending = t >= 160
     const finWiggle = (i: number): number => (descending && t < SH_CATCH_T ? 12 * DEG * Math.sin(t * 0.7 + i * 2.1) : 0)
-    const elevation = sampleCurve(SH_PITCH_DEG, t)
-    return assemble({
+    const eastTilt = (90 - sampleCurve(SH_PITCH_DEG, t)) * DEG
+    const tilt = sampleCurve(SH_TILT_NORTH_DEG, t) * DEG
+    const nose = { x: Math.sin(eastTilt), y: Math.cos(eastTilt) * Math.sin(tilt), z: Math.cos(eastTilt) * Math.cos(tilt) }
+    const sample = assemble({
       t,
       phase,
       east: sampleCurve(SH_EAST_M, t),
-      altitude: altitudeThroughCatch(SH_ALTITUDE_M, t, SH_CATCH_T),
+      north: sampleCurve(SH_NORTH_M, t),
+      altitude: boosterAltitude(t),
       eastNext: sampleCurve(SH_EAST_M, t + dt),
-      altitudeNext: altitudeThroughCatch(SH_ALTITUDE_M, t + dt, SH_CATCH_T),
+      northNext: sampleCurve(SH_NORTH_M, t + dt),
+      altitudeNext: boosterAltitude(t + dt),
       dt,
-      pitch: (elevation > 90 ? 180 - elevation : elevation) * DEG,
-      yaw: (elevation > 90 ? 270 : 90) * DEG,
+      pitch: Math.asin(nose.z),
+      yaw: Math.atan2(nose.x, nose.y),
       throttle,
       engineCount,
       gridfin: [finWiggle(0), finWiggle(1), finWiggle(2), 0],
       rcs: phase === 'FLIP' || (phase === 'COAST' && t % 5 < 0.4),
       mechanism: boosterMechanism(t),
     })
+    // 用连续的局部轴跨过竖直姿态，确保捕获销始终朝向左右导轨。
+    sample.derived.targetEnuFrame = {
+      nose, belly: { x: 0, y: -Math.cos(tilt), z: Math.sin(tilt) }, up: { x: 0, y: 0, z: 1 },
+    }
+    return sample
   },
 }
 

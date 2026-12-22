@@ -62,8 +62,6 @@ const CARRIAGE_MARGIN = 1.2
 const CARRIAGE_COLLAR_HEIGHT = 3.6
 /** 夹臂铰点：塔面上、左右各偏 `armClosedGap/2 + armWidth/2`，两臂全合时平行 */
 const ARM_PIVOT_X = TOWER.armClosedGap / 2 + TOWER.armWidth / 2
-/** 夹臂顶面的捕获轨道：长度覆盖轴线前后各 7 m */
-const CATCH_RAIL_LENGTH = 14
 /** 加注臂：铰点高度、长度 [近似]，伸出时端头离箭体外壁约 1.5 m */
 const QUICK_DISCONNECT_HEIGHT = 95
 const QUICK_DISCONNECT_LENGTH = 16
@@ -386,7 +384,7 @@ export function buildStarbase(
     // 凸出内侧面 0.25 m——闭合后正好卡住 9 m 箭体，间隙不变量按臂梁本身量
     const innerX = -side * (TOWER.armWidth / 2)
     // 以局部 y=0 为承力面，再向下缩放至轨高，顶面精确等于 carriageHeight。
-    const rail = new THREE.BoxGeometry(TOWER.catchRailWidth, 1, CATCH_RAIL_LENGTH)
+    const rail = new THREE.BoxGeometry(TOWER.catchRailWidth, 1, TOWER.catchRailLength)
     rail.translate(innerX + side * (TOWER.catchRailWidth / 2), -0.5, TOWER.faceToAxis)
     add(rail, railSteel, 'catch-rail', pivot).scale.y = TOWER.catchRailHeight
     const bumpers = [-3, 3].map((dz) => {

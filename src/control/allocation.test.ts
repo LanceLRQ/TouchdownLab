@@ -3,6 +3,7 @@ import type { Vec3 } from '@/types'
 import { V } from '@/core/math'
 import { gridfinMoment } from '@/vehicle/aeroModel'
 import { CZ10B_SPEC } from '@/vehicle/cz10b'
+import { SUPER_HEAVY_SPEC } from '@/vehicle/superHeavy'
 import { FALCON9_SPEC } from '@/vehicle/falcon9'
 import { allocateControl, type AllocationInput } from './allocation'
 
@@ -24,6 +25,16 @@ function baseInput(overrides: Partial<AllocationInput> = {}): AllocationInput {
 }
 
 describe('allocateControl', () => {
+  it('超重三片翼同时限幅，空槽始终为零', () => {
+    const result = allocateControl(baseInput({
+      spec: SUPER_HEAVY_SPEC, angularAccelCmd: V.create(5, -5, 8),
+      engineCount: 0, dynamicPressure: 30_000, gridfinDeployRatio: 1,
+    }))
+    expect(result.saturated).toContain('gridfin_limit')
+    expect(Math.max(...result.gridfin.map(Math.abs))).toBeCloseTo(SUPER_HEAVY_SPEC.gridFin.maxDeflect, 10)
+    expect(result.gridfin[3]).toBe(0)
+  })
+
   it('长十乙三机着陆时的 TVC 权能与中心单机相同', () => {
     const input = baseInput({ spec: CZ10B_SPEC, angularAccelCmd: V.create(0, 0.01, -0.008) })
     const high = allocateControl({ ...input, engineCount: 3 })
