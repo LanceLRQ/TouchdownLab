@@ -180,6 +180,26 @@ describe('捕获判决（docs/13 §7.8）', () => {
     expect(s.verdict).toBe('TOWER_STRIKE')
   })
 
+  it.each([
+    [15.939, null], // 净空 1 mm
+    [15.94, null], // 15.94 + 52 × 0.03 + 4.5 = 22 m，恰好相切
+    [15.94004, 'TOWER_STRIKE'], // 侵入 0.04 mm，当地俯仰角会漏判
+    [15.941, 'TOWER_STRIKE'],
+  ] as const)('飞船擦塔以塔架坐标系为准，箭底北向 %d m', (y, verdict) => {
+    // 当地铅垂相对塔架北倾约 2.51 μrad，若用当地俯仰角还原箭轴，箭顶会偏南约 0.13 mm。
+    const localTilt = 2.51e-6
+    const d = makeDerived({ h: 45, y, vz: -9, tilt: Math.asin(0.03) - localTilt })
+    const z = Math.sqrt(1 - 0.03 ** 2)
+    d.targetEnuFrame = {
+      nose: { x: 0, y: 0.03, z },
+      belly: { x: 0, y: z, z: -0.03 },
+      up: { x: 0, y: Math.sin(localTilt), z: Math.cos(localTilt) },
+    }
+    const s = createCatchState(STARSHIP_SPEC)
+    updateCatch(s, STARSHIP_SPEC, makeState(), d, DT)
+    expect(s.verdict).toBe(verdict)
+  })
+
   it('判决只交给状态机一次', () => {
     const s = descend({ vEnd: 1 })
     expect(takePendingVerdict(s)).toBe('CAUGHT')
