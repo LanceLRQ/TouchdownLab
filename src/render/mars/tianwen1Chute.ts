@@ -143,4 +143,3 @@ export function buildDgb(parent: THREE.Group, textures: MarsTextures, terrain: M
     bag.scale.setScalar(1 - smoothstep(inflation, 0, .18))
   }
 }
-
