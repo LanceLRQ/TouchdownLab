@@ -23,6 +23,7 @@ import {
   gridFinGeometry, gridFinHingeY, heatShieldGeometry, tankDomeGeometry,
 } from './rocketGeometry'
 import { beamGeometry, mergeAll } from './structureGeometry'
+import { createParticleBillboards } from './particles'
 import { PlumeSystem } from './plume'
 import { StarshipBody, STARSHIP_PLUME, stainlessMaterial } from './starshipBody'
 import { engineMetalMaterial } from './textures'
@@ -33,6 +34,8 @@ export const BOOSTER_RADIUS = 4.5 // [docs/13 §3.2] 直径 9 m
 const AFT_SKIRT_TOP = 4.2
 /** 一体式热分离桁架的轴向高度，单位 m。 */
 const HOT_STAGE_RING_HEIGHT = 3.6
+const RING_BAYS = 16
+const PUFFS_PER_WINDOW = 14
 const DOME_BASE_Y = BOOSTER_LENGTH - HOT_STAGE_RING_HEIGHT + 0.18
 const DOME_HEIGHT = 1.75
 const DOME_TOP_Y = DOME_BASE_Y + DOME_HEIGHT
@@ -90,6 +93,7 @@ export class SuperHeavyModel implements VehicleModel {
   private readonly upper = new StarshipBody(0)
   /** 上面级自己的尾焰：热分离时飞船点火，由本模型驱动，不经外层 PlumeSystem */
   private readonly upperPlume: PlumeSystem
+  private readonly vents = createParticleBillboards(RING_BAYS * 2 * PUFFS_PER_WINDOW)
   private readonly upperActuator: ActuatorState = {
     throttleActual: 1,
     enginesFiring: 6,
@@ -118,7 +122,8 @@ export class SuperHeavyModel implements VehicleModel {
   private readonly upperSeparationQuaternion = new THREE.Quaternion()
   private readonly upperDriftVelocity = new THREE.Vector3()
   private readonly upperNose = new THREE.Vector3()
-  private readonly clearanceScratch = new THREE.Vector3()
+  private readonly boosterAxis = new THREE.Vector3()
+  private readonly stageOffset = new THREE.Vector3()
   private readonly bodyPositionScratch = new THREE.Vector3()
 
   constructor() {
@@ -166,7 +171,6 @@ export class SuperHeavyModel implements VehicleModel {
     this.add(domeGeometry, dome, 'booster-forward-dome')
 
     // 宽环梁与 16 组立柱、斜撑围成排气窗。
-    const bays = 16
     const beamHeight = 0.48
     const trussRadius = BOOSTER_RADIUS - 0.18
     const ringParts = [
@@ -175,15 +179,27 @@ export class SuperHeavyModel implements VehicleModel {
       annularCollarGeometry(trussRadius, BOOSTER_RADIUS + 0.05, BOOSTER_LENGTH - beamHeight, BOOSTER_LENGTH, 64),
     ]
     const ringNode = (i: number, y: number): THREE.Vector3 => {
-      const angle = i * Math.PI * 2 / bays
+      const angle = i * Math.PI * 2 / RING_BAYS
       return new THREE.Vector3(trussRadius * Math.cos(angle), y, -trussRadius * Math.sin(angle))
     }
-    for (let i = 0; i < bays; i++) {
+    for (let i = 0; i < RING_BAYS; i++) {
       const low = ringNode(i, ringBottom + beamHeight / 2)
       const high = BOOSTER_LENGTH - beamHeight / 2
       ringParts.push(beamGeometry(low, ringNode(i, high), 0.34), beamGeometry(low, ringNode(i + 1, high), 0.32))
     }
     this.add(mergeAll(ringParts), ringSteel, 'hot-stage-ring')
+
+    const { mesh, spin, noise } = this.vents
+    mesh.name = 'hot-stage-vents'
+    mesh.visible = false
+    mesh.position.y = BOOSTER_LENGTH - HOT_STAGE_RING_HEIGHT / 2
+    mesh.material.blending = THREE.AdditiveBlending
+    mesh.geometry.instanceCount = spin.count
+    for (let i = 0; i < spin.count; i++) spin.setXY(i, i * 2.4, i * 0.37)
+    this.stage.add(mesh)
+    this.ownedGeometries.push(mesh.geometry)
+    this.materials.push(mesh.material)
+    this.textures.push(noise)
 
     const chines = [60, 240].map(deg => axialFairingGeometry({
       angle: THREE.MathUtils.degToRad(deg), y0: 1.2, y1: 22.5, width: 1.55, taperLength: 4.2,
@@ -320,6 +336,7 @@ export class SuperHeavyModel implements VehicleModel {
    * 分离后的运动是渲染层的示意：分离瞬间速度 + 沿机头方向的恒定加速度。
    */
   private updateUpperStage(phase: Phase, t: number, derived: DerivedState): void {
+    this.vents.mesh.visible = false
     const attached = UPPER_STAGE_ATTACHED.has(phase)
     // 渲染器在飞行中途才创建（或中途切换任务）时，第一帧就已过了分离点：飞船早已
     // 飞远，不能在此刻才从箭顶"分离"出来
@@ -352,6 +369,7 @@ export class SuperHeavyModel implements VehicleModel {
       // 热分离：飞船在箭体相连时点火，尾焰从级间格栅环喷出
       const actuator = phase === 'HOT_STAGING' ? this.upperActuator : this.upperActuatorOff
       this.upperPlume.update(derived, actuator, t, false, BOOSTER_LENGTH - DOME_TOP_Y)
+      if (phase === 'HOT_STAGING') this.updateVents(t, 0)
       return
     }
     const elapsed = t - this.upperSeparationTime
@@ -362,10 +380,51 @@ export class SuperHeavyModel implements VehicleModel {
       .addScaledVector(this.upperNose, 0.5 * UPPER_STAGE_ACCELERATION * elapsed * elapsed)
     this.upper.group.quaternion.copy(this.upperSeparationQuaternion)
     // 沿飞船轴投影助推器实体包络，翻转时也为靠近喷口的一侧留出半径余量。
-    const cos = this.clearanceScratch.set(0, 1, 0).applyQuaternion(this.stage.quaternion).dot(this.upperNose)
+    const axis = this.boosterAxis.set(0, 1, 0).applyQuaternion(this.stage.quaternion)
+    const offset = this.stageOffset.subVectors(this.upper.group.position, this.stage.position)
+    const cos = axis.dot(this.upperNose)
     const extent = DOME_TOP_Y * Math.max(0, cos) + BOOSTER_RADIUS * Math.sqrt(Math.max(0, 1 - cos * cos))
-    const distance = this.clearanceScratch.subVectors(this.upper.group.position, this.stage.position).dot(this.upperNose)
-    this.upperPlume.update(derived, this.upperActuator, t, false, Math.max(0, distance - extent))
+    const axial = offset.dot(this.upperNose) - extent
+
+    // 俯视飞船喷口平面，求喷流轴到助推器轴线段的最近距离。错开后按两级半径
+    // 和高空外焰的保守扩散斜率（每 4 m 增宽 1 m 半径）逐步放开焰长。
+    offset.addScaledVector(axis, -BOOSTER_LENGTH)
+    const gap = offset.length()
+    offset.addScaledVector(this.upperNose, -offset.dot(this.upperNose))
+    axis.addScaledVector(this.upperNose, -cos)
+    const along = THREE.MathUtils.clamp(-offset.dot(axis) / Math.max(1e-8, axis.lengthSq()), 0, BOOSTER_LENGTH)
+    const lateral = offset.addScaledVector(axis, along).length() - 2 * BOOSTER_RADIUS
+    this.upperPlume.update(derived, this.upperActuator, t, false, Math.max(0, axial, 4 * lateral))
+    if (phase === 'FLIP') this.updateVents(t, gap)
+  }
+
+  /** 穹顶将喷流导向斜撑两侧的三角窗。两级拉开后，侧向排气和轴向长焰交叠过渡。 */
+  private updateVents(t: number, gap: number): void {
+    const { mesh, positionSize, colorAlpha } = this.vents
+    const power = this.upperPlume.emissionLevel
+    const opening = THREE.MathUtils.smoothstep(gap, 0, BOOSTER_RADIUS)
+    const strength = power * (1 - opening)
+    mesh.visible = strength > 0
+    if (!mesh.visible) return
+    for (let i = 0; i < RING_BAYS * 2; i++) {
+      const upper = i % 2 === 0
+      const angle = (Math.floor(i / 2) + (upper ? 0.3 : 0.7)) * 2 * Math.PI / RING_BAYS
+      const x = Math.cos(angle), z = -Math.sin(angle)
+      const y = upper ? 0.45 : -0.45
+      const reach = (5.5 + 1.4 * Math.sin(t * 9 + i * 2.4)) * power * (1 + 0.45 * opening)
+      for (let j = 0; j < PUFFS_PER_WINDOW; j++) {
+        const k = i * PUFFS_PER_WINDOW + j
+        const s = j / PUFFS_PER_WINDOW
+        const wave = Math.sin(t * 24 - s * 11 + i * 3.7)
+        const travel = s * reach
+        const radius = BOOSTER_RADIUS - 0.3 + travel
+        const size = 0.72 + travel * (0.60 + 0.15 * wave)
+        positionSize.setXYZW(k, x * radius, y + travel * (0.1 * wave - 0.18 * s), z * radius, size)
+        colorAlpha.setXYZW(k, 3.1, 1.5 - 1.28 * s, 0.53 - 0.49 * s, strength * (1 - s) ** 2 * 0.55)
+      }
+    }
+    positionSize.needsUpdate = true
+    colorAlpha.needsUpdate = true
   }
 
   reset(): void {
@@ -373,6 +432,7 @@ export class SuperHeavyModel implements VehicleModel {
     this.updatedSinceReset = false
     this.upper.group.visible = true
     this.upperPlume.reset()
+    this.vents.mesh.visible = false
     for (const fin of this.gridfins) fin.deflectPivot.rotation.y = 0
   }
 

@@ -462,10 +462,11 @@ it('热分离时尾焰止于助推器穹顶，随两级净空恢复，回拨后�
   const bell = model.object.getObjectByName('engine-plume-outer-bell') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
   const core = jets[0]!.material.uniforms
   const light = model.object.getObjectByProperty('isPointLight', true)!
-  const show = (phase: Phase, t: number, tilt = 0) => {
+  const show = (phase: Phase, t: number, tilt = 0, east = 0) => {
     const { state, derived, actuator } = sample(phase, t)
     derived.airDensity = 0
     derived.pitch -= tilt
+    derived.enuPosition.x = east
     model.update(state, derived, actuator, 0)
   }
   show('HOT_STAGING', 100)
@@ -490,6 +491,12 @@ it('热分离时尾焰止于助推器穹顶，随两级净空恢复，回拨后�
   show('FLIP', 103, 0.06)
   expect(core.uLength.value).toBeLessThan(clearance + 16)
   expect(bell.material.uniforms.uLength.value).toBe(core.uLength.value)
+  // 轴向间距相同，横向错开后可延伸。若助推器另一端还横在喷流下方，仍须限长。
+  show('FLIP', 103, 0, 18)
+  expect(core.uLength.value).toBeGreaterThan(clearance + 16)
+  expect(core.uLength.value).toBeLessThan(48 * 1.6)
+  show('FLIP', 103, 0.3)
+  expect(core.uLength.value).toBeLessThan(21)
   show('FLIP', 107)
   expect(core.uLength.value).toBeCloseTo(48 * 1.6)
   expect(core.uShapeFraction.value).toBe(1)
@@ -500,6 +507,65 @@ it('热分离时尾焰止于助推器穹顶，随两级净空恢复，回拨后�
   show('HOT_STAGING', 100)
   expect(core.uLength.value).toBeCloseTo(clearance, 5)
   expect(bell.visible).toBe(false)
+  model.dispose()
+})
+
+it('热分离窗侧喷跟随建推，拉开间距时与持续伸长的轴向尾焰交叠，暂停和回拨可复现', () => {
+  const model = new SuperHeavyModel()
+  const vents = model.object.getObjectByName('hot-stage-vents') as THREE.Mesh<THREE.InstancedBufferGeometry>
+  const jet = model.object.getObjectByName('engine-plume') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
+  const show = (t: number) => {
+    const { state, derived, actuator } = superHeavyDemo.sample(t)
+    model.update(state, derived, actuator, 0)
+    return jet.material.uniforms.uLength.value as number
+  }
+  expect(vents.visible).toBe(false)
+  show(137.8)
+  expect(vents.visible).toBe(false)
+  show(137.9)
+  const color = vents.geometry.getAttribute('iColorAlpha')
+  const positions = vents.geometry.getAttribute('iPositionSize')
+  const initial = color.getW(0)
+  const attached = show(138.7)
+  expect(vents.visible).toBe(true)
+  const peak = color.getW(0)
+  expect(peak).toBeGreaterThan(initial)
+  // 每束从窗内出发，径向射线不得碰到立柱或斜撑。
+  const ring = model.object.getObjectByName('hot-stage-ring')!
+  model.object.updateMatrixWorld(true)
+  const ray = new THREE.Raycaster()
+  ray.far = 1
+  for (let i = 0; i < 32; i++) {
+    const k = i * positions.count / 32
+    const start = new THREE.Vector3(positions.getX(k), positions.getY(k), positions.getZ(k))
+    const outward = start.clone().setY(0).transformDirection(vents.matrixWorld)
+    ray.set(vents.localToWorld(start), outward)
+    expect(ray.intersectObject(ring, false)).toHaveLength(0)
+  }
+  const snapshot = positions.array.slice()
+  show(138.7)
+  expect(positions.array).toEqual(snapshot)
+  show(138.88)
+  const opening = show(140)
+  expect(opening).toBeGreaterThan(attached)
+  expect(vents.visible).toBe(true)
+  expect(color.getW(0)).toBeLessThan(peak)
+  expect(color.getW(0)).toBeGreaterThan(0)
+  expect(show(141)).toBeGreaterThan(opening)
+  expect(vents.visible).toBe(false)
+  show(138.7)
+  expect(vents.visible).toBe(true)
+  expect(positions.array).toEqual(snapshot)
+  // 直接跨过翻转跳到返场，首次刷新时即便两级仍重合也不应再触发侧喷。
+  show(137.8)
+  show(170)
+  expect(vents.visible).toBe(false)
+  show(138.7)
+  expect(vents.visible).toBe(true)
+  model.reset()
+  expect(vents.visible).toBe(false)
+  show(141)
+  expect(vents.visible).toBe(false)
   model.dispose()
 })
 

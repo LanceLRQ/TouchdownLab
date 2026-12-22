@@ -374,6 +374,11 @@ export class PlumeSystem {
     this.lastSimTimeS = null
   }
 
+  /** 相对整组满推时的发光强度，供级间排气沿用各喷口的错峰点火包络。 */
+  get emissionLevel(): number {
+    return this.engineLight.intensity / (ENGINE_LIGHT_INTENSITY * Math.sqrt(this.plumeMeshes.length))
+  }
+
   /** 返回超重着陆喷口是否处于点火初期，粒子沿用同一时钟，不在回退后重新喷白气。 */
   update(derived: DerivedState, actuator: ActuatorState, simTimeS: number, catchLanding = false, clearance = Infinity): boolean {
     const dt = this.lastSimTimeS === null ? null : simTimeS - this.lastSimTimeS
