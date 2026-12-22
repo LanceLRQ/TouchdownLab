@@ -33,6 +33,9 @@ export const BOOSTER_RADIUS = 4.5 // [docs/13 §3.2] 直径 9 m
 const AFT_SKIRT_TOP = 4.2
 /** 一体式热分离桁架的轴向高度，单位 m。 */
 const HOT_STAGE_RING_HEIGHT = 3.6
+const DOME_BASE_Y = BOOSTER_LENGTH - HOT_STAGE_RING_HEIGHT + 0.18
+const DOME_HEIGHT = 1.75
+const DOME_TOP_Y = DOME_BASE_Y + DOME_HEIGHT
 export { BOOSTER_CATCH_PIN_HEIGHT }
 /** V3 栅格舵的渲染尺寸与方位，铰链在集成桁架下方。 */
 const GRIDFIN_MOUNT_Y = 67.45
@@ -83,7 +86,8 @@ export class SuperHeavyModel implements VehicleModel {
   readonly plumeProfile = SUPER_HEAVY_PLUME
 
   private readonly stage = new THREE.Group()
-  private readonly upper = new StarshipBody()
+  // 堆叠构型的喷口收至尾裙底面，避免横向分离时扫过上环梁。
+  private readonly upper = new StarshipBody(0)
   /** 上面级自己的尾焰：热分离时飞船点火，由本模型驱动，不经外层 PlumeSystem */
   private readonly upperPlume: PlumeSystem
   private readonly upperActuator: ActuatorState = {
@@ -114,6 +118,7 @@ export class SuperHeavyModel implements VehicleModel {
   private readonly upperSeparationQuaternion = new THREE.Quaternion()
   private readonly upperDriftVelocity = new THREE.Vector3()
   private readonly upperNose = new THREE.Vector3()
+  private readonly clearanceScratch = new THREE.Vector3()
   private readonly bodyPositionScratch = new THREE.Vector3()
 
   constructor() {
@@ -156,8 +161,8 @@ export class SuperHeavyModel implements VehicleModel {
     }
     this.add(cylinder(AFT_SKIRT_TOP, ringBottom), steel.material, 'booster-body')
     this.add(cylinder(0, AFT_SKIRT_TOP, BOOSTER_RADIUS + 0.02), skirt, 'booster-aft-skirt')
-    const domeGeometry = tankDomeGeometry(BOOSTER_RADIUS - 0.05, 1.75, 64)
-    domeGeometry.translate(0, ringBottom + 0.18, 0)
+    const domeGeometry = tankDomeGeometry(BOOSTER_RADIUS - 0.05, DOME_HEIGHT, 64)
+    domeGeometry.translate(0, DOME_BASE_Y, 0)
     this.add(domeGeometry, dome, 'booster-forward-dome')
 
     // 宽环梁与 16 组立柱、斜撑围成排气窗。
@@ -166,7 +171,8 @@ export class SuperHeavyModel implements VehicleModel {
     const trussRadius = BOOSTER_RADIUS - 0.18
     const ringParts = [
       annularCollarGeometry(BOOSTER_RADIUS - 0.43, BOOSTER_RADIUS + 0.05, ringBottom, ringBottom + beamHeight, 64),
-      annularCollarGeometry(BOOSTER_RADIUS - 0.43, BOOSTER_RADIUS + 0.05, BOOSTER_LENGTH - beamHeight, BOOSTER_LENGTH, 64),
+      // 上环梁内缘对齐桁架中心线，给半径延伸至 4.25 m 的真空喷口留出净空。
+      annularCollarGeometry(trussRadius, BOOSTER_RADIUS + 0.05, BOOSTER_LENGTH - beamHeight, BOOSTER_LENGTH, 64),
     ]
     const ringNode = (i: number, y: number): THREE.Vector3 => {
       const angle = i * Math.PI * 2 / bays
@@ -332,7 +338,8 @@ export class SuperHeavyModel implements VehicleModel {
       this.upperPlume.reset()
     }
     if (!this.upper.group.visible) return
-    if (!attached && !this.upperSeparated) {
+    // 快进后可能回拨到首次绘制分离之前，不能沿旧锚点倒推飞船位置。
+    if (!attached && (!this.upperSeparated || t < this.upperSeparationTime)) {
       this.upperSeparated = true
       this.upperSeparationTime = t
       this.upperSeparationQuaternion.copy(this.stage.quaternion)
@@ -343,7 +350,8 @@ export class SuperHeavyModel implements VehicleModel {
       this.upper.group.position.set(0, BOOSTER_LENGTH, 0).applyQuaternion(this.stage.quaternion).add(this.stage.position)
       this.upper.group.quaternion.copy(this.stage.quaternion)
       // 热分离：飞船在箭体相连时点火，尾焰从级间格栅环喷出
-      this.upperPlume.update(derived, phase === 'HOT_STAGING' ? this.upperActuator : this.upperActuatorOff, t)
+      const actuator = phase === 'HOT_STAGING' ? this.upperActuator : this.upperActuatorOff
+      this.upperPlume.update(derived, actuator, t, false, BOOSTER_LENGTH - DOME_TOP_Y)
       return
     }
     const elapsed = t - this.upperSeparationTime
@@ -353,7 +361,11 @@ export class SuperHeavyModel implements VehicleModel {
       .addScaledVector(this.upperDriftVelocity, elapsed)
       .addScaledVector(this.upperNose, 0.5 * UPPER_STAGE_ACCELERATION * elapsed * elapsed)
     this.upper.group.quaternion.copy(this.upperSeparationQuaternion)
-    this.upperPlume.update(derived, this.upperActuator, t)
+    // 沿飞船轴投影助推器实体包络，翻转时也为靠近喷口的一侧留出半径余量。
+    const cos = this.clearanceScratch.set(0, 1, 0).applyQuaternion(this.stage.quaternion).dot(this.upperNose)
+    const extent = DOME_TOP_Y * Math.max(0, cos) + BOOSTER_RADIUS * Math.sqrt(Math.max(0, 1 - cos * cos))
+    const distance = this.clearanceScratch.subVectors(this.upper.group.position, this.stage.position).dot(this.upperNose)
+    this.upperPlume.update(derived, this.upperActuator, t, false, Math.max(0, distance - extent))
   }
 
   reset(): void {

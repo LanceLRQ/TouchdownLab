@@ -210,6 +210,10 @@ it('V3 热分离桁架高 3.6 m，中央高度交替命中立柱、斜撑和三�
   expect(dome.min.y).toBeGreaterThan(68.7)
   expect(dome.max.y).toBeGreaterThan(70)
   expect(dome.max.y).toBeLessThan(72.3)
+  // 上环梁内孔避开中心距 3.1 m、喷口半径 1.15 m 的真空机。
+  ray.set(new THREE.Vector3(0, BOOSTER_LENGTH - 0.08, 0), new THREE.Vector3(0, 0, 1))
+  ray.far = BOOSTER_RADIUS
+  expect(ray.intersectObject(ring, false)[0]!.distance).toBeGreaterThan(4.25)
   expect(model.object.getObjectByName('booster-stringers')).toBeUndefined()
   expect(model.object.getObjectByName('booster-conduits')).toBeUndefined()
   model.dispose()
@@ -450,6 +454,53 @@ describe('超重模型：渲染器在飞行中途创建', () => {
     expect(model.object.getObjectByName('ship-steel')!.parent!.visible).toBe(true)
     model.dispose()
   })
+})
+
+it('热分离时尾焰止于助推器穹顶，随两级净空恢复，回拨后重新受限', () => {
+  const model = new SuperHeavyModel()
+  const jets = model.object.getObjectsByProperty('name', 'engine-plume') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]
+  const bell = model.object.getObjectByName('engine-plume-outer-bell') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>
+  const core = jets[0]!.material.uniforms
+  const light = model.object.getObjectByProperty('isPointLight', true)!
+  const show = (phase: Phase, t: number, tilt = 0) => {
+    const { state, derived, actuator } = sample(phase, t)
+    derived.airDensity = 0
+    derived.pitch -= tilt
+    model.update(state, derived, actuator, 0)
+  }
+  show('HOT_STAGING', 100)
+  const dome = boxOf(model.object, 'booster-forward-dome')
+  const clearance = BOOSTER_LENGTH - dome.max.y
+  for (const jet of jets) {
+    expect(jet.visible).toBe(true)
+    expect(jet.getWorldPosition(new THREE.Vector3()).y).toBeCloseTo(BOOSTER_LENGTH, 5)
+    expect(jet.material.uniforms.uLength.value).toBeCloseTo(clearance, 5)
+    expect(jet.material.uniforms.uShapeFraction.value).toBeLessThan(0.03)
+  }
+  expect(light.getWorldPosition(new THREE.Vector3()).y).toBeGreaterThan(dome.max.y)
+  expect(bell.visible).toBe(false)
+  show('FLIP', 101)
+  expect(core.uLength.value).toBeCloseTo(clearance, 5)
+  show('FLIP', 103)
+  // 固定助推器，飞船沿轴向以 8 m/s² 加速，两秒拉开 16 m。
+  expect(core.uLength.value).toBeCloseTo(clearance + 16, 5)
+  expect(bell.visible).toBe(true)
+  expect(bell.material.uniforms.uLength.value).toBeCloseTo(clearance + 16, 5)
+  // 倾斜时，靠近喷口的一侧会进一步压缩净空。
+  show('FLIP', 103, 0.06)
+  expect(core.uLength.value).toBeLessThan(clearance + 16)
+  expect(bell.material.uniforms.uLength.value).toBe(core.uLength.value)
+  show('FLIP', 107)
+  expect(core.uLength.value).toBeCloseTo(48 * 1.6)
+  expect(core.uShapeFraction.value).toBe(1)
+  expect(bell.material.uniforms.uLength.value).toBeCloseTo(48 * 1.6 * 1.55)
+  expect(bell.material.uniforms.uShapeFraction.value).toBe(1)
+  show('FLIP', 100.9)
+  expect(core.uLength.value).toBeCloseTo(clearance, 5)
+  show('HOT_STAGING', 100)
+  expect(core.uLength.value).toBeCloseTo(clearance, 5)
+  expect(bell.visible).toBe(false)
+  model.dispose()
 })
 
 it('超重回拨到热分离前或重置时清除上面级尾焰', () => {

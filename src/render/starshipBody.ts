@@ -41,8 +41,6 @@ const SL_NOZZLE_HEIGHT = 1.7
 const RVAC_ENGINE_RADIUS = 3.1
 const RVAC_EXIT_RADIUS = 1.15
 const RVAC_NOZZLE_HEIGHT = 3.3
-/** 喷管出口低于尾裙底面的量：两种喷管出口齐平 */
-const NOZZLE_EXIT_BELOW_BASE = 0.3
 
 export type FlapAngles = [forwardLeft: number, forwardRight: number, aftLeft: number, aftRight: number]
 
@@ -133,7 +131,8 @@ export class StarshipBody {
   readonly rcsMounts: THREE.Object3D[] = []
   private readonly flapQuaternion = new THREE.Quaternion()
 
-  constructor() {
+  /** 两种喷管出口齐平，独立飞船的喷口低于尾裙底面 0.3 m。 */
+  constructor(nozzleExitBelowBase = 0.3) {
     const steel = stainlessMaterial(28)
     const tileTex = hexTileTextures({ columns: 8, rows: 8, seed: 17 })
     // 瓦片约 0.9 m：迎风半周 14.1 m ≈ 16 片 → u 方向重复 2 次；v 方向按 1.33 m/行 × 8 行
@@ -203,7 +202,7 @@ export class StarshipBody {
     for (const angle of slAngles) {
       const [x, z] = at(SL_ENGINE_RADIUS, angle)
       const gimbalPivot = new THREE.Group()
-      gimbalPivot.position.set(x, SL_NOZZLE_HEIGHT - NOZZLE_EXIT_BELOW_BASE, z)
+      gimbalPivot.position.set(x, SL_NOZZLE_HEIGHT - nozzleExitBelowBase, z)
       const mesh = new THREE.Mesh(slNozzle, slMetal)
       mesh.name = 'ship-sl-nozzle'
       gimbalPivot.add(mesh)
@@ -216,7 +215,7 @@ export class StarshipBody {
     for (const angle of vacAngles) {
       const [x, z] = at(RVAC_ENGINE_RADIUS, angle)
       const mount = new THREE.Group()
-      mount.position.set(x, RVAC_NOZZLE_HEIGHT - NOZZLE_EXIT_BELOW_BASE, z)
+      mount.position.set(x, RVAC_NOZZLE_HEIGHT - nozzleExitBelowBase, z)
       const mesh = new THREE.Mesh(vacNozzle, vacMetal)
       mesh.name = 'ship-rvac-nozzle'
       mount.add(mesh)

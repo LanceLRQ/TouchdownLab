@@ -62,6 +62,7 @@ const PLUME_VERTEX_SHADER = /* glsl */ `
 #include <common>
 #include <logdepthbuf_pars_vertex>
 uniform float uLength;
+uniform float uShapeFraction;
 uniform float uExitRadius;
 uniform float uExpansion;
 uniform float uDiamondCount;
@@ -71,8 +72,9 @@ varying vec3 vViewNormal;
 varying vec3 vViewDir;
 
 void main() {
-  // 几何是 y ∈ [-1, 0] 的单位开口圆筒；s = 0 在喷口，s = 1 在尾端
-  float s = -position.y;
+  // 单位圆筒 y ∈ [-1, 0]，s 为距喷口的距离占自由焰长的比例。
+  // 受阻时只取自由喷流的前段，避免把整团高空扩散外焰挤进级间隙。
+  float s = -position.y * uShapeFraction;
   #ifdef OUTER_BELL
     float shape = 1.0 + 2.8 * s + 4.8 * s * s;
     float dShapeDs = 2.8 + 9.6 * s;
@@ -94,13 +96,14 @@ void main() {
     float dShapeDs = mix(dSeaDs, 1.8 + 4.4 * s, uExpansion) * taper
                    + baseShape * dSeaTaperDs * (1.0 - untaper);
   #endif
-  vec3 p = vec3(position.x * uExitRadius * shape, -s * uLength, position.z * uExitRadius * shape);
+  vec3 p = vec3(position.x * uExitRadius * shape, position.y * uLength, position.z * uExitRadius * shape);
 
-  vS = s;
+  // 保持近喷口的亮芯，在受限焰长末端平滑淡出。
+  vS = s + (1.0 - uShapeFraction) * smoothstep(0.35, 1.0, -position.y);
   // CylinderGeometry 的周向 UV 从 +Z 向 +X 增长，重复采样自动跨过接缝。
   vAngle = 0.75 - uv.x;
   vec4 mvPosition = modelViewMatrix * vec4(p, 1.0);
-  float dRds = uExitRadius * dShapeDs / max(uLength, 1e-4);
+  float dRds = uExitRadius * dShapeDs * uShapeFraction / max(uLength, 1e-4);
   vec3 viewNormal = normalMatrix * vec3(position.x, dRds, position.z);
   vViewNormal = viewNormal / max(length(viewNormal), 1e-5);
   vViewDir = -mvPosition.xyz / max(length(mvPosition.xyz), 1e-5);
@@ -166,6 +169,7 @@ void main() {
 interface PlumeUniforms {
   [key: string]: THREE.IUniform
   uLength: THREE.IUniform<number>
+  uShapeFraction: THREE.IUniform<number>
   uExitRadius: THREE.IUniform<number>
   uExpansion: THREE.IUniform<number>
   uDiamondCount: THREE.IUniform<number>
@@ -294,6 +298,7 @@ export class PlumeSystem {
     exhaustMounts.forEach((mount, i) => {
       const uniforms: PlumeUniforms = {
         uLength: { value: minLength },
+        uShapeFraction: { value: 1 },
         uExitRadius: { value: exitRadii[i]! },
         uExpansion: { value: 0 },
         uDiamondCount: { value: MACH_DIAMOND_COUNT },
@@ -328,6 +333,7 @@ export class PlumeSystem {
       defines: { OUTER_BELL: 1 },
       uniforms: {
         uLength: { value: minLength },
+        uShapeFraction: { value: 1 },
         uExitRadius: { value: baseRadius },
         uIntensity: { value: 0 },
         uTime: { value: 0 },
@@ -352,7 +358,6 @@ export class PlumeSystem {
     // 每次点火/关机都会卡一帧
     this.engineLight = new THREE.PointLight(colors.engineLight, 0, ENGINE_LIGHT_RANGE_M, 2)
     this.engineLightBaseColor = this.engineLight.color.clone()
-    this.engineLight.position.y = -2
     baseMount.add(this.engineLight)
   }
 
@@ -370,7 +375,7 @@ export class PlumeSystem {
   }
 
   /** 返回超重着陆喷口是否处于点火初期，粒子沿用同一时钟，不在回退后重新喷白气。 */
-  update(derived: DerivedState, actuator: ActuatorState, simTimeS: number, catchLanding = false): boolean {
+  update(derived: DerivedState, actuator: ActuatorState, simTimeS: number, catchLanding = false, clearance = Infinity): boolean {
     const dt = this.lastSimTimeS === null ? null : simTimeS - this.lastSimTimeS
     const snap = dt === null || !Number.isFinite(dt) || dt < -1e-4 || dt > 1.5
     const stepS = snap ? 0 : Math.max(0, dt)
@@ -447,7 +452,9 @@ export class PlumeSystem {
       if (catchLanding && localT < 0.12) landingIgnition = true
       u.uExitRadius.value = profile.exitRadii[i]! * (catchLanding ? 1 + 0.85 * flash : 1)
       const intensityScale = lerp(0.28, 1, ease) * (kerosene ? 1 + 0.22 * flash : 1)
-      u.uLength.value = length * lerp(0.16, 1, ease)
+      const freeLength = length * lerp(0.16, 1, ease)
+      u.uLength.value = Math.min(freeLength, clearance)
+      u.uShapeFraction.value = u.uLength.value / freeLength
       u.uExpansion.value = expansion
       u.uDiamondCount.value = diamondCount
       u.uDiamondStrength.value = diamondStrength
@@ -478,16 +485,19 @@ export class PlumeSystem {
     }
 
     // 各喷口按实际包络贡献亮度，稳态仍按点火台数的平方根缩放。
+    this.engineLight.position.y = -Math.min(2, clearance * 0.5)
     this.engineLight.intensity = ENGINE_LIGHT_INTENSITY * Math.sqrt(lightPower) * luminosity
     this.engineLight.color.copy(this.engineLightBaseColor)
     if (kerosene && firingNozzles > 0) this.engineLight.color.lerp(TEA_TEB_BODY, flashTotal / firingNozzles)
     if (catchLanding && firingNozzles > 0) this.engineLight.color.lerp(CATCH_FLASH_BODY, flashTotal / firingNozzles)
 
-    this.outerBellMesh.visible = expansion > OUTER_BELL_START && lightPower > 1e-4
+    this.outerBellMesh.visible = expansion > OUTER_BELL_START && lightPower > 1e-4 && clearance > profile.minLength
     if (this.outerBellMesh.visible) {
       const u = this.outerBellMaterial.uniforms
-      const bellVisibility = smoothstep(OUTER_BELL_START, 0.62, expansion)
-      u.uLength.value = length * lerp(1.15, 1.55, expansion)
+      const bellVisibility = smoothstep(OUTER_BELL_START, 0.62, expansion) * smoothstep(profile.minLength, profile.maxLength, clearance)
+      const freeLength = length * lerp(1.15, 1.55, expansion)
+      u.uLength.value = Math.min(freeLength, clearance)
+      u.uShapeFraction.value = u.uLength.value / freeLength
       u.uIntensity.value = 0.68 * bellVisibility * Math.sqrt(lightPower / this.plumeMeshes.length) * luminosity
       u.uTime.value = time
     }
