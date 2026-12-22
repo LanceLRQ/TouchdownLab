@@ -67,8 +67,14 @@
         content: '';
         animation: boot-pulse 1.45s ease-in-out infinite;
       }
-      .boot-loader__status { color: #bac8d8; font-size: 12px; letter-spacing: 0.08em; }
-      #boot-loader [data-phase], html:lang(en) #boot-loader [lang="zh-CN"],
+      .boot-loader__status { color: #bac8d8; font-size: 12px; letter-spacing: 0.08em; text-wrap: balance; }
+      .boot-loader__quip { margin-bottom: 8px; font-size: 15px; line-height: 1.5; text-wrap: balance; }
+      @media (max-width: 420px) {
+        html:lang(en) .boot-loader__quip { display: grid; align-items: center; min-height: 3em; }
+      }
+      #boot-loader[data-stage="failed"] .boot-loader__quip { display: none; }
+      #boot-loader [data-phase] { display: none; }
+      html:lang(en) #boot-loader [lang="zh-CN"],
       html:lang(zh) #boot-loader [lang="en"] { display: none; }
       #boot-loader[data-stage="engine"] [data-phase="engine"],
       #boot-loader[data-stage="models"] [data-phase="models"],
@@ -98,13 +104,44 @@
       </div>
       <div class="boot-loader__status"><span lang="zh-CN">航天着陆实验室 · 航天器着陆与回收三维仿真系统</span><span lang="en">Spacecraft Landing &amp; Recovery Simulator</span></div>
       <div class="boot-loader__pulse" aria-hidden="true"></div>
-      <div class="boot-loader__status" role="status" aria-atomic="true">
-        <div data-phase="engine"><span lang="zh-CN">初始化 3D 引擎…</span><span lang="en">Initializing 3D engine…</span></div>
-        <div data-phase="models"><span lang="zh-CN">加载载具与发射场模型…</span><span lang="en">Loading vehicle and launch site…</span></div>
-        <div data-phase="shaders"><span lang="zh-CN">编译着色器并就绪首帧…</span><span lang="en">Compiling shaders and preparing the first frame…</span></div>
-        <div data-phase="failed"><span lang="zh-CN">3D 场景加载失败，请刷新页面重试。</span><span lang="en">The 3D scene failed to load. Refresh to try again.</span></div>
+      <div>
+        <div class="boot-loader__quip"></div>
+        <div class="boot-loader__status" role="status" aria-atomic="true">
+          <div data-phase="engine"><span lang="zh-CN">初始化 3D 引擎…</span><span lang="en">Initializing 3D engine…</span></div>
+          <div data-phase="models"><span lang="zh-CN">加载载具与发射场模型…</span><span lang="en">Loading vehicle and launch site…</span></div>
+          <div data-phase="shaders"><span lang="zh-CN">编译着色器并就绪首帧…</span><span lang="en">Compiling shaders and preparing the first frame…</span></div>
+          <div data-phase="failed"><span lang="zh-CN">3D 场景加载失败，请刷新页面重试。</span><span lang="en">The 3D scene failed to load. Refresh to try again.</span></div>
+        </div>
       </div>
     </div>
+    <script>
+      {
+        const loader = document.querySelector('#boot-loader')
+        const quip = loader.querySelector('.boot-loader__quip')
+        const lines = [
+          ['正在把多出来的螺丝登记为备件…', 'Logging leftover bolts as spare parts…'],
+          ['正在跟重力商量晚点上班…', 'Asking gravity to come in late…'],
+          ['正在把发射台从载荷清单里划掉…', 'Crossing the launch pad off the payload list…'],
+          ['正在向月球申请一块平地…', 'Asking the Moon for a flat spot…'],
+          ['正在第三次把降落伞塞回去…', 'Repacking the parachute. Take three…'],
+          ['正在提醒回收船别躲…', 'Asking the drone ship to stop dodging…'],
+          ['正在清点一千牛顿里有几个零…', 'Recounting the zeros in a kilonewton…'],
+          ['正在给祝融号擦后视镜…', 'Polishing Zhurong’s rearview mirrors…'],
+          ['正在把咖啡算进起飞质量…', 'Adding the coffee to the launch mass…'],
+          ['正在跟四条着陆腿统一落地时间…', 'Getting all four legs to agree on touchdown…'],
+          ['正在确认小行星没把探测器采走…', 'Checking who sampled whom at the asteroid…'],
+          ['正在删除黑匣子里的试麦录音…', 'Erasing “Testing, testing” from the black box…'],
+        ]
+        let next = Math.floor(Math.random() * lines.length)
+        const showQuip = () => {
+          if (!loader.isConnected || loader.classList.contains('boot-loader--ready') || loader.dataset.stage === 'failed') return
+          quip.textContent = lines[next][document.documentElement.lang === 'en' ? 1 : 0]
+          next = (next + 1) % lines.length
+          setTimeout(showQuip, 2600)
+        }
+        showQuip()
+      }
+    </script>
     <script type="module">
       import('/src/main.ts').catch(error => {
         document.querySelector('#boot-loader').dataset.stage = 'failed'
