@@ -8,6 +8,27 @@ import { sampleCurve, type Keyframe } from './demoCurves'
 
 const dt = TIMING.physicsDt
 
+it.each([superHeavyDemo, b23NozzleDemo])('超重演示 %# 翻转反向制动、返场滚转和滑行点喷均可回拨', demo => {
+  const at = (t: number) => demo.sample(t).actuator
+  expect(at(140).rcsTorque.z).toBeLessThan(0)
+  expect(at(142).rcsTorque.z).toBeGreaterThan(0)
+  expect(at(160).rcsTorque.x).toBeLessThan(0)
+  expect(at(175).rcsTorque.x).toBeGreaterThan(0)
+  expect(at(191).rcsFiring).toBe(true)
+  const puff = at(250.1)
+  expect(puff.rcsFiring).toBe(true)
+  expect(puff.rcsTorque.y).toBeLessThan(0)
+  expect(puff.rcsTorque.z).toBeLessThan(0)
+  expect(at(251).rcsFiring).toBe(false)
+  expect(at(252.1).rcsFiring).toBe(true)
+  expect(at(312.9).rcsFiring).toBe(true)
+  for (const t of [0, 138, 350, SH_CATCH_T]) {
+    expect(at(t).rcsFiring).toBe(false)
+    expect(at(t).rcsTorque).toEqual({ x: 0, y: 0, z: 0 })
+  }
+  expect(at(250.1)).toEqual(puff)
+})
+
 it.each([superHeavyDemo, b23NozzleDemo])('超重演示 %# 合臂时平滑回正栅格舵，闭合后保持中立', (demo) => {
   const start = SH_CATCH_T - 5
   const initial = demo.sample(start).actuator.gridfinActual

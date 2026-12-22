@@ -22,7 +22,7 @@ import { CameraRig, isTriSplitAvailable, netCatchTowerView, resolveSupportedCame
 import type { CameraMode, CameraTarget, MultiCameraUpdateInput, ShowcaseStage } from './cameras'
 import { enuToThreeVector3 } from './adapters'
 import { RenderPose } from './interpolation'
-import { superHeavyRcsFiring, superHeavyRcsJet } from './superHeavyRcs'
+import { superHeavyRcsJet } from './superHeavyRcs'
 import { SkyAtmosphere } from './sky'
 import { CloudLayer, CLOUD_UNIFORMS } from './clouds'
 import { ParticleSystem, type ImpactBurstKind, type ParticleContext } from './particles'
@@ -507,7 +507,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
     postprocessing.releaseSlotsFrom(active.length)
   }
 
-  function updateParticlePose(context: ParticleContext, model: VehicleModel, state: VehicleState, derived: DerivedState, actuator: ActuatorState, groundY: number, simTimeS = state.t): void {
+  function updateParticlePose(context: ParticleContext, model: VehicleModel, state: VehicleState, derived: DerivedState, actuator: ActuatorState, groundY: number): void {
     context.phase = state.phase
     context.rocketBase.copy(model.getBasePosition())
     context.rocketAxis.set(0, 1, 0).applyQuaternion(model.getBodyQuaternion())
@@ -515,7 +515,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
     context.throttle = actuator.throttleActual
     context.altitude = derived.altitude
     context.targetGroundY = groundY
-    context.rcsFiring = setup.vehicle === 'SUPER_HEAVY' ? superHeavyRcsFiring(actuator, simTimeS) : actuator.rcsFiring
+    context.rcsFiring = actuator.rcsFiring
     context.rcsScale = setup.vehicle === 'NEW_SHEPARD' ? 0.28 : 1
     context.reentry = setup.vehicle === 'STARSHIP' ? model.getReentryParticles?.() : undefined
     if (context.rcsFiring) {
@@ -604,7 +604,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
       && (particles.hasTransientEffects() || (catchEffects?.finished && particles.liveCount > 0))
     particleContext.dt = countdownRemainingS !== undefined ? Math.min(effectsDt, TIMING.maxFrameTime)
       : tailOnly ? Math.min(wallDt, TIMING.maxFrameTime) : dt
-    updateParticlePose(particleContext, rocket, state, derived, actuator, localGroundY ?? world.touchdownGroundY, simTimeS)
+    updateParticlePose(particleContext, rocket, state, derived, actuator, localGroundY ?? world.touchdownGroundY)
     particles.update(particleContext, tailOnly)
 
     // 上限 0.1 s：切走标签页再切回来时两帧间隔可能是几秒，不限幅会让相机瞬移。

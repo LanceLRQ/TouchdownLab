@@ -10,6 +10,7 @@ import { smoothstep } from '@/core/math'
 import { MISSION_MILESTONE_TIMES } from '@/core/missionMilestones'
 import { B23_NOZZLES } from '@/vehicle/superHeavy'
 import { catchSettleMotion } from '@/core/towerGeometry'
+import { SUPER_HEAVY_RCS_MAX, superHeavyRcsDisplay } from './superHeavyRcs'
 import { fakeAirDensity, sampleCurve, type Keyframe } from './demoCurves'
 
 export interface DemoSample {
@@ -52,7 +53,7 @@ function assemble(input: {
   engineCount: EngineCount
   gridfin?: [number, number, number, number]
   flaps?: [number, number, number, number]
-  rcs: boolean
+  rcsTorque?: ActuatorState['rcsTorque']
   heatFlux?: number
   mechanism: CatchMechanismState
 }): DemoSample {
@@ -101,8 +102,8 @@ function assemble(input: {
     gimbalPitch: wiggle * 3 * DEG * Math.sin(input.t * 1.3),
     gimbalYaw: wiggle * 2.5 * DEG * Math.cos(input.t * 0.9),
     gridfinActual: input.gridfin ?? [0, 0, 0, 0],
-    rcsTorque: input.rcs ? { x: 0, y: 0, z: 500 } : { x: 0, y: 0, z: 0 },
-    rcsFiring: input.rcs,
+    rcsTorque: input.rcsTorque ?? { x: 0, y: 0, z: 0 },
+    rcsFiring: input.rcsTorque !== undefined,
     legDeployRatio: 0,
     gridfinDeployRatio: 1,
     flapActual: input.flaps,
@@ -116,6 +117,7 @@ function assemble(input: {
 
 const SH = MISSION_MILESTONE_TIMES.SH_CATCH
 export const SH_CATCH_T = SH.CATCH
+const SH_FLIP_T = 138.88
 const SH_PHASES: ReadonlyArray<readonly [Phase, number]> = [
   ['PRELAUNCH', -3],
   ['LIFTOFF', 0],
@@ -123,7 +125,7 @@ const SH_PHASES: ReadonlyArray<readonly [Phase, number]> = [
   ['GRAVITY_TURN', 23.515],
   ['MECO', SH.MECO],
   ['HOT_STAGING', SH.HOT_STAGING],
-  ['FLIP', 138.88],
+  ['FLIP', SH_FLIP_T],
   ['BOOSTBACK', SH.BOOSTBACK],
   ['COAST', SH.COAST],
   ['AERO_DESCENT', SH.AERO_DESCENT],
@@ -195,6 +197,20 @@ const SH_ENGINES: [time: number, count: EngineCount, throttle: number][] = [
   [370.1, 13, 0.43], [374, 5, 0.55], [381.7, 3, 0.52], [400.95, 0, 0],
 ]
 
+// 无风闭环的三轴平均力矩抽样，单位为单轴量程。仅供演示，不代表实飞阀门时序。
+const SH_RCS_ROLL: Keyframe[] = [
+  [139, 0], [140, -0.1], [150, -0.08], [155, -0.3], [SH.BOOSTBACK, -1], [167, -1],
+  [168, 1], [182, 1], [183, -1], [SH.COAST, -0.5], [189, 0], [SH.AERO_DESCENT, 0], [321, 1], [326, -1], [332, 1],
+]
+const SH_RCS_PITCH: Keyframe[] = [
+  [187, 0], [SH.COAST, -1], [200, -1], [205, -0.105], [250, -0.093], [275, -0.07], [280, 0],
+  [290, 0.11], [300, 0.74], [305, 1], [SH.AERO_DESCENT, 1], [321, -1], [326, 1], [332, 1],
+]
+const SH_RCS_YAW: Keyframe[] = [
+  [140.5, -1], [141, 0], [141.5, 1], [142, 1], [142.5, 0], [187, 0], [SH.COAST, 1], [200, 1],
+  [205, -0.09], [270, -0.09], [280, -0.13], [290, -0.4], [300, -0.84], [305, -1], [328, -1], [332, 1],
+]
+
 function boosterMechanism(t: number): CatchMechanismState {
   // 与此轨迹在物理步下首次触发合臂的时间同步。
   const closeStart = 396.475
@@ -242,9 +258,14 @@ export const superHeavyDemo: DemoScenario = {
       throttle,
       engineCount,
       gridfin: [finWiggle(0), finWiggle(1), finWiggle(2), 0],
-      rcs: phase === 'FLIP' || (phase === 'COAST' && t % 5 < 0.4),
+      rcsTorque: t >= SH_FLIP_T && t < 333 ? {
+        x: sampleCurve(SH_RCS_ROLL, t) * SUPER_HEAVY_RCS_MAX,
+        y: sampleCurve(SH_RCS_PITCH, t) * SUPER_HEAVY_RCS_MAX,
+        z: sampleCurve(SH_RCS_YAW, t) * SUPER_HEAVY_RCS_MAX,
+      } : undefined,
       mechanism,
     })
+    sample.actuator = superHeavyRcsDisplay(sample.actuator, t)
     // 与闭环捕获一致，+Z 指向北侧塔架，−Z 侧第三舵朝外，双销对准左右导轨。
     sample.derived.targetEnuFrame = {
       nose, belly: { x: 0, y: Math.cos(tilt), z: -Math.sin(tilt) }, up: { x: 0, y: 0, z: 1 },
@@ -370,7 +391,7 @@ export const starshipDemo: DemoScenario = {
       throttle,
       engineCount,
       flaps: [forward + flapWiggle(0), forward - flapWiggle(0), aft + flapWiggle(2), aft - flapWiggle(2)],
-      rcs: t > SHIP_FLIP_T - 2 && t < SHIP_FLIP_T + 5,
+      rcsTorque: t > SHIP_FLIP_T - 2 && t < SHIP_FLIP_T + 5 ? { x: 0, y: 0, z: 500 } : undefined,
       mechanism: {
         armOpenAngle: TOWER.armMaxOpenAngle * (1 - closing),
         carriageHeight: TOWER.catchPlaneHeight + SHIP_CATCH_PIN_HEIGHT - drop,

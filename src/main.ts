@@ -39,6 +39,7 @@ import { triggerDownload } from '@/ui/download'
 import { atmosphereAt, windAt } from '@/physics/atmosphere'
 import { computeThrust } from '@/physics/rigidbody'
 import type { CameraMode, MultiBoosterRenderInput, Renderer, RenderLoadStage, RenderQuality } from '@/render'
+import { superHeavyRcsDisplay } from '@/render/superHeavyRcs'
 import { yieldToNextFrame } from '@/render/nextFrame'
 import { defaultRenderQuality } from '@/render/quality'
 import { prefetchVehicleModels } from '@/render/vehicleLoader'
@@ -1183,7 +1184,8 @@ function frame(nowMs: number): void {
   const { derived, actuator, command, telemetry, outcome, stopReason, paused, config: activeConfig } = simulation
   const state = stateAtAlarmBoundary(simulation.state, alarmLeadS)
   // 倒计时归零后仍有建压过渡，尾焰、音效和仪表共用同一份展示工况。
-  const renderedActuator = countdown.applyToActuator(actuator, state.t, command)
+  const launchActuator = countdown.applyToActuator(actuator, state.t, command)
+  const renderedActuator = activeConfig.vehicle === 'SUPER_HEAVY' ? superHeavyRcsDisplay(launchActuator, state.t) : launchActuator
   let multiInputs: Record<BoosterId, MultiBoosterRenderInput> | undefined
   let multiBooster: UiSnapshot['multiBooster']
   let companionView: UiSnapshot['companion']
