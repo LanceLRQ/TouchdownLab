@@ -1181,6 +1181,7 @@ function frame(nowMs: number): void {
 
   const { derived, actuator, command, telemetry, outcome, stopReason, paused, config: activeConfig } = simulation
   const state = stateAtAlarmBoundary(simulation.state, alarmLeadS)
+  // 倒计时归零后仍有建压过渡，尾焰、音效和仪表共用同一份展示工况。
   const renderedActuator = countdown.applyToActuator(actuator, state.t)
   let multiInputs: Record<BoosterId, MultiBoosterRenderInput> | undefined
   let multiBooster: UiSnapshot['multiBooster']
@@ -1222,7 +1223,6 @@ function frame(nowMs: number): void {
   const mechanism = simulation.catchMechanism
   if (mechanism) renderer.setCatchMechanism(mechanism)
   if (view === 'SIMULATION') {
-    const displayedActuator = countdownRemainingS === undefined ? actuator : renderedActuator
     const pressure = atmosphereAt(derived.altitude, activeConfig.atmosphereDensityScale).pressure
     const { enginesFiring, throttleActual, rcsFiring } = renderedActuator
     const { dynamicPressure, mach } = derived
@@ -1320,11 +1320,11 @@ function frame(nowMs: number): void {
       }
       if (playSonicBoom) rocketAudio.triggerSonicBoom(distanceM)
     }
-    const thrustN = computeThrust(state, displayedActuator, activeConfig, pressure).magnitude
+    const thrustN = computeThrust(state, renderedActuator, activeConfig, pressure).magnitude
     if (alarmToast && nowMs >= alarmToast.expiresMs) alarmToast = undefined
     ui.update({
       state, derived, command, telemetry, outcome, stopReason, paused, countdownRemainingS, countdownPaused,
-      actuator: displayedActuator, config: activeConfig, thrustN, initialFuel, multiBooster, companion: companionView,
+      actuator: renderedActuator, config: activeConfig, thrustN, initialFuel, multiBooster, companion: companionView,
       alarms: alarmClock.alarms, missionTimeS: alarmTimeS(), alarmToast: alarmToast?.text, autoWarp: autoWarp.snapshot,
     })
   }

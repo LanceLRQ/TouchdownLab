@@ -377,6 +377,47 @@ it('倒计时跟随超重分环点火，倒计时暂停、仿真暂停、切后�
   expect(audio.silence).toHaveBeenCalledWith(true)
 })
 
+it.each([
+  ['SH_CATCH', 33],
+  ['FH_TRIPLE', 27],
+] as const)('%s 起飞交接时灯图、姿态尾焰和推力保持建压显示', async (mission, count) => {
+  history.replaceState(null, '', '#sim/' + mission)
+  await import('./main')
+  renderFrame()
+  await vi.waitFor(() => expect(mission === 'FH_TRIPLE' ? preview.renderMulti : preview.render).toHaveBeenCalled())
+  if (get('.ui-root').dataset.drawer !== 'open') get('.ui-top__drawer').click()
+  get('[name="cornerOverlay"]').click()
+  get('.ui-controlbar__play').click()
+  renderFrame()
+  advanceFrames(5000)
+  const instruments = get('.ui-arcbar__instruments')
+  const [thrust, twr] = document.querySelectorAll('.ui-enginediagram__stat-value')
+  const initialThrust = parseFloat(thrust.textContent!)
+  expect(initialThrust).toBeGreaterThan(0)
+  for (const dt of [15, 35, 45, 5]) {
+    renderFrame(dt)
+    expect(instruments.querySelectorAll('.ui-broadcast-engine__dot--lit')).toHaveLength(count)
+    expect(get('.ui-corner-hud .ui-broadcast-engine__count').textContent).toBe(`${count}/${count}`)
+    expect(instruments.querySelector('.ui-broadcast-attitude__plume')!.getAttribute('visibility')).toBe('visible')
+    expect(parseFloat(thrust.textContent!)).toBeGreaterThan(initialThrust * 0.9)
+    expect(parseFloat(twr.textContent!)).toBeGreaterThan(1)
+  }
+})
+
+it.each([
+  ['NG_ASDS', 1600, '点火建压', '7/7'],
+  ['NS_SUBORBITAL', 2500, '压紧臂锁定', '0/1'],
+  ['NS_SUBORBITAL', 3000, '点火建压', '1/1'],
+] as const)('%s 倒计时经过 %i ms 后提示与发动机灯图同步', async (mission, elapsed, stage, count) => {
+  history.replaceState(null, '', '#sim/' + mission)
+  await start()
+  get('.ui-controlbar__play').click()
+  renderFrame()
+  advanceFrames(elapsed)
+  expect(get('.ui-arcbar__instruments .ui-broadcast-engine__count').textContent).toBe(count)
+  expect(get('.ui-countdown__stage').textContent).toBe(stage)
+})
+
 it('海上撞击反馈只触发一次，回看清空尾效，重飞立即开始倒计时', async () => {
   history.replaceState(null, '', '#sim/F9_ASDS')
   const simModule = await import('@/sim/simulation')

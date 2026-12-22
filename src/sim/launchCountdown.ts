@@ -36,6 +36,7 @@ type CountdownStatus = 'idle' | 'running' | 'paused' | 'complete' | 'skipped'
 export class LaunchCountdown {
   private readonly durationS: number
   private readonly fullEngineCount: number
+  private readonly ignitionRemainingS: number
   private timeRemainingS: number
   private currentStatus: CountdownStatus = 'idle'
 
@@ -43,10 +44,15 @@ export class LaunchCountdown {
     this.durationS = clamp(durationS ?? defaultCountdownDurationS(vehicle), 0, MAX_COUNTDOWN_SECONDS)
     this.timeRemainingS = this.durationS
     this.fullEngineCount = vehicleSpec(vehicle).engineUsage.ascent
+    this.ignitionRemainingS = vehicle === 'NEW_GLENN' ? NEW_GLENN_IGNITION_REMAINING_S
+      : vehicle === 'NEW_SHEPARD' ? NEW_SHEPARD_IGNITION_REMAINING_S : IGNITION_REMAINING_S
   }
 
   get remainingS(): number { return this.timeRemainingS }
   get status(): CountdownStatus { return this.currentStatus }
+  private get ignitionStarted(): boolean {
+    return this.vehicle !== 'STARSHIP' && this.ignitionRemainingS - this.timeRemainingS >= -TIME_EPSILON_S
+  }
 
   start(): void {
     if (this.currentStatus === 'idle') this.currentStatus = this.durationS === 0 ? 'skipped' : 'running'
@@ -70,8 +76,10 @@ export class LaunchCountdown {
   }
 
   skip(): void {
+    // 只在已点火时跳到满建压。提前跳过、单步和回拨仍直接使用物理工况。
+    const building = (this.currentStatus === 'running' || this.currentStatus === 'paused') && this.ignitionStarted
     this.timeRemainingS = 0
-    this.currentStatus = 'skipped'
+    this.currentStatus = building ? 'complete' : 'skipped'
   }
 
   cancel(): void {
@@ -99,13 +107,11 @@ export class LaunchCountdown {
       }
     }
 
-    const ignitionRemainingS = this.vehicle === 'NEW_GLENN' ? NEW_GLENN_IGNITION_REMAINING_S
-      : this.vehicle === 'NEW_SHEPARD' ? NEW_SHEPARD_IGNITION_REMAINING_S : IGNITION_REMAINING_S
-    const ignitionElapsedS = ignitionRemainingS - this.timeRemainingS
-    if (ignitionElapsedS < -TIME_EPSILON_S) return { ...baseActuator, throttleActual: 0, enginesFiring: 0 }
+    if (!this.ignitionStarted) return { ...baseActuator, throttleActual: 0, enginesFiring: 0 }
+    const ignitionElapsedS = this.ignitionRemainingS - this.timeRemainingS
 
     let rampS = this.vehicle === 'FALCON9' ? 0.8
-      : this.vehicle === 'NEW_GLENN' || this.vehicle === 'NEW_SHEPARD' ? ignitionRemainingS : 2.4
+      : this.vehicle === 'NEW_GLENN' || this.vehicle === 'NEW_SHEPARD' ? this.ignitionRemainingS : 2.4
     let enginesFiring = this.fullEngineCount
     if (this.vehicle === 'SUPER_HEAVY') {
       // 中心 3 台、中环 10 台、外环 20 台依次加入，环序与喷口挂点一致。

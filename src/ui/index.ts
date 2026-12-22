@@ -133,7 +133,7 @@ export interface UiSnapshot {
   paused: boolean
   countdownRemainingS?: number
   countdownPaused?: boolean
-  /** 当前发动机总推力 (N)，倒计时阶段来自建压展示工况。 */
+  /** 当前发动机总推力 (N)，倒计时和起飞过渡期间来自建压展示工况。 */
   thrustN: number
   /** 本次运行起始装载量 (kg)，用于计算当前余量比例。 */
   initialFuel: Readonly<Pick<VehicleState, 'mProp' | 'mRcs'>>
@@ -1409,7 +1409,7 @@ export function createUi(
       const time = formatCountdownClock(remaining)
       const stage = snapshot.config.vehicle === 'STARSHIP'
         ? remaining === 0 ? bi('开始再入', 'ENTRY START') : bi('再入界面接入', 'ENTRY INTERFACE')
-        : remaining === 0 ? bi('释放起飞', 'LIFTOFF') : remaining > 3
+        : remaining === 0 ? bi('释放起飞', 'LIFTOFF') : snapshot.actuator.enginesFiring === 0
           ? bi('压紧臂锁定', 'HOLD-DOWN') : bi('点火建压', 'IGNITION')
       if (countdownClock.textContent !== time) countdownClock.textContent = time
       setText(countdownStage, snapshot.countdownPaused ? `${bi('已暂停', 'PAUSED')} · ${stage}` : stage)

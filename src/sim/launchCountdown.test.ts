@@ -208,6 +208,38 @@ describe('LaunchCountdown', () => {
     expect(countdown.remainingS).toBe(5)
   })
 
+  it.each([
+    ['SUPER_HEAVY', 2.3, 3, 33],
+    ['SUPER_HEAVY', 4.7, 33, 33],
+    ['FALCON_HEAVY', 4.7, 27, 27],
+    ['NEW_GLENN', 1.6, 7, 7],
+    ['NEW_SHEPARD', 3.1, 1, 1],
+  ] as const)('%s 建压中在第 %s 秒跳过，延续点火直到交还仿真', (vehicle, elapsed, lit, full) => {
+    const countdown = new LaunchCountdown(vehicle)
+    const base = createActuatorState()
+    countdown.start()
+    countdown.update(elapsed)
+    expect(countdown.applyToActuator(base).enginesFiring).toBe(lit)
+    if (lit !== full) countdown.pause()
+    countdown.skip()
+    expect(countdown.remainingS).toBe(0)
+    expect(countdown.applyToActuator(base)).toMatchObject({ enginesFiring: full, throttleActual: 1 })
+    expect(countdown.applyToActuator(base, 0.095).throttleActual).toBeGreaterThan(0.9)
+    expect(countdown.applyToActuator(base, 0.8)).toBe(base)
+    expect(base).toMatchObject({ enginesFiring: 0, throttleActual: 0 })
+    countdown.reset()
+    expect(countdown.applyToActuator(base)).toBe(base)
+  })
+
+  it.each(['SUPER_HEAVY', 'NEW_SHEPARD', 'NEW_GLENN', 'STARSHIP'] as const)('%s 未点火时跳过不补点火', vehicle => {
+    const countdown = new LaunchCountdown(vehicle, 6)
+    const base = createActuatorState()
+    countdown.start()
+    countdown.update(vehicle === 'STARSHIP' ? 5 : 0.3)
+    countdown.skip()
+    expect(countdown.applyToActuator(base, 0.05)).toBe(base)
+  })
+
   it('倒计时归零时衔接满建压画面，物理首步与直接起飞完全一致', () => {
     const sim = createSimulation(defaultSimConfig())
     const reference = createSimulation(defaultSimConfig())
