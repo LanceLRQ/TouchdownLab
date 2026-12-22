@@ -11,15 +11,29 @@ type RehearsalFrame = Pick<ReturnType<typeof sampleRehearsalAt>, 'frame' | 'fram
 type CompareFrame = RehearsalFrame | ReturnType<typeof findClosestRehearsalFrame>
 const SIZE = 256
 const SEEK_INTERVAL_MS = 80
+export const COMPARE_DOCK_LABEL: BilingualText = import.meta.env.MODE === 'toy'
+  ? ['导航相机模型', '3D navigation view'] : ['实拍与模型对照', 'Camera & model comparison']
 
 export function createAsteroidCompareDock(id: string, defaultOpen = true) {
-  const store = createHo3FootageStore()
   const element = el('details', 'tw2-pip tw2-compare-dock')
   element.id = id
   element.open = defaultOpen
   const summary = el('summary', 'tw2-pip__summary')
-  summary.append(el('span', undefined, ['实拍与模型对照', 'Camera & model comparison']), createIcon(ChevronDown, { size: 13 }))
+  summary.append(el('span', undefined, COMPARE_DOCK_LABEL), createIcon(ChevronDown, { size: 13 }))
   const body = el('div', 'tw2-compare-dock__body')
+  const modelSquare = el('div', 'tw2-compare-dock__square')
+  const canvas = el('canvas')
+  canvas.width = canvas.height = SIZE
+  canvas.setAttribute('role', 'img')
+  bindLocale(canvas, ['2016 HO3 导航相机模型画面', '2016 HO3 navigation camera model view'], 'aria-label')
+  modelSquare.append(canvas)
+  if (import.meta.env.MODE === 'toy') {
+    body.append(modelSquare)
+    element.append(summary, body)
+    return { element, canvas, update() {}, setActive() {}, refreshLocale() {}, dispose() {} }
+  }
+
+  const store = createHo3FootageStore()
   const views = el('div', 'tw2-compare-dock__views')
   const source = el('section', 'tw2-compare-dock__pane')
   const sourceSquare = el('div', 'tw2-compare-dock__square')
@@ -41,13 +55,7 @@ export function createAsteroidCompareDock(id: string, defaultOpen = true) {
   source.append(el('h3', undefined, ['相机画面', 'Camera Frame']), sourceSquare, frameMeta)
 
   const model = el('section', 'tw2-compare-dock__pane')
-  const modelSquare = el('div', 'tw2-compare-dock__square')
   const modelMode = el('p', 'tw2-compare-dock__meta')
-  const canvas = el('canvas')
-  canvas.width = canvas.height = SIZE
-  canvas.setAttribute('role', 'img')
-  bindLocale(canvas, ['2016 HO3 导航相机模型画面', '2016 HO3 navigation camera model view'], 'aria-label')
-  modelSquare.append(canvas)
   model.append(el('h3', undefined, ['三维模型对照', 'Model View']), modelSquare, modelMode)
   views.append(source, model)
 

@@ -23,7 +23,8 @@ const profiles = {
       '2026-11-20 · 300 m → 100 m → 34 m → turn and ascend at 3.6 m'],
   },
   TW2_REHEARSAL_REPLAY: {
-    title: ['11·20 实拍全过程复盘 · 4h', '11-20 Rehearsal Replay · 4h'],
+    title: import.meta.env.MODE === 'toy' ? ['11·20 三维复盘 · 4h', '11-20 3D Replay · 4h'] as const
+      : ['11·20 实拍全过程复盘 · 4h', '11-20 Rehearsal Replay · 4h'] as const,
     description: (): BilingualText => [
       '2026-11-20 08:57–13:01 · 548 帧实拍反演 300 m → 3.6 m → 270 m 全程同步复盘',
       '2026-11-20 08:57–13:01 · 548 reconstructed frames from 300 m to 3.6 m and back to 270 m',
@@ -137,7 +138,9 @@ export function createAsteroidLobby(config: AsteroidSimConfig, callbacks: HomeLo
     setLoading(loading)
     bindLocale(mc, replay ? ['复盘使用固定反演轨迹，蒙特卡洛仅用于物理仿真', 'Replay uses a fixed trajectory. Monte Carlo is available in physics simulations.']
       : ['蒙特卡洛打靶', 'Monte Carlo'], 'title')
-    bindLocale(launchMain, replay ? ['开始 4h 实拍复盘', 'Start 4h Replay'] : ['启动模拟', 'Launch Simulation'])
+    bindLocale(launchMain, replay
+      ? import.meta.env.MODE === 'toy' ? ['开始 4h 三维复盘', 'Start 4h 3D Replay'] : ['开始 4h 实拍复盘', 'Start 4h Replay']
+      : ['启动模拟', 'Launch Simulation'])
     if (!replay) editor.update(next)
   }
   update(config)

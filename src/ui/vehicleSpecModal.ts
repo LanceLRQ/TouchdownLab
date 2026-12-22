@@ -9,7 +9,7 @@ import { createCountryFlag } from './countryFlag'
 import { createEngineClusterDiagram, createMissionProfileDiagram, createVehicleBlueprintCard } from './docDiagrams'
 import { createIcon, FileText } from './icons'
 import { createInfoModal } from './infoModal'
-import { bindLocale, el } from './localizedDom'
+import { bindLocale, el, sourceLink } from './localizedDom'
 import { attachTooltip } from './tooltip'
 import './vehicleSpecModal.css'
 
@@ -542,11 +542,7 @@ export function createVehicleSpecModal() {
     const list = el('ol', 'ui-vehicle-spec-modal__sources')
     for (const [url, title] of sheet.sources) {
       const item = el('li')
-      const link = el('a', undefined, title)
-      link.href = url
-      link.target = '_blank'
-      link.rel = 'noopener noreferrer'
-      item.append(link)
+      item.append(sourceLink(url, title))
       list.append(item)
     }
     sources.append(el('h3', undefined, ['数据来源与出处', 'Verified Public Sources']), list)

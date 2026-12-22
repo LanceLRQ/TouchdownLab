@@ -2,7 +2,7 @@ import { HO3_PHYSICAL, HO3_SAMPLING_SITE } from '@/core/asteroid/ho3Constants'
 import { TIANWEN2_SPEC } from '@/vehicle/tianwen2'
 import type { BilingualText } from '@/i18n'
 import { createInfoModal } from './infoModal'
-import { el } from './localizedDom'
+import { el, sourceLink } from './localizedDom'
 
 const EVIDENCE = {
   official: ['官方公开', 'Official'], footage: ['实拍反演', 'Footage reconstruction'],
@@ -64,11 +64,7 @@ export function createAsteroidSpecModal() {
   const list = el('ol', 'tw2-spec-sources')
   for (const [url, label] of SOURCES) {
     const entry = el('li')
-    const link = el('a', undefined, label)
-    link.href = url
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
-    entry.append(link)
+    entry.append(sourceLink(url, label))
     list.append(entry)
   }
   references.append(el('h3', undefined, ['参考资料', 'References']), list)

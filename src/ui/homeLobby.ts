@@ -965,7 +965,8 @@ export function createHomeLobby({ model, vehicles, guideButton, disclaimerButton
     setText(mobileSwitch, bi(`切换 (${count}) ▴`, `Switch (${count}) ▴`))
 
     const label = domain === 'ASTEROID_SAMPLING' && asteroidProfile === 'TW2_REHEARSAL_REPLAY'
-      ? bi('开始 4h 实拍复盘', 'Start 4h Replay') : bi('启动模拟', 'Launch Simulation')
+      ? import.meta.env.MODE === 'toy' ? bi('开始 4h 三维复盘', 'Start 4h 3D Replay') : bi('开始 4h 实拍复盘', 'Start 4h Replay')
+      : bi('启动模拟', 'Launch Simulation')
     for (const action of actionButtons) {
       action.direct.disabled = action.prepare.disabled = busy
       action.direct.setAttribute('aria-busy', String(busy))
@@ -1251,6 +1252,8 @@ export function createHomeLobby({ model, vehicles, guideButton, disclaimerButton
 
   return {
     element,
+    secondary,
+    openSetup() { if (canUseSelection()) setStage('prepare') },
     get stage() { return stage },
     get overlayOpen() { return !!helpTrigger || masthead.dataset.menuOpen === 'true' || sheetOpen },
     dismissOverlay,

@@ -14,7 +14,9 @@ import type { createAsteroidMission } from './asteroidMission'
 import { DEFAULT_MARS_MISSION, isMarsProfile, DEFAULT_LUNAR_MISSION, SKIP_REENTRY_PROFILE, isSkipReentryProfile, isAsteroidProfile, isLunarProfile, type RoutedMission, pickRandomHomeMission, readViewLocation, rememberHomeMission, viewHash, type AppView } from '@/app/viewState'
 import { createRocketAudio, type RocketAudioFrame } from '@/audio'
 import { BoosterSonicBoomTracker } from '@/audio/acoustics'
-import type { BilingualText } from '@/i18n'
+import { onLocaleChange, setLocale, type BilingualText } from '@/i18n'
+import { initToyEntry, toyStore as activeToyStore } from './toy/session'
+import type { createToyPanel } from './toy/panel'
 import { TIMING } from '@/core/constants'
 import { V } from '@/core/math'
 import { siteDatumEquals } from '@/core/sites'
@@ -58,7 +60,13 @@ const app = document.querySelector<HTMLDivElement>('#app')
 if (!app) throw new Error('缺少挂载点 #app')
 
 const initialHash = location.hash
-const initialLocation = readViewLocation(initialHash)
+const share = import.meta.env.MODE === 'toy' ? await initToyEntry(location.search) : undefined
+const toyStore = import.meta.env.MODE === 'toy' ? activeToyStore : undefined
+const initialLocation = share?.route ?? readViewLocation(initialHash)
+let toyPanel: ReturnType<typeof createToyPanel> | undefined
+let sharedReplay = !!share?.replay
+let jumping = false
+let suspended = false
 let booting = true
 let homeStorage: Storage | undefined
 try { homeStorage = window.sessionStorage } catch { /* Storage can be disabled. */ }
@@ -116,9 +124,13 @@ const boosterPredictions = new Map<BoosterId, readonly Vec3[]>()
 let lastPredictedPath: readonly Vec3[] | undefined
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
 
+function currentMission(): RoutedMission {
+  return mars && marsDraft ? marsDraft.profile : skipReentry ? SKIP_REENTRY_PROFILE : lunar && lunarDraft ? lunarDraft.profile : asteroid ? asteroidProfile : missionOf(config)
+}
+
 function writeHash(replace = false): void {
   if (booting) return
-  const hash = viewHash(view, mars && marsDraft ? marsDraft.profile : skipReentry ? SKIP_REENTRY_PROFILE : lunar && lunarDraft ? lunarDraft.profile : asteroid ? asteroidProfile : missionOf(config))
+  const hash = viewHash(view, currentMission())
   if (location.hash === hash) return
   if (replace) history.replaceState(null, '', hash)
   else history.pushState(null, '', hash)
@@ -138,6 +150,7 @@ function cancelBatch(): void {
 }
 
 function resetPlayback(): void {
+  jumping = false
   if (isMultiVehicleSimulation(simulation) || simulation.companion) renderer?.resetDirectorOverride()
   rocketAudio.silence(true)
   finalAudioFramePlayed = false
@@ -257,7 +270,13 @@ function offshoreSitesEqual(a: SimConfig, b: SimConfig): boolean {
     && siteDatumEquals(a.sideDroneShipRightSite, b.sideDroneShipRightSite)
 }
 
+function earthDraft(mission: MissionId) {
+  return toyStore?.getDraft(mission, missionConfig(mission)) ?? drafts.get(mission) ?? missionConfig(mission)
+}
+
 function updateLobbyDraft(next: SimConfig): void {
+  const mission = missionOf(next)
+  toyStore?.saveDraft(mission, next, missionConfig(mission))
   if (offshoreSitesEqual(next, config)) {
     renderer?.applyConfig(next)
     updateDraft(next)
@@ -269,7 +288,7 @@ function updateLobbyDraft(next: SimConfig): void {
 function enterHome(mission: MissionId, onEnter?: () => void): void {
   cancelPlacement()
   cancelBatch()
-  const next = drafts.get(mission) ?? missionConfig(mission)
+  const next = earthDraft(mission)
   const apply = () => {
     view = 'HOME'
     updateDraft(next)
@@ -302,6 +321,7 @@ function startCountdown(): void {
 }
 
 function togglePause(): void {
+  if (import.meta.env.MODE === 'toy' && jumping) { jumping = false; return }
   if (countdown.status === 'running') {
     countdown.pause()
     rocketAudio.silence()
@@ -403,15 +423,18 @@ const initialRenderQuality = defaultRenderQuality({
 })
 const bindings = createKeybindings()
 const ui = createUi(app, config, {
-  onNightModeChange(night: boolean) { (skipReentry?.scene ?? renderer)?.setNightMode(night) },
+  onNightModeChange(night: boolean) {
+    (skipReentry?.scene ?? renderer)?.setNightMode(night)
+    toyStore?.savePrefs({ night })
+  },
   onRenderQualityChange(quality: RenderQuality) {
     if (skipReentry) skipReentry.scene.setQuality(quality === 'high' ? 'high' : 'fast')
     else (mars?.scene ?? lunar?.scene ?? asteroid?.scene ?? renderer)?.setQuality(quality)
   },
   onCameraShakeChange(enabled) { renderer?.setCameraShakeEnabled(enabled) },
   onSootEnabledChange(enabled) { renderer?.setSootEnabled(enabled) },
-  onAudioMutedChange: rocketAudio.setMuted,
-  onAudioVolumeChange: rocketAudio.setVolume,
+  onAudioMutedChange(muted) { rocketAudio.setMuted(muted); toyStore?.savePrefs({ muted }) },
+  onAudioVolumeChange(volume) { rocketAudio.setVolume(volume); toyStore?.savePrefs({ volume }) },
   onTrajectoryVisibleChange(visible) {
     trajectoryVisible = visible
     renderer?.setTrajectoryVisible(visible)
@@ -451,6 +474,7 @@ const ui = createUi(app, config, {
     resetPlayback()
   },
   onRewindTo(targetTimeS) {
+    jumping = false
     const result = simulation.rewindTo(targetTimeS)
     if (!result.rewound) return
     rocketAudio.silence(true)
@@ -604,6 +628,7 @@ const ui = createUi(app, config, {
       if (!asteroid || changingDomain) return
       const draft = { ...asteroidDrafts.get(asteroidProfile)!, ...patch }
       asteroidDrafts.set(asteroidProfile, draft)
+      toyStore?.saveDraft(asteroidProfile, draft, asteroid.defaults(asteroidProfile))
       void ui.setAsteroidConfig(draft)
     },
     onMissionChange(mission) {
@@ -613,7 +638,7 @@ const ui = createUi(app, config, {
         if (sceneSwitch) cancelSceneSwitch()
         return
       }
-      const next = drafts.get(mission) ?? missionConfig(mission)
+      const next = earthDraft(mission)
       void switchScene(next, () => {
         updateDraft(next)
         rememberHomeMission(homeStorage, mission)
@@ -629,6 +654,7 @@ const ui = createUi(app, config, {
     },
     onRestoreDefaults() {
       if (sceneSwitch || changingDomain) return
+      toyStore?.resetDraft(currentMission())
       if (mars && marsDraft) {
         const draft = mars.defaults({ profile: marsDraft.profile })
         updateMarsDraft(draft)
@@ -659,6 +685,10 @@ const ui = createUi(app, config, {
     },
     onLaunch() {
       if (changingDomain) return
+      if (toyStore && !sceneSwitch) {
+        toyStore.saveLast(currentMission())
+        sharedReplay = false
+      }
       if (mars && marsDraft) { mars.start(marsDraft, true); return }
       if (skipReentry && skipDraft) { skipReentry.start(skipDraft, true); return }
       if (lunar && lunarDraft) { lunar.start(lunarDraft, true); return }
@@ -728,7 +758,13 @@ async function createEarthScene(next: SimConfig) {
   return earth
 }
 
+function rememberReplay() {
+  const point = asteroid?.readReplay?.()
+  if (!sharedReplay && point) toyStore?.saveReplay(point)
+}
+
 function showAsteroidHome() {
+  if (toyStore) rememberReplay()
   asteroid!.home()
   view = 'HOME'
   ui.setView('HOME')
@@ -744,6 +780,7 @@ function showAsteroidFlight() {
 
 function updateMarsDraft(draft: MarsSimConfig) {
   marsDraft = draft
+  if (toyStore && mars && !changingDomain) toyStore.saveDraft(draft.profile, draft, mars.defaults({ profile: draft.profile }))
   void ui.setMarsConfig(draft)
 }
 
@@ -763,11 +800,13 @@ function showMarsFlight() {
 
 function updateLunarDraft(draft: LunarSimConfig) {
   lunarDraft = draft
+  if (toyStore && lunar && !changingDomain) toyStore.saveDraft(draft.profile, draft, lunar.defaults(draft.profile))
   void ui.setLunarConfig(draft)
 }
 
 function updateSkipDraft(reentry: SkipReentryConfig) {
   skipDraft = reentry
+  if (toyStore && skipReentry && !changingDomain) toyStore.saveDraft(SKIP_REENTRY_PROFILE, reentry, skipReentry.defaults())
   void ui.setLunarConfig({ profile: SKIP_REENTRY_PROFILE, reentry })
 }
 
@@ -788,6 +827,12 @@ function showLunarFlight() {
 
 // 异步地球预热期间可能已有上下文。串行交接场景所有权，过期的导航跳过装配。
 function navigateDomain(mission: RoutedMission, destination: AppView, replace = false, relay = false) {
+  if (toyStore) {
+    rememberReplay()
+    applyToyPreferences()
+    jumping = false
+    toyPanel?.setJump('hidden')
+  }
   const revision = ++domainRevision
   changingDomain = true
   cancelSceneSwitch()
@@ -828,15 +873,17 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
         if (revision !== domainRevision) return
         renderer?.dispose()
         renderer = undefined
-        marsDraft ??= assembly.defaultMarsConfig({ profile: mission })
+        if (toyStore) marsDraft = toyStore.getDraft(mission, assembly.defaultMarsConfig({ profile: mission }))
+        else marsDraft ??= assembly.defaultMarsConfig({ profile: mission })
         mars = assembly.createMarsMission(ui.viewportElement, marsDraft, {
           onHome: showMarsHome, onFlight: showMarsFlight, onConfigApplied: updateMarsDraft,
+          onSavePhoto: toyPanel?.savePhoto,
           onToggleQuality: ui.toggleQuality, onDisclaimer: ui.openDisclaimer, onContextLostChange: ui.setContextLost,
           getPreferences: () => ui.preferences, bindings, shared: ui.cameraInput,
         })
       }
-      if (marsDraft!.profile !== mission) {
-        marsDraft = mars.defaults({ ...marsDraft, profile: mission, initialPropellantKg: undefined })
+      if (marsDraft!.profile !== mission || (toyStore && destination === 'HOME')) {
+        marsDraft = toyStore?.getDraft(mission, mars.defaults({ profile: mission })) ?? mars.defaults({ ...marsDraft, profile: mission, initialPropellantKg: undefined })
         if (destination === 'HOME') mars.prepare(marsDraft)
       }
       await ui.setMarsConfig(marsDraft!)
@@ -855,7 +902,8 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
         }
         renderer?.dispose()
         renderer = undefined
-        if (relay || !skipDraft) skipDraft = assembly.defaultSkipReentryConfig()
+        if (toyStore && !relay) skipDraft = toyStore.getDraft(mission, assembly.defaultSkipReentryConfig())
+        else if (relay || !skipDraft) skipDraft = assembly.defaultSkipReentryConfig()
         skipReentry = assembly.createSkipReentryMission(ui.viewportElement, skipDraft, {
           onHome: showLunarHome, onFlight: showLunarFlight, onConfigApplied: updateSkipDraft,
           onToggleQuality: ui.toggleQuality, onToggleNight: ui.toggleNightMode, onDisclaimer: ui.openDisclaimer,
@@ -876,7 +924,8 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
         if (revision !== domainRevision) return
         renderer?.dispose()
         renderer = undefined
-        lunarDraft ??= assembly.defaultLunarSimConfig(mission)
+        if (toyStore) lunarDraft = toyStore.getDraft(mission, assembly.defaultLunarSimConfig(mission))
+        else lunarDraft ??= assembly.defaultLunarSimConfig(mission)
         const scene = render.createLunarSceneController(ui.viewportElement, {
           modelUrl: `${import.meta.env.BASE_URL}models/change4-lander.glb`,
           initialQuality: ui.preferences.quality, onContextLostChange: ui.setContextLost,
@@ -889,9 +938,10 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
         } catch (error) { scene.dispose(); throw error }
       }
       const previous = lunarDraft!
-      if (mission !== previous.profile) {
+      if (mission !== previous.profile || (toyStore && destination === 'HOME')) {
         const defaults = lunar.defaults(mission)
-        lunarDraft = lunarVehicleOfProfile(previous.profile) !== lunarVehicleOfProfile(mission)
+        lunarDraft = toyStore ? toyStore.getDraft(mission, defaults)
+          : lunarVehicleOfProfile(previous.profile) !== lunarVehicleOfProfile(mission)
           || lunarVehicleOfProfile(mission) === 'CHANGE5' ? defaults
           : { ...previous, profile: mission, initialPropellantKg: defaults.initialPropellantKg, timeScale: defaults.timeScale }
         if (destination === 'HOME') lunar.prepare(lunarDraft)
@@ -906,7 +956,8 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
           import('@/render/asteroid'), import('./asteroidMission'),
         ])
         if (revision !== domainRevision) return
-        const initialConfig = asteroidDrafts.get(mission) ?? assembly.defaultAsteroidSimConfig(mission)
+        const initialConfig = toyStore?.getDraft(mission, assembly.defaultAsteroidSimConfig(mission))
+          ?? asteroidDrafts.get(mission) ?? assembly.defaultAsteroidSimConfig(mission)
         renderer?.dispose()
         renderer = undefined
         const scene = render.createAsteroidSceneController(ui.viewportElement, {
@@ -915,9 +966,10 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
         try {
           asteroid = assembly.createAsteroidMission(ui.viewportElement, scene, initialConfig,
             showAsteroidHome, showAsteroidFlight, ui.toggleQuality, ui.openDisclaimer, bindings)
+          if (toyStore) asteroid.onReplayChange?.(rememberReplay)
         } catch (error) { scene.dispose(); throw error }
       }
-      const draft = asteroidDrafts.get(mission) ?? asteroid.defaults(mission)
+      const draft = toyStore?.getDraft(mission, asteroid.defaults(mission)) ?? asteroidDrafts.get(mission) ?? asteroid.defaults(mission)
       asteroidDrafts.set(mission, draft)
       await ui.setAsteroidConfig(draft)
       if (revision !== domainRevision) return
@@ -928,7 +980,7 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
       asteroid?.dispose()
       asteroid = undefined
       await ui.setAsteroidConfig(null)
-      const next = drafts.get(mission) ?? missionConfig(mission)
+      const next = earthDraft(mission)
       if (!renderer) renderer = await createEarthScene(next)
       else await renderer.applyConfigAsync(next)
       if (revision !== domainRevision) return
@@ -996,7 +1048,7 @@ function readNavigation() {
     enterHome(mission, () => writeHash(true))
   } else {
     cancelBatch()
-    const next = drafts.get(mission) ?? missionConfig(mission)
+    const next = earthDraft(mission)
     return switchScene(next, () => {
       resetRun(next)
       enterSimulation(false, false)
@@ -1005,9 +1057,72 @@ function readNavigation() {
   }
 }
 
+function applyToyPreferences() {
+  if (!toyStore) return
+  const { locale, ...preferences } = toyStore.prefs
+  if (locale) setLocale(locale)
+  ui.toy?.setPreferences(preferences)
+  if (preferences.muted !== undefined) rocketAudio.setMuted(preferences.muted)
+  if (preferences.volume !== undefined) rocketAudio.setVolume(preferences.volume)
+  if (preferences.night !== undefined) (skipReentry?.scene ?? renderer)?.setNightMode(preferences.night)
+}
+
+function suspendFlight() {
+  suspended = true
+  const active = mars ?? skipReentry ?? lunar ?? asteroid
+  const resume = active?.suspend?.()
+  const wasPlaying = !simulation.paused
+  const counting = countdown.status === 'running'
+  const revision = domainRevision
+  if (counting) countdown.pause()
+  simulation.setPaused(true)
+  rocketAudio.silence(true)
+  return () => {
+    suspended = false
+    lastFrameMs = null
+    if (revision !== domainRevision || view !== 'SIMULATION') return
+    resume?.()
+    if (counting) countdown.resume()
+    if (wasPlaying) simulation.setPaused(false)
+  }
+}
+
+function towerView() {
+  ui.setCameraMode('TOWER')
+  renderer?.setCameraMode('TOWER')
+}
+
 async function boot(): Promise<void> {
   try {
     await yieldToNextFrame()
+    if (import.meta.env.MODE === 'toy' && toyStore && ui.toy) {
+      // 慢网络下先允许操作。迟到的存档留到下次选任务，避免重置当前实验。
+      const [{ createToyPanel }] = await Promise.all([
+        import('./toy/panel'), Promise.race([toyStore.load(), new Promise(resolve => setTimeout(resolve, 600))]),
+      ])
+      applyToyPreferences()
+      onLocaleChange(locale => toyStore?.savePrefs({ locale }))
+      updateDraft(earthDraft(initialMission))
+      toyPanel = createToyPanel(ui.viewportElement, ui.toy.home, toyStore, {
+        currentMission, replay: () => asteroid?.readReplay?.(),
+        suspendFlight, rememberReplay,
+        async open(mission, replay) {
+          sharedReplay = false
+          await navigateDomain(mission, replay ? 'SIMULATION' : 'HOME')
+          if (currentMission() !== mission) return
+          if (replay) asteroid?.seekReplay?.(replay)
+          else ui.toy?.home.openSetup()
+        },
+        toggleJump() {
+          if (jumping) { jumping = false; return }
+          if (view !== 'SIMULATION' || currentMission() !== 'SH_CATCH' || countdown.status !== 'idle') return
+          countdown.skip()
+          autoWarp.disable()
+          simulation.updateConfig({ timeScale: 1 })
+          jumping = true
+        },
+      })
+    }
     if (isMarsProfile(initialLocation.mission) || isAsteroidProfile(initialLocation.mission) || isLunarProfile(initialLocation.mission) || isSkipReentryProfile(initialLocation.mission)) {
       await navigateDomain(initialLocation.mission, initialLocation.view, true)
     } else {
@@ -1019,6 +1134,15 @@ async function boot(): Promise<void> {
     if (bootLoader) bootLoader.dataset.stage = 'failed'
     return
   }
+  if (import.meta.env.MODE === 'toy' && share) {
+    const url = new URL(location.href)
+    for (const key of ['v', 'm', 'view', 't', 'cam', 'stage']) url.searchParams.delete(key)
+    history.replaceState(null, '', url)
+    if (share.route.mission === currentMission() && location.hash === initialHash) {
+      if (share.replay) asteroid?.seekReplay?.(share.replay)
+      if (share.tower) towerView()
+    }
+  }
   booting = false
   window.addEventListener('hashchange', readNavigation)
   if (location.hash !== initialHash) await readNavigation()
@@ -1026,6 +1150,9 @@ async function boot(): Promise<void> {
   frame(performance.now())
   lastFrameMs = null
   ui.setLobbyLoading(false)
+  if (share?.route.view === 'HOME' && share.route.mission === currentMission() && location.hash === viewHash('HOME', currentMission())) {
+    ui.toy?.home.openSetup()
+  }
   if (bootLoader) {
     bootLoader.classList.add('boot-loader--ready')
     bootLoader.addEventListener('transitionend', () => bootLoader.remove(), { once: true })
@@ -1094,7 +1221,7 @@ function boosterRenderInput(snapshot: BoosterSnapshot, coupled: boolean, launch:
 
 function frame(nowMs: number): void {
   const frameDt = lastFrameMs === null ? 0 : (nowMs - lastFrameMs) / 1000
-  cameraInput.update(Math.min(frameDt, 0.1))
+  if (import.meta.env.MODE !== 'toy' || !suspended) cameraInput.update(Math.min(frameDt, 0.1))
   const wallDt = lastFrameMs === null ? 0 : frameDt
   lastFrameMs = nowMs
 
@@ -1116,6 +1243,23 @@ function frame(nowMs: number): void {
   if (asteroid) { asteroid.frame(wallDt, currentFps); return }
   if (!renderer) return
 
+  if (import.meta.env.MODE === 'toy') {
+    if (jumping && !suspended) {
+      // 分帧执行真实物理步进，保留时序、轨迹和中途取消能力。
+      const until = performance.now() + 8
+      while (!simulation.stopReason && simulation.state.phase !== 'LANDING_BURN' && performance.now() < until) {
+        simulation.stepBy(TIMING.physicsDt)
+      }
+      alarmClock.seekTo(simulation.state.t)
+      prevMach = simulation.derived.mach
+      if (simulation.stopReason || simulation.state.phase === 'LANDING_BURN') {
+        jumping = false
+        if (!simulation.stopReason) towerView()
+      }
+    }
+    const ready = view === 'SIMULATION' && config.vehicle === 'SUPER_HEAVY' && countdown.status === 'idle'
+    toyPanel?.setJump(jumping ? 'cancel' : ready ? 'start' : 'hidden')
+  }
   let countdownRemainingS: number | undefined
   let alarmLeadS: number | undefined
   const countdownPaused = countdown.status === 'paused'

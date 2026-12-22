@@ -1,12 +1,12 @@
 import type { BilingualText } from '@/i18n'
 import { createIcon, Info, TriangleAlert } from './icons'
 import { createInfoModal } from './infoModal'
-import { bindLocale, el } from './localizedDom'
+import { bindLocale, el, sourceLink } from './localizedDom'
 import { attachTooltip } from './tooltip'
 import './disclaimerModal.css'
 
 // 填入公开的 GitHub 仓库地址即可启用入口。
-export const PROJECT_GITHUB_URL: string = 'https://github.com/LanceLRQ/TouchdownLab'
+export const PROJECT_GITHUB_URL: string = import.meta.env.MODE === 'toy' ? '' : 'https://github.com/LanceLRQ/TouchdownLab'
 export const PROJECT_LICENSE = 'GPL-3.0'
 
 const ACK_KEY = 'landing-sim-disclaimer-ack-v1'
@@ -81,14 +81,6 @@ const REFERENCES: readonly { label: BilingualText; sources?: readonly ReferenceS
   { label: ['天问二号', 'Tianwen-2'] },
 ]
 
-function externalLink(url: string, className?: string): HTMLAnchorElement {
-  const link = el('a', className)
-  link.href = url
-  link.target = '_blank'
-  link.rel = 'noopener noreferrer'
-  return link
-}
-
 export function createDisclaimerModal() {
   const { body, ...dialog } = createInfoModal('ui-disclaimer-modal', ['声明', 'About'], ['声明内容', 'About This Site'], () => {
     try {
@@ -110,7 +102,7 @@ export function createDisclaimerModal() {
     '模拟数据绝不代表真实航天飞行环境、实际发射场测控遥测、真实火箭内部设计参数或任何商业或涉密数据。本项目不保证仿真精度与工程适用性，不适用于任何真实航天工程设计、安全评估或决策，使用风险由使用者自行承担。',
     'Simulation data do not represent real spaceflight environments, actual launch-site tracking and telemetry, internal rocket design parameters, or any commercial or classified data. This project makes no guarantee of accuracy or engineering suitability and is not suitable for real aerospace engineering design, safety assessment, or operational decisions; use is at your own risk.',
   ]))
-  const thirdPartyLicenses = externalLink('./THIRD-PARTY-LICENSES.txt')
+  const thirdPartyLicenses = sourceLink('./THIRD-PARTY-LICENSES.txt')
   bindLocale(thirdPartyLicenses, ['第三方许可证全文', 'Third-party licenses'])
   const licenses = el('p')
   licenses.append(thirdPartyLicenses)
@@ -133,7 +125,10 @@ export function createDisclaimerModal() {
       '高校教学科研团队、公益科技馆及航天研发与商业航天机构可通过项目仓库联系版权持有人，说明闭源集成或定制用途，经核实可获免费书面专项授权。',
       'University teaching and research teams, nonprofit science museums, and aerospace or commercial spaceflight organizations may contact the copyright holder via the project repository. A free written license for closed-source integration or customization may be granted after review.',
     ]),
-    el('p', undefined, [
+    el('p', undefined, import.meta.env.MODE === 'toy' ? [
+      '天问二号三维复盘使用公开影像反演数据，不附带国家航天局或国防科工局影像，影像版权归原权利人所有。',
+      'The Tianwen-2 3D replay uses reconstructed data. CNSA and SASTIND footage is not included and remains with the original rights holders.',
+    ] : [
       '本仓库不附带国家航天局（CNSA）及国防科工局的对照影像，版权归原权利人所有。对照栏可导入本地 MP4，部署时也可通过 VITE_HO3_MEDIA_BASE_URL 读取在源码发行包之外托管的影像。',
       'This repository does not bundle CNSA or SASTIND reference footage. Copyright remains with the original rights holders. Import a local MP4 in the comparison panel, or set VITE_HO3_MEDIA_BASE_URL at build time to load footage hosted outside the source distribution.',
     ]),
@@ -153,7 +148,7 @@ export function createDisclaimerModal() {
   const modelList = el('ul', 'ui-disclaimer-modal__models')
   for (const name of MODEL_NAMES) modelList.append(el('li', undefined, name))
   const sponsor = el('li', 'ui-disclaimer-modal__sponsor')
-  const sponsorLink = externalLink(SPONSOR_GITHUB_URL)
+  const sponsorLink = sourceLink(SPONSOR_GITHUB_URL)
   sponsorLink.textContent = '@cycsics'
   sponsor.append(
     el('span', undefined, ['特别感谢 ', 'Special thanks to ']),
@@ -186,10 +181,11 @@ export function createDisclaimerModal() {
     const list = el('ul', 'ui-disclaimer-modal__sources')
     for (const [url, title] of sources) {
       const item = el('li')
-      const link = externalLink(url)
+      const link = sourceLink(url)
       const arrow = el('span', 'ui-disclaimer-modal__external', '↗')
       arrow.setAttribute('aria-hidden', 'true')
-      link.append(el('span', undefined, title), arrow)
+      link.append(el('span', undefined, title))
+      if (import.meta.env.MODE !== 'toy') link.append(arrow)
       item.append(link)
       list.append(item)
     }
@@ -228,18 +224,23 @@ export function createDisclaimerModal() {
   }
   selectTab(0)
 
-  const githubClass = 'ui-disclaimer-modal__github'
-  const github = PROJECT_GITHUB_URL ? externalLink(PROJECT_GITHUB_URL, githubClass) : el('div', githubClass)
-  // GitHub mark from Primer Octicons.
-  github.innerHTML = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>'
-  const githubCopy = el('span', 'ui-disclaimer-modal__github-copy')
-  const githubTitle = el('span', 'ui-disclaimer-modal__github-title')
-  githubTitle.append(el('strong', undefined, 'GitHub'), el('span', 'ui-disclaimer-modal__license', PROJECT_LICENSE))
-  githubCopy.append(githubTitle, el('span', undefined, PROJECT_GITHUB_URL
-    ? ['以 GNU GPL-3.0 协议开源 · 查看 GitHub 仓库', 'Open Source under GNU GPL-3.0 · View GitHub Repository']
-    : ['即将以 GNU GPL-3.0 协议开源 · GitHub 仓库入口预留', 'Open Source under GNU GPL-3.0 · GitHub Repository Coming Soon']))
-  github.append(githubCopy)
-  body.append(disclaimer, trademarks, models, references, github)
+  body.append(disclaimer, trademarks, models, references)
+  if (import.meta.env.MODE === 'toy') {
+    body.append(el('p', undefined, 'LanceLRQ / TouchdownLab · GNU GPL-3.0'))
+  } else {
+    const githubClass = 'ui-disclaimer-modal__github'
+    const github = PROJECT_GITHUB_URL ? sourceLink(PROJECT_GITHUB_URL, undefined, githubClass) : el('div', githubClass)
+    // GitHub mark from Primer Octicons.
+    github.innerHTML = '<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 2 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>'
+    const githubCopy = el('span', 'ui-disclaimer-modal__github-copy')
+    const githubTitle = el('span', 'ui-disclaimer-modal__github-title')
+    githubTitle.append(el('strong', undefined, 'GitHub'), el('span', 'ui-disclaimer-modal__license', PROJECT_LICENSE))
+    githubCopy.append(githubTitle, el('span', undefined, PROJECT_GITHUB_URL
+      ? ['以 GNU GPL-3.0 协议开源 · 查看 GitHub 仓库', 'Open Source under GNU GPL-3.0 · View GitHub Repository']
+      : ['即将以 GNU GPL-3.0 协议开源 · GitHub 仓库入口预留', 'Open Source under GNU GPL-3.0 · GitHub Repository Coming Soon']))
+    github.append(githubCopy)
+    body.append(github)
+  }
 
   const footer = el('footer', 'ui-disclaimer-modal__footer')
   const confirm = el('button', 'ui-disclaimer-modal__confirm', ['我已知晓并进入', 'I Understand — Enter'])

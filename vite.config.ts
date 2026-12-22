@@ -1,8 +1,36 @@
 import { defineConfig } from 'vitest/config'
+import { cpSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 
-export default defineConfig({
-  base: process.env.VITE_BASE_PATH || '/',
+export default defineConfig(({ mode }) => ({
+  base: mode === 'toy' ? './' : process.env.VITE_BASE_PATH || '/',
+  define: mode === 'toy' ? { 'import.meta.env.VITE_HO3_MEDIA_BASE_URL': '""' } : {},
+  plugins: [mode === 'toy' && {
+    name: 'bilibili-toy',
+    transformIndexHtml(html) {
+      return {
+        html: html.replace(/^ *<(?:link rel="canonical"|meta (?:property="og:|name="twitter:)).*\n/gm, ''),
+        tags: [{
+          tag: 'script',
+          attrs: { defer: true, src: '//s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js' },
+          injectTo: 'head-prepend',
+        }],
+      }
+    },
+    // 参考文献只展示署名与标题，不将站外地址打入 Toy 的静态资源。
+    transform(code, id) {
+      if (/\/ui\/(disclaimerModal|vehicleSpecModal|asteroidSpecModal|asteroidFootageCredits)\.ts$/.test(id)) {
+        return code.replace(/(['"])https?:\/\/[^'"\s]+\1/g, "''")
+      }
+    },
+    writeBundle({ dir }) {
+      // 排除网站托管配置、封面及开发机本地的天问二号影像包。
+      for (const name of ['favicon.svg', 'THIRD-PARTY-LICENSES.txt', 'models', 'textures']) {
+        cpSync(join('public', name), join(dir!, name), { recursive: true })
+      }
+    },
+  }],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
@@ -13,12 +41,14 @@ export default defineConfig({
     port: 5180,
   },
   build: {
+    outDir: mode === 'toy' ? 'dist-toy' : 'dist',
+    copyPublicDir: mode !== 'toy',
     target: 'es2022',
     // 大厅和档案共用的矢量缩略图独立缓存，避免把图像文本装入首屏 JS。
     assetsInlineLimit(filePath) {
       if (filePath.includes('/assets/vehicles/') && filePath.endsWith('.svg')) return false
     },
-    sourcemap: process.env.VITE_SOURCEMAP === 'true',
+    sourcemap: mode !== 'toy' && process.env.VITE_SOURCEMAP === 'true',
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -34,4 +64,4 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     environment: 'node',
   },
-})
+}))

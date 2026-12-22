@@ -250,6 +250,14 @@ export function createSkipReentryMission(viewport: HTMLElement, initial: SkipRee
   window.addEventListener('keydown', unlock, { signal, capture: true })
   window.addEventListener('click', unlock, { signal, capture: true })
   return { scene, cameraInput, frame, home, start, prepare, defaults: defaultSkipReentryConfig,
+    ...import.meta.env.MODE === 'toy' && {
+      suspend() {
+        const current = flight, wasPaused = paused
+        paused = true
+        audio.silence(true)
+        return () => { if (flying && flight === current) paused = wasPaused }
+      },
+    },
     openBatch(config: SkipReentryConfig) { batch.open(config, document.activeElement instanceof HTMLElement ? document.activeElement : undefined) },
     dispose() {
       listeners.abort()

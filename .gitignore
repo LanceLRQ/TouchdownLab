@@ -4,6 +4,8 @@ node_modules/
 
 # 构建产物
 dist/
+dist-toy/
+release/touchdownlab-toy-*.zip
 dist-ssr/
 .vite/
 

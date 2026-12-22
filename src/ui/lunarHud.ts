@@ -9,7 +9,7 @@ import type { TimelineAlarm } from '@/sim/alarmClock'
 import type { AutoWarpSnapshot } from '@/sim/autoWarp'
 import { LUNAR_OUTCOME_LABELS, lunarPhaseLabel, lunarMotion, type LunarSimulation } from '@/sim/lunarSimulation'
 import { LUNAR_RATES } from '@/sim/lunarWarp'
-import { broadcastButton as button, clockText, createResultViewportFit, reading, numberText } from './broadcastUi'
+import { broadcastButton as button, clockText, connectBroadcastAudio, createResultViewportFit, reading, numberText } from './broadcastUi'
 import { bindLocale, el, refreshLocalized, setText } from './localizedDom'
 import { createIcon, ChevronDown, ChevronUp, Crosshair, FileText, PanelLeft,
   SlidersHorizontal, Sparkles, X } from './icons'
@@ -202,21 +202,22 @@ export function createLunarHud(callbacks: LunarHudCallbacks, bindings: Keybindin
   logTool.setAttribute('aria-haspopup', 'dialog')
   const toolsExports = createLunarExportButtons(() => flight)
   toolsExports.classList.add('ui-top__export-options')
+  const audio = connectBroadcastAudio(callbacks)
   const sound = [0, 1].map(() => {
     const group = el('div', 'lunar-sound')
     const mute = button(['静音', 'Mute'], () => {
       const muted = mute.getAttribute('aria-pressed') !== 'true'
       for (const item of sound) item.mute.setAttribute('aria-pressed', String(muted))
-      callbacks.onMuted(muted)
+      audio.onMuted(muted)
     })
     bindLocale(mute, ['静音', 'Mute'], 'aria-label')
-    mute.setAttribute('aria-pressed', 'false')
+    mute.setAttribute('aria-pressed', String(audio.muted))
     const volume = el('input')
-    Object.assign(volume, { type: 'range', min: '0', max: '1', step: '0.01', value: '0.7' })
+    Object.assign(volume, { type: 'range', min: '0', max: '1', step: '0.01', value: audio.volume })
     bindLocale(volume, ['着陆器音量', 'Lander volume'], 'aria-label')
     volume.oninput = () => {
       for (const item of sound) item.volume.value = volume.value
-      callbacks.onVolume(volume.valueAsNumber)
+      audio.onVolume(volume.valueAsNumber)
     }
     group.append(mute, volume)
     return { group, mute, volume }

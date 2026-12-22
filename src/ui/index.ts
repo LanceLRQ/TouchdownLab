@@ -202,6 +202,7 @@ export interface UiRoot {
    * 3D 视口容器。UI 负责整页布局（含为视口预留的区域），装配层把它交给
    * createRenderer 挂载 canvas。这样布局只有一处实现，不会 UI 与渲染各画一半。
    */
+  readonly toy?: { home: ReturnType<typeof createHomeLobby>; setPreferences(patch: Partial<ViewPreferences>): void }
   readonly preferences: Readonly<ViewPreferences>
   toggleNightMode(): void
   toggleQuality(): void
@@ -1572,6 +1573,7 @@ export function createUi(
 
   return {
     viewportElement,
+    toy: import.meta.env.MODE === 'toy' && home ? { home, setPreferences } : undefined,
     get preferences() { return preferences },
     toggleNightMode: () => onNightModeChange(!preferences.night),
     toggleQuality: () => onRenderQualityChange(preferences.quality === 'high' ? 'balanced' : 'high'),

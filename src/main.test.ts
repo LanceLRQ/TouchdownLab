@@ -191,6 +191,117 @@ function mockXbox() {
   return { pad, sample }
 }
 
+it('普通 Web 忽略 Toy 参数和全局 SDK，维持原 Hash 和大厅操作', async () => {
+  const isSupport = vi.fn()
+  vi.stubGlobal('toy', { isSupport })
+  history.replaceState(null, '', '/?v=1&m=SH_CATCH#home/F9_RTLS')
+  await start()
+  expect(get('.ui-root').dataset.view).toBe('HOME')
+  expect(get('.toy-lab')).toBeNull()
+  expect(get('.toy-jump')).toBeNull()
+  expect(isSupport).not.toHaveBeenCalled()
+})
+
+it('Toy 整备分享读取私有参数和偏好，存档可单独重置，再从首页分享不带旧任务', async () => {
+  vi.stubEnv('MODE', 'toy')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const share = vi.fn()
+  const removeCloudStorage = vi.fn()
+  const getCloudStorage = vi.fn(async () => ({
+    prefs: JSON.stringify({ v: 1, data: { muted: true, volume: 0.4 } }),
+    cfg_F9_ASDS: JSON.stringify({ v: 1, data: { payloadMass: 13900 } }),
+    last: JSON.stringify({ v: 1, data: 'F9_ASDS' }),
+  }))
+  vi.stubGlobal('toy', {
+    isSupport: async (name: string) => !name.startsWith('on'),
+    share, getCloudStorage, removeCloudStorage, setCloudStorage: vi.fn(),
+  })
+  history.replaceState(null, '', '/?v=1&m=F9_ASDS&view=home&source=test')
+  await start()
+  expect(location.search).toBe('?source=test')
+  expect(get('.home-lobby').dataset.stage).toBe('prepare')
+  expect(audio.setMuted).toHaveBeenCalledWith(true)
+  expect(audio.setVolume).toHaveBeenCalledWith(0.4)
+  expect(get<HTMLInputElement>('[id$="-payloadMass"]').valueAsNumber).toBe(13900)
+  const button = get('.lobby-masthead [aria-label="分享"]')
+  button.click()
+  await vi.waitFor(() => expect(share).toHaveBeenCalledWith({ path: 'index.html?v=1&m=F9_ASDS&view=home' }))
+  get('.home-lobby [aria-label="恢复默认"]').click()
+  window.dispatchEvent(new Event('pagehide'))
+  expect(removeCloudStorage).toHaveBeenCalledWith(['cfg_F9_ASDS'])
+  get('.lobby-back').click()
+  button.click()
+  await vi.waitFor(() => expect(share).toHaveBeenLastCalledWith({ path: 'index.html' }))
+  get('.lobby-masthead [aria-label="我的实验室"]').click()
+  expect(get('.toy-lab').textContent).toContain('猎鹰 9 号')
+  expect(get('.toy-lab').textContent).not.toContain('已存参数')
+  expect(getCloudStorage).toHaveBeenCalledOnce()
+})
+
+it('Toy 分享面板与后台重叠时只在两者都退出后继续，并保留原暂停状态', async () => {
+  vi.stubEnv('MODE', 'toy')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  const popup = deferred<void>()
+  const share = vi.fn(() => popup.promise)
+  vi.stubGlobal('toy', { isSupport: async (name: string) => name === 'share', share })
+  history.replaceState(null, '', '/?v=1&m=F9_RTLS')
+  await start()
+  const play = get('.ui-controlbar__play')
+  play.click()
+  renderFrame()
+  get('.ui-countdown__skip').click()
+  renderFrame()
+  const before = renderFrame(100)[0].t
+  expect(before).toBeGreaterThan(0)
+  const tools = get<HTMLDetailsElement>('.ui-top__tools')
+  tools.open = true
+  tools.dispatchEvent(new Event('toggle'))
+  get('.toy-tools button').click()
+  await vi.waitFor(() => expect(share).toHaveBeenCalledWith({ path: 'index.html?v=1&m=F9_RTLS' }))
+  expect(renderFrame(100)[0].t).toBe(before)
+  hidden.mockReturnValue(true)
+  document.dispatchEvent(new Event('visibilitychange'))
+  popup.resolve()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(renderFrame(1000)[0].t).toBe(before)
+  hidden.mockReturnValue(false)
+  document.dispatchEvent(new Event('visibilitychange'))
+  expect(renderFrame(60000)[0].t).toBe(before)
+  const after = renderFrame(100)[0].t
+  expect(after).toBeGreaterThan(before)
+  play.click()
+  for (const value of [true, false]) {
+    hidden.mockReturnValue(value)
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  expect(advanceFrames(500)[0].t).toBe(after)
+})
+
+it('Toy 超重捕获分享停在起点，快进可取消，不跳过真实着陆点火', async () => {
+  vi.stubEnv('MODE', 'toy')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  history.replaceState(null, '', '/?v=1&m=SH_CATCH&stage=catch&cam=TOWER')
+  await start()
+  expect(location.hash).toBe('#sim/SH_CATCH')
+  expect(renderFrame(100)[0].t).toBe(0)
+  const jump = get<HTMLButtonElement>('.toy-jump')
+  expect(jump.hidden).toBe(false)
+  jump.click()
+  const progress = renderFrame(16)[0].t
+  jump.click()
+  expect(renderFrame(100)[0].t).toBe(progress)
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r' }))
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+  renderFrame()
+  jump.click()
+  for (let frame = 0; frame < 400 && !jump.hidden; frame++) renderFrame(16)
+  const state = renderFrame(100)[0]
+  expect(state.phase).toBe('LANDING_BURN')
+  expect(renderFrame(100)[0].t).toBe(state.t)
+  expect(preview.setCameraMode).toHaveBeenLastCalledWith('TOWER')
+}, 15000)
+
 it('重型猎鹰从大厅进入飞行后传入三个公共坐标快照，建压时每芯九个喷口', async () => {
   history.replaceState(null, '', '#home/FH_TRIPLE')
   preview.getAudioListenerPose.mockReturnValue(listener)

@@ -431,6 +431,16 @@ export function createLunarMission(
   return {
     scene, start, home, prepare, cameraInput,
     defaults: defaultLunarSimConfig,
+    ...import.meta.env.MODE === 'toy' && {
+      suspend() {
+        const current = simulation, paused = current.paused
+        current.setPaused(true)
+        cancelPick()
+        hud.dockingHud.clearInput()
+        audio.silence(true)
+        return () => { if (flying && simulation === current) current.setPaused(paused) }
+      },
+    },
     openBatch(config: LunarSimConfig) { batch.open(config, document.activeElement instanceof HTMLElement ? document.activeElement : undefined) },
     frame(wallDt: number, currentFps: number) {
       fps = currentFps

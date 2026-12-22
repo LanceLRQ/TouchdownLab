@@ -1,5 +1,6 @@
 import { formatClock } from '@/core/missionClock'
 import type { BilingualText } from '@/i18n'
+import { toyStore } from '@/toy/session'
 import { createIcon, Volume2, VolumeX } from './icons'
 import { attachTooltip } from './tooltip'
 import { bindLocale, el } from './localizedDom'
@@ -91,8 +92,24 @@ export function canvasSurface(canvas: HTMLCanvasElement, fallbackHeight: number)
   return { ctx, width, height }
 }
 
-export function createBroadcastSounds(callbacks: { onMuted(muted: boolean): void; onVolume(volume: number): void }) {
-  let muted = false
+interface SoundCallbacks { onMuted(muted: boolean): void; onVolume(volume: number): void }
+
+export function connectBroadcastAudio(callbacks: SoundCallbacks) {
+  const store = import.meta.env.MODE === 'toy' ? toyStore : undefined
+  const prefs = store?.prefs
+  if (prefs?.muted !== undefined) callbacks.onMuted(prefs.muted)
+  if (prefs?.volume !== undefined) callbacks.onVolume(prefs.volume)
+  return {
+    muted: prefs?.muted ?? false,
+    volume: prefs?.volume ?? .7,
+    onMuted(muted: boolean) { callbacks.onMuted(muted); store?.savePrefs({ muted }) },
+    onVolume(volume: number) { callbacks.onVolume(volume); store?.savePrefs({ volume }) },
+  }
+}
+
+export function createBroadcastSounds(callbacks: SoundCallbacks) {
+  const audio = connectBroadcastAudio(callbacks)
+  let muted = audio.muted
   const sounds = [0, 1].map(() => {
     const group = el('div', 'lunar-sound')
     const mute = broadcastButton(['静音', 'Mute'], () => {
@@ -101,16 +118,16 @@ export function createBroadcastSounds(callbacks: { onMuted(muted: boolean): void
         sound.mute.setAttribute('aria-pressed', String(muted))
         sound.mute.replaceChildren(createIcon(muted ? VolumeX : Volume2))
       }
-      callbacks.onMuted(muted)
-    }, Volume2, true)
-    mute.setAttribute('aria-pressed', 'false')
+      audio.onMuted(muted)
+    }, muted ? VolumeX : Volume2, true)
+    mute.setAttribute('aria-pressed', String(muted))
     attachTooltip(mute, ['静音', 'Mute'], { shortcut: 'M' })
     const volume = el('input')
-    Object.assign(volume, { type: 'range', min: 0, max: 1, step: .01, value: .7 })
+    Object.assign(volume, { type: 'range', min: 0, max: 1, step: .01, value: audio.volume })
     bindLocale(volume, ['音量', 'Volume'], 'aria-label')
     volume.oninput = () => {
       for (const sound of sounds) sound.volume.value = volume.value
-      callbacks.onVolume(volume.valueAsNumber)
+      audio.onVolume(volume.valueAsNumber)
     }
     group.append(mute, volume)
     return { group, mute, volume }

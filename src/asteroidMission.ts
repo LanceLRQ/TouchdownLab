@@ -11,9 +11,11 @@ import { AutoWarp } from '@/sim/autoWarp'
 import { ASTEROID_PHYSICS_DT, createAsteroidSimulation, type AsteroidFlightSession } from '@/sim/asteroidSimulation'
 import { createAsteroidReplay } from '@/sim/asteroidReplay'
 import { createAsteroidHud } from '@/ui/asteroidHud'
+import { ASTEROID_CAMERAS } from '@/ui/asteroidUi'
 import { alarmReachedText, MANUAL_WARP_EXIT_TOAST } from '@/ui/autoWarpControls'
 import { createAsteroidMonteCarloPanel } from '@/ui/asteroidMonteCarloPanel'
 import { defaultAsteroidSimConfig } from '@/vehicle/tianwen2'
+import type { ToyReplay } from './toy/storage'
 
 export { defaultAsteroidSimConfig }
 
@@ -62,6 +64,11 @@ export function createAsteroidMission(
   let flying = false
   let fps = 0
   let sim: AsteroidFlightSession | ReturnType<typeof createAsteroidReplay> = createSession(initialConfig)
+  let camera: ToyReplay['cam'] = ASTEROID_CAMERAS[0][0]
+  let replayListener: (() => void) | undefined
+  function replayChanged() {
+    if (import.meta.env.MODE === 'toy' && flying && 'seekTo' in sim) replayListener?.()
+  }
   const alarmClock = new AlarmClock()
   let alarmProfile: AsteroidProfileId = initialConfig.profile
   alarmClock.presetAlarms(ASTEROID_ALARM_PRESETS[alarmProfile])
@@ -73,9 +80,9 @@ export function createAsteroidMission(
   }
   const hud = createAsteroidHud({
     onHome, onToggleQuality, onDisclaimer,
-    onTogglePause() { sim.setPaused(!sim.paused); refreshHud() },
-    onStep() { sim.setPaused(true); sim.stepBy(STEP_SECONDS); refreshHud() },
-    onRestart() { start(sim.config, true) },
+    onTogglePause() { sim.setPaused(!sim.paused); refreshHud(); replayChanged() },
+    onStep() { sim.setPaused(true); sim.stepBy(STEP_SECONDS); refreshHud(); replayChanged() },
+    onRestart() { start(sim.config, true); replayChanged() },
     onRewind(seconds) {
       const result = sim.rewindTo(seconds)
       if (result.rewound) {
@@ -85,18 +92,10 @@ export function createAsteroidMission(
         alarmToast = undefined
         scene.rewindTo(result.t)
         refreshHud()
+        replayChanged()
       }
     },
-    onSeek(seconds) {
-      if (!('seekTo' in sim)) return
-      sim.setPaused(true)
-      const target = sim.seekTo(seconds)
-      alarmClock.seekTo(target)
-      autoWarp.reset()
-      updateAutoWarp()
-      alarmToast = undefined
-      refreshHud()
-    },
+    onSeek(seconds) { seek(seconds); replayChanged() },
     onConfigChange(patch) {
       if (patch.timeScale !== undefined && autoWarp.enabled) {
         autoWarp.disable()
@@ -104,6 +103,7 @@ export function createAsteroidMission(
       }
       sim.updateConfig(patch)
       refreshHud()
+      if (patch.timeScale !== undefined) replayChanged()
     },
     autoWarp: {
       onToggle() {
@@ -111,16 +111,23 @@ export function createAsteroidMission(
         updateAutoWarp()
         alarmToast = undefined
         refreshHud()
+        replayChanged()
       },
-      onConfigChange(patch) { autoWarp.updateConfig(patch); refreshHud() },
+      onConfigChange(patch) { autoWarp.updateConfig(patch); refreshHud(); replayChanged() },
       onSkipObservation() {
         autoWarp.skipObservation()
         alarmToast = undefined
         refreshHud()
+        replayChanged()
       },
     },
     onResetView: () => scene.resetView(),
-    onCameraChange: mode => scene.setCameraMode(mode),
+    onCameraChange(mode) {
+      scene.setCameraMode(mode)
+      if (camera === mode) return
+      camera = mode
+      replayChanged()
+    },
     onTrajectoryFrame: frame => scene.setTrajectoryFrame(frame),
     onTrajectoryVisible: visible => scene.setTrajectoryVisible(visible),
     onGuidesVisible: visible => scene.setGuidesVisible(visible),
@@ -144,6 +151,22 @@ export function createAsteroidMission(
   function refreshHud() {
     hud.update(sim, fps, scene.getNavCameraHudTelemetry(sim.state, sim.derived), 'seekTo' in sim ? sim.rehearsal : undefined,
       alarmClock.alarms, alarmToast?.text, autoWarp.snapshot)
+  }
+
+  function seek(seconds: number) {
+    if (!('seekTo' in sim)) return
+    sim.setPaused(true)
+    alarmClock.seekTo(sim.seekTo(seconds))
+    autoWarp.reset()
+    updateAutoWarp()
+    alarmToast = undefined
+    refreshHud()
+  }
+
+  // 先同步机位，避免 HUD 把初始化或分享定位当成用户切换，覆盖本机复盘记录。
+  function restoreCamera(mode: ToyReplay['cam']) {
+    camera = mode
+    hud.selectCamera(ASTEROID_CAMERAS.findIndex(([id]) => id === mode))
   }
 
   function updateAutoWarp(wallDt = 0) {
@@ -175,7 +198,7 @@ export function createAsteroidMission(
     flying = true
     hud.setFlightVisible(true)
     onFlight()
-    hud.selectCamera(0)
+    restoreCamera(ASTEROID_CAMERAS[0][0])
     refreshHud()
   }
 
@@ -207,6 +230,27 @@ export function createAsteroidMission(
   return {
     scene, start, defaults: defaultAsteroidSimConfig,
     get config() { return sim.config },
+    ...import.meta.env.MODE === 'toy' && {
+      suspend() {
+        const paused = sim.paused
+        sim.setPaused(true)
+        refreshHud()
+        return () => { sim.setPaused(paused); refreshHud() }
+      },
+      readReplay(): ToyReplay | undefined {
+        if (flying && 'seekTo' in sim) return { t: sim.state.t, cam: camera, rate: sim.config.timeScale }
+      },
+      onReplayChange(listener: () => void) { replayListener = listener },
+      seekReplay(point: Omit<ToyReplay, 'rate'> & { rate?: number }) {
+        if (!flying || !('seekTo' in sim)) return
+        if (point.rate !== undefined) {
+          autoWarp.disable()
+          sim.updateConfig({ timeScale: point.rate })
+        }
+        restoreCamera(point.cam)
+        seek(point.t)
+      },
+    },
     home() {
       modal.dismiss()
       hud.clearTransient()
@@ -236,7 +280,10 @@ export function createAsteroidMission(
           if (sim.config.timeScale !== watchRate) sim.updateConfig({ timeScale: watchRate })
           alarmToast = { text: alarmReachedText(alarm, watchRate, autoWarp.enabled), expiresMs: nowMs + 3500 }
         }
-        if (autoWarp.enabled && sim.outcome) autoWarp.reset()
+        if (sim.outcome) {
+          if (autoWarp.enabled) autoWarp.reset()
+          replayChanged()
+        }
       }
       const replay = 'seekTo' in sim ? sim.rehearsal : undefined
       scene.render(sim.state, sim.derived, sim.actuator, dt, replay?.passedFrameCount)

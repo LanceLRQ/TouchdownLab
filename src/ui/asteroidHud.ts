@@ -19,7 +19,7 @@ import { createAsteroidInstruments, wingSeverity } from './asteroidInstruments'
 import { asteroidTimeline, createAsteroidEventArc } from './asteroidEventArc'
 import { createAsteroidControlHud } from './asteroidControlHud'
 import { createAsteroidEngineering } from './asteroidEngineering'
-import { createAsteroidCompareDock } from './asteroidCompareDock'
+import { COMPARE_DOCK_LABEL, createAsteroidCompareDock } from './asteroidCompareDock'
 import { createAsteroidGuidesLegend } from './asteroidGuidesLegend'
 import { createAsteroidRehearsalTimeline } from './asteroidRehearsalTimeline'
 import { createAsteroidTumbleInset } from './asteroidTumbleInset'
@@ -179,7 +179,7 @@ export function createAsteroidHud(callbacks: AsteroidHudCallbacks, bindings: Key
     }
   })
   const [compareCheck, tumbleCheck, legendCheck] = ([
-    ['compareDock', ['实拍与模型对照', 'Camera & model comparison']],
+    ['compareDock', COMPARE_DOCK_LABEL],
     ['tumbleInset', ['翻滚状态小窗', 'Tumble inset']],
     ['guidesLegend', ['力学辅助线图例', 'Mechanics guides legend']],
   ] as const).map(([name, label]) => {
@@ -479,7 +479,7 @@ export function createAsteroidHud(callbacks: AsteroidHudCallbacks, bindings: Key
     visibility.setVisible('controlHud', false)
     visibility.setVisible('leftTelemetry', false)
   }
-  const compareToggle = button(['实拍与模型对照', 'Camera & model comparison'], () => {
+  const compareToggle = button(COMPARE_DOCK_LABEL, () => {
     const open = Boolean(compare.element.hidden) || !compare.element.open
     compareCheck.checked = open
     compare.element.open = open

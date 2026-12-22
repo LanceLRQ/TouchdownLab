@@ -31,6 +31,7 @@
 | [23-lunar-interactive-gameplay.md](./23-lunar-interactive-gameplay.md) | 月球玩法交互深化方案：100 m 人工选址 vs AI & 30 m 手动 6-DOF 交会对接（**已实施**） | 100 m 激光首扫悬停待选闸门、避障雷达与 3D 月面双向选址、同起跑点 AI 基准快算对比与重选/观摩；嫦娥五号 30 m 手动 6-DOF RCS 对接（真实 CW 轨道耦合、SAS 姿稳、光学靶镜 HUD、四项捕获灯与键鼠双控） |
 | [24-tianwen1-mars-edl.md](./24-tianwen1-mars-edl.md) | 天问一号（祝融号）火星 EDL 完整模拟与交互玩法方案（**已实施**） | 激活 `MARS_EDL` 领域与 4 剖面（两器分离 / 125 km 恐怖 9 分钟 / 配平翼开伞末段 / 100 m 悬停避障）；火星 CO₂ 升力进入、配平翼归零、16 m 锯齿 DGB 伞、双抛体落骸与背罩规避、7500 N 动力避障与触地关机、手动 EDL 闸门、100 m 人工选址 vs AI 及祝融号双轨驶离/着巡合影 |
 | [25-super-heavy-v3-flight-16.md](./25-super-heavy-v3-flight-16.md) | 超重助推器 V3 返场与塔臂捕获优化实施方案（**已实施**） | 第 16 飞与仿真对照，P0–P3 实施记录、扰动矩阵、回收分镜与性能实测 |
+| [26-bilibili-toy-integration.md](./26-bilibili-toy-integration.md) | B 站 Toy 航天模拟工具（**首发功能已接入，待真机验收**） | `pnpm pack:toy` 独立打包、分享、截图、存档、我的实验室、平台验收与后续计划 |
 
 ## 项目定位
 

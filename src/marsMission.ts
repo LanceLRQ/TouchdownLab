@@ -21,6 +21,7 @@ export { defaultMarsConfig }
 
 interface MissionOptions {
   onHome(): void
+  onSavePhoto?(): void
   onDisclaimer(trigger: HTMLElement): void
   onFlight(): void
   onConfigApplied(config: MarsSimConfig): void
@@ -147,6 +148,7 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
       draw(true)
     },
     onSavePhoto() {
+      if (import.meta.env.MODE === 'toy' && options.onSavePhoto) return options.onSavePhoto()
       const link = document.createElement('a')
       link.href = scene.capturePhoto()
       link.download = 'Tianwen-1-Zhurong.png'
@@ -441,6 +443,16 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
   return {
     get scene() { return scene },
     cameraInput, frame, home, start, prepare, defaults: defaultMarsConfig,
+    ...import.meta.env.MODE === 'toy' && {
+      suspend() {
+        const current = flight, paused = current.paused
+        current.setPaused(true)
+        releaseInput()
+        tap = undefined
+        audio.silence(true)
+        return () => { if (flying && flight === current) current.setPaused(paused) }
+      },
+    },
     openBatch(config: MarsSimConfig) { batch.open(config, document.activeElement instanceof HTMLElement ? document.activeElement : undefined) },
     dispose() {
       if (disposed) return

@@ -1,0 +1,65 @@
+@media (max-width: 767px) {
+  .ui-info-modal .ui-info-modal__body { padding-bottom: calc(16px + var(--safe-bottom)); }
+}
+@media (min-width: 768px) {
+  .ui-root { --topbar-h: calc(54px + var(--safe-top)); }
+  .ui-root .ui-topbar {
+    padding-top: var(--safe-top);
+    padding-inline: max(clamp(8px, 1.7vw, 24px), var(--safe-left)) max(clamp(8px, 1.7vw, 24px), var(--safe-right));
+    height: calc(54px + var(--safe-top));
+  }
+  .ui-root .ui-launch-prompt, .ui-root .ui-countdown { top: calc(66px + var(--safe-top)); }
+}
+@media (min-width: 821px) {
+  .home-lobby { --lobby-header-h: calc(58px + var(--safe-top)); }
+  .home-lobby .lobby-masthead { padding-top: var(--safe-top); }
+}
+.toy-lab, .toy-links {
+  --info-modal-width: 404px;
+  --info-gap: 10px;
+  max-height: calc(100dvh - var(--safe-top) - var(--safe-bottom) - 32px);
+}
+.toy-lab .ui-info-modal__body h3 {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+.toy-lab .ui-info-modal__body .ui-button {
+  min-height: 44px;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+.toy-lab small { color: var(--ink-3); }
+.toy-links img {
+  width: min(212px, 100%);
+  justify-self: center;
+  background: white;
+  padding: 8px;
+  border-radius: 8px;
+}
+.toy-links input {
+  min-width: 0;
+  border: 1px solid var(--hair);
+  background: rgb(0 0 0 / 24%);
+  border-radius: 6px;
+  color: var(--ink);
+  padding: 10px;
+}
+.ui-root .ui-top__tools-options {
+  max-height: calc(100dvh - 66px - var(--safe-top) - var(--safe-bottom));
+}
+.toy-tools { display: grid; gap: 4px; }
+.toy-status, .ui-root .toy-jump {
+  position: absolute;
+  z-index: 23;
+  left: calc((100% - var(--hud-inset, 0px)) / 2);
+  transform: translateX(-50%);
+  top: calc(112px + var(--safe-top));
+  border-radius: 24px;
+  color: var(--ink);
+  background: rgb(10 18 30 / 80%);
+  padding: 8px 14px;
+  max-width: calc(100% - 24px);
+}
+.toy-status { pointer-events: none; z-index: 120; left: 50%; font-size: 14px; }
+.toy-status:empty, .ui-root .toy-jump[hidden], .ui-root[data-clean-hud='true'] .toy-jump { display: none; }

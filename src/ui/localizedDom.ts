@@ -45,6 +45,15 @@ export function el<K extends keyof HTMLElementTagNameMap>(
   return node
 }
 
+export function sourceLink(url: string, title?: BilingualText, className?: string): HTMLElement {
+  if (import.meta.env.MODE === 'toy' && !url.startsWith('./')) return el('span', className, title)
+  const link = el('a', className, title)
+  link.href = url
+  link.target = '_blank'
+  link.rel = 'noopener noreferrer'
+  return link
+}
+
 export function createLanguageToggle({ translateChineseOption = false } = {}): HTMLButtonElement {
   const button = el('button', 'ui-button ui-button--with-icon ui-lang-toggle')
   button.type = 'button'

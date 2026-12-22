@@ -45,7 +45,7 @@ export const ASTEROID_PROFILES = [
     ] },
   { id: 'TW2_REHEARSAL_300M', label: ['300 m 演练', '300 m Rehearsal'],
     target: (): BilingualText => ['300 m → 100 m → 34 m → 3.6 m 折返复飞', '300 m → 100 m → 34 m → Turn at 3.6 m'] },
-  { id: 'TW2_REHEARSAL_REPLAY', label: ['4h 实拍复盘', '4h Replay'],
+  { id: 'TW2_REHEARSAL_REPLAY', label: import.meta.env.MODE === 'toy' ? ['4h 三维复盘', '4h 3D Replay'] : ['4h 实拍复盘', '4h Replay'],
     target: (): BilingualText => ['2026-11-20 · 548 帧实拍反演全程复盘', '2026-11-20 · Replay from 548 reconstructed frames'] },
 ] as const satisfies readonly { id: AsteroidProfileId; label: BilingualText; target(grams: number): BilingualText }[]
 
