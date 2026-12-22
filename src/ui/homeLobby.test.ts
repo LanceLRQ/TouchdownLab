@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { MISSION_MODULES, missionLobbyModel } from '@/app/missionModules'
+import { DEFAULT_MARS_MISSION } from '@/app/viewState'
 import { resetLocaleForTests, setLocale } from '@/i18n'
 import { defaultSkipReentryConfig } from '@/core/reentry/change5Returner'
 import { defaultLunarSimConfig } from '@/vehicle/change4'
@@ -547,26 +548,26 @@ it('天问一号机库和整备面板同步四个剖面，预览加载后允许�
   expect(root.style.getPropertyValue('--domain-accent')).toBe('#e47244')
   lobby.confirm()
   expect(callbacks.onLaunch).not.toHaveBeenCalled()
-  await lobby.setMarsConfig(defaultMarsConfig())
+  await lobby.setMarsConfig(defaultMarsConfig({ profile: DEFAULT_MARS_MISSION }))
   expect(visibleVehicles(root)).toEqual(['TIANWEN1'])
   expect(currentVehicle(root)?.querySelector('img')?.src).toContain('tianwen1.svg')
   expect(root.querySelector('.lobby-horizon')?.textContent).toContain('25.066°N · 109.925°E')
   const panel = root.querySelector<HTMLElement>('.mars-lobby')!
   const rail = root.querySelector<HTMLElement>('.lobby-profile-seg')!
-  const profiles = ['TW1_FULL_EDL', 'TW1_ORBIT_SEP', 'TW1_CHUTE_TO_LAND', 'TW1_HOVER_HDA'] as const
+  const profiles = ['TW1_ORBIT_SEP', 'TW1_FULL_EDL', 'TW1_CHUTE_TO_LAND', 'TW1_HOVER_HDA'] as const
   for (const section of [rail, panel]) {
     expect([...section.querySelectorAll<HTMLElement>('[data-profile]')].map(b => b.dataset.profile)).toEqual(profiles)
+    expect(section.querySelector('[aria-pressed="true"]')?.getAttribute('data-profile')).toBe('TW1_ORBIT_SEP')
   }
-  expect(rail.querySelector('[aria-pressed="true"]')?.getAttribute('data-profile')).toBe('TW1_FULL_EDL')
-  click(rail, '[data-profile="TW1_ORBIT_SEP"]')
-  expect(callbacks.onMarsProfileChange).toHaveBeenLastCalledWith('TW1_ORBIT_SEP')
-  await lobby.setMarsConfig(defaultMarsConfig({ profile: 'TW1_ORBIT_SEP' }))
+  click(rail, '[data-profile="TW1_FULL_EDL"]')
+  expect(callbacks.onMarsProfileChange).toHaveBeenLastCalledWith('TW1_FULL_EDL')
+  await lobby.setMarsConfig(defaultMarsConfig({ profile: 'TW1_FULL_EDL' }))
   click(root, '.lobby-rail .lobby-launch-direct')
   expect(callbacks.onLaunch).toHaveBeenCalledOnce()
   click(root, '.lobby-rail .lobby-select')
   expect(panel.hidden).toBe(false)
   expect(document.activeElement).toBe(panel.querySelector('.lobby-back'))
-  expect(panel.querySelector('[aria-pressed="true"]')?.getAttribute('data-profile')).toBe('TW1_ORBIT_SEP')
+  expect(panel.querySelector('[aria-pressed="true"]')?.getAttribute('data-profile')).toBe('TW1_FULL_EDL')
   await lobby.setMarsConfig(defaultMarsConfig({ profile: 'TW1_CHUTE_TO_LAND' }))
   expect(panel.textContent).toMatch(/20\.80 km · Ma 3\.41.*抛大底.*展腿.*抛背罩.*点火/)
   click(panel, '[data-profile="TW1_HOVER_HDA"]')

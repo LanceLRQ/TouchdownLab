@@ -29,8 +29,8 @@ describe('首页与仿真路由', () => {
     expect(readViewLocation(`#/mission/${mission}/extra`).explicitMission).toBe(false)
   })
 
-  it('火星默认从完整 EDL 开始，未知 TW1 剖面不进入仿真', () => {
-    expect(DEFAULT_MARS_MISSION).toBe('TW1_FULL_EDL')
+  it('火星大厅默认从停泊降轨开始，未知 TW1 剖面不进入仿真', () => {
+    expect(DEFAULT_MARS_MISSION).toBe('TW1_ORBIT_SEP')
     expect(isMarsProfile(DEFAULT_MARS_MISSION)).toBe(true)
     expect(isMarsProfile('TW1_UNKNOWN')).toBe(false)
     expect(readViewLocation('#/mission/TW1_UNKNOWN')).toEqual({ view: 'HOME', explicitMission: false })

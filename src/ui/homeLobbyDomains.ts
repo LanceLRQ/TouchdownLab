@@ -6,7 +6,7 @@ import type { LobbyRecovery } from '@/app/missionModules'
 import type { AsteroidProfileId } from '@/core/asteroid/types'
 import { SKIP_REENTRY_PROFILE } from '@/app/viewState'
 import { lunarVehicleOfProfile } from '@/core/lunar/lunarVehicles'
-import { TIANWEN1_SPEC, UTOPIA_LZ } from '@/core/mars/tianwen1Spec'
+import { MARS_PROFILES, TIANWEN1_SPEC, UTOPIA_LZ } from '@/core/mars/tianwen1Spec'
 import type { MarsProfileId } from '@/core/mars/types'
 import type { SkipReentryConfig } from '@/core/reentry/types'
 import { LUNAR_PROFILES, type LunarProfileId, type LunarSimConfig } from '@/core/lunar/types'
@@ -174,7 +174,7 @@ export const MARS_PROFILE_DETAILS: Record<MarsProfileId, { label: BilingualText;
       '200 m approach → 100 m LiDAR site selection → touchdown → Zhurong egress'],
   },
 }
-export const MARS_LOBBY_PROFILES = Object.keys(MARS_PROFILE_DETAILS) as MarsProfileId[]
+export const MARS_LOBBY_PROFILES = MARS_PROFILES
 export const MARS_VEHICLE = {
   id: 'TIANWEN1',
   name: ['天问一号 · 祝融号', 'Tianwen-1 / Zhurong'],

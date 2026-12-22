@@ -8,7 +8,7 @@ import { MISSIONS } from '@/vehicle/missions'
 export type AppView = 'HOME' | 'SIMULATION'
 
 export const DEFAULT_LUNAR_MISSION = LUNAR_PROFILES[0]
-export const DEFAULT_MARS_MISSION = 'TW1_FULL_EDL' as const
+export const DEFAULT_MARS_MISSION = MARS_PROFILES[0]
 export const SKIP_REENTRY_PROFILE = 'CE5_SKIP_REENTRY' as const
 export type RoutedMission = MissionId | AsteroidProfileId | LunarProfileId | MarsProfileId | typeof SKIP_REENTRY_PROFILE
 
