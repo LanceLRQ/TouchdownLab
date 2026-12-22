@@ -261,7 +261,7 @@ src/
 - **科普展示、嵌入例外与免费专项授权**（详见 [NOTICE.md](./NOTICE.md) 第二节）：
   - **未修改嵌入与展示例外（GPL-3.0 第 7 条）**：欢迎航天自媒体、高校课堂、科技馆展厅及机构在不修改源码且完整保留页面来源与免责声明的前提下，直接录屏直播、离线部署或通过 `iframe` / WebView 嵌入原版应用，不触发对宿主系统的 GPL 传染；
   - **公益、教学与航天机构免费专项授权**：高校科研团队、公益科普展厅以及商业航天/航天研发机构，如需深度集成或定制子模块到闭源系统中且不便适用 GPL-3.0，可通过 GitHub 联系作者说明用途，核实后可获授**免费的书面非 GPL 专项授权**。
-- **AI 参与说明**：本项目在架构实现、动力学建模、算法调优、三维程序化建模与界面设计全流程中由 AI 辅助生成（包括 Gemini 4 Neon、GPT 6.2 Astra、GPT 6.3 Astra、GPT 6.2 Sol、Claude Fable、Claude Opus；特别感谢 [@cycsics](https://github.com/cycsics/) 提供 AI 订阅支持）。
+- **AI 参与说明**：本项目在架构实现、动力学建模、算法调优、三维程序化建模与界面设计全流程中由 AI 辅助生成（包括 GPT 6.3 Astra、Gemini 4 Neon、Claude Fable、Claude Opus；特别感谢 [@cycsics](https://github.com/cycsics/) 提供 AI 订阅支持）。
 - **工程安全免责声明**：本项目定位为航天科普、算法演示与技术交流，**模型经大幅简化，不保证精度与工程适用性，不适用于任何真实航天工程设计、安全评估或决策；软件按“现状（AS IS）”提供，不附带任何担保**。
 - **商标与外观权属**归各自权利人，包括 SpaceX 及其载具、Blue Origin 与新格伦 / LPV1 *Jacklyn*、蓝箭航天及朱雀三号、CASC、CALT、中国火箭（CHINAROCKET）、长征十号乙、“领航者”号、海南商业航天发射场、天问二号探测器（Tianwen-2）、嫦娥四号着陆器及中国国家航天局（CNSA）。项目与上述机构不存在官方隶属、授权、赞助或背书关系。详见 [NOTICE.md](./NOTICE.md) 与 [THIRD-PARTY-LICENSES.txt](./public/THIRD-PARTY-LICENSES.txt)。
 - **公开资料与第三方开源致谢**包括 `exoplanet5/tianwen-2`（MIT License，2016 HO3 形状与姿态反演数据）、`three-globe`（MIT License）、NASA Blue Marble、中国探月工程公开的嫦娥四号影像、蓝箭航天、新华社、人民日报、央视新闻、人民画报、维基百科、灰机卫星百科，以及微博 @空天逐梦、@卡尔达瓦里希 与 B站 @云上天镜SpaceLens。完整链接见 [NOTICE.md](./NOTICE.md)。

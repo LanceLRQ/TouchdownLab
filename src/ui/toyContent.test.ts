@@ -16,6 +16,8 @@ it('Toy 保留出处和包内许可，声明及技术档案不包含站外跳转
   const asteroid = createAsteroidSpecModal()
   expect(PROJECT_GITHUB_URL).toBe('')
   expect(about.element.textContent).toContain('@cycsics')
+  expect([...about.element.querySelectorAll('.ui-disclaimer-modal__models li:not(.ui-disclaimer-modal__sponsor)')]
+    .map(item => item.textContent)).toEqual(['GPT 6.3 Astra', 'Gemini 4 Neon', 'Claude Fable', 'Claude Opus'])
   expect(about.element.textContent).toContain('Blackmore')
   expect(about.element.textContent).not.toContain('MP4')
   expect([...about.element.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(['./THIRD-PARTY-LICENSES.txt'])

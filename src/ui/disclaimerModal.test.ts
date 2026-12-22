@@ -117,12 +117,12 @@ it('存储被禁用时首访仍可阅读和关闭，当前页面不会再次自�
   expect(dialog.open).toBe(false)
 })
 
-it('打开时可实时切换中英文 AI 仿真条款、五个模型名称和确认按钮', () => {
+it('打开时可实时切换中英文 AI 仿真条款、四个模型名称和确认按钮', () => {
   const { trigger, dialog } = mount()
   const home = trigger('.home-lobby')
   expect(home).not.toBeNull()
   home.click()
-  const models = ['Gemini 4 Neon', 'GPT 6.2 Astra', 'GPT 6.2 Sol', 'Claude Fable', 'Claude Opus']
+  const models = ['GPT 6.3 Astra', 'Gemini 4 Neon', 'Claude Fable', 'Claude Opus']
   expect([...dialog.querySelectorAll('.ui-disclaimer-modal__models li:not(.ui-disclaimer-modal__sponsor)')].map(li => li.textContent)).toEqual(models)
   const sponsor = dialog.querySelector<HTMLAnchorElement>('.ui-disclaimer-modal__sponsor a')!
   expect(sponsor.getAttribute('href')).toBe('https://github.com/cycsics/')

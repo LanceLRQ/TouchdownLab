@@ -11,7 +11,7 @@ export const PROJECT_LICENSE = 'GPL-3.0'
 
 const ACK_KEY = 'landing-sim-disclaimer-ack-v1'
 const SPONSOR_GITHUB_URL = 'https://github.com/cycsics/'
-const MODEL_NAMES = ['Gemini 4 Neon', 'GPT 6.2 Astra', 'GPT 6.2 Sol', 'Claude Fable', 'Claude Opus']
+const MODEL_NAMES = ['GPT 6.3 Astra', 'Gemini 4 Neon', 'Claude Fable', 'Claude Opus']
 type ReferenceSource = readonly [url: string, title: BilingualText]
 const REFERENCES: readonly { label: BilingualText; sources?: readonly ReferenceSource[] }[] = [
   {
