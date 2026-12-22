@@ -11,7 +11,7 @@ const zero = { x: 0, y: 0, z: 0 }
 const powered = marsFrame({ phase: 'FINAL_DESCENT', t: 40.5, throttle: .45,
   positionEnu: { x: 5, y: 6, z: 9 }, backshellAttached: false, heatshieldAttached: false })
 const hot = marsFrame({ positionEnu: { x: 653230, y: -993.3, z: 40000 }, heatFluxWpm2: 540000,
-  mach: 18, dynamicPressurePa: 3700, airflowDirectionEnu: { x: -.6, y: 0, z: -.8 } })
+  mach: 18, plasmaActive: true, dynamicPressurePa: 3700, airflowDirectionEnu: { x: -.6, y: 0, z: -.8 } })
 const site: MarsCandidate = { x: -4, y: 7, z: 0, yawRad: .4, slopeRad: .05, roughnessM: .01,
   padResidualM: .02, marginM: 3, fuelKg: 20, cost: 1, safe: true }
 const map: MarsHazardMap = {
@@ -43,6 +43,9 @@ describe('火星进入与着陆特效', () => {
     expect(positions.getY(0)).toBeLessThan(SHIELD_TIP_Y)
     expect(Math.max(...Array.from(positions.array))).toBeGreaterThan(TIANWEN1_SPEC.diameterM / 2)
     expect(shock.visible && sparks.visible).toBe(true)
+    effects.update({ ...hot, plasmaActive: false, blackout: true })
+    expect(shock.visible).toBe(false)
+    effects.update(hot)
     expect(shock.material.uniforms.downstream.value.toArray()).toEqual([.6, .8, 0])
     expect(shock.material.uniforms.energy.value).toBeGreaterThan(.6)
     for (const name of ['plasma-sheath', 'plasma-trail']) {
@@ -92,6 +95,67 @@ describe('火星进入与着陆特效', () => {
     effects.update(powered)
     expect(jet.geometry.instanceCount).toBe(0)
     expect(jet.visible).toBe(false)
+  })
+
+  it('逐阀指令优先，关阀后气团继承释放速度与方向，暂停和短回拨保持一致', () => {
+    const { effects, find } = rig = setup()
+    const jet = find('rcs-exhaust')
+    const nozzle = LANDER_RCS[3]
+    const on = { ...powered, positionEnu: { x: 2e6, y: -3e6, z: 9 }, velocityEnu: { ...zero, x: 1400 },
+      rcsDuty: LANDER_RCS.map((_, i) => Number(i === 3)), densityKgM3: 0 }
+    effects.update(on)
+    const p = jet.geometry.attributes.iPositionSize
+    const head = new THREE.Vector3().fromBufferAttribute(p, 0)
+    expect(head.distanceTo(nozzle.position)).toBeLessThan(1e-6)
+    const count = jet.geometry.instanceCount
+    expect(count).toBeGreaterThan(10)
+    const off = { ...on, rcsDuty: [], t: on.t + .04, positionEnu: { ...on.positionEnu, x: on.positionEnu.x + 56 },
+      attitudeEnu: { ...zero, z: Math.SQRT1_2, w: Math.SQRT1_2 } }
+    effects.update(off)
+    expect(jet.geometry.instanceCount).toBeGreaterThan(0)
+    expect(jet.geometry.instanceCount).toBeLessThan(count)
+    const released = new THREE.Vector3().fromBufferAttribute(p, 0)
+      .applyQuaternion(new THREE.Quaternion(0, Math.SQRT1_2, 0, Math.SQRT1_2))
+    expect(released.sub(head).normalize().dot(nozzle.direction)).toBeCloseTo(1, 5)
+    const live = () => samples(jet).slice(0, jet.geometry.instanceCount * 4)
+    const snapshot = live()
+    effects.update(off)
+    expect(live()).toEqual(snapshot)
+    effects.update({ ...off, t: on.t + .19 })
+    expect(jet.visible).toBe(false)
+    effects.update(off)
+    expect(live()).toEqual(snapshot)
+    effects.update({ ...off, t: on.t - 1 })
+    expect(jet.visible).toBe(false)
+  })
+
+  it('共享喷焰按密度和点火包络膨胀，贴地时保留激波间距，按关机节流回放余焰', () => {
+    const { effects } = rig = setup()
+    const { plume } = effects
+    const u = plume.material.uniforms
+    const ignition = { ...powered, engineIgnitionS: powered.t, densityKgM3: .02 }
+    effects.update(ignition)
+    const start = u.span.value
+    effects.update({ ...ignition, t: powered.t + .06 })
+    expect(u.flash.value).toBeCloseTo(1)
+    effects.update({ ...ignition, t: powered.t + 1 })
+    expect(u.span.value).toBeGreaterThan(start)
+    const dense = plume.scale.x
+    const vacuum = { ...ignition, t: powered.t + 1, densityKgM3: 0 }
+    effects.update(vacuum)
+    expect(plume.scale.x).toBeGreaterThan(dense)
+    expect(u.expansion.value).toBe(1)
+    const spacing = u.spacing.value
+    effects.update({ ...vacuum, nozzleClearanceM: .33 })
+    expect(u.span.value).toBe(.33)
+    expect(u.spacing.value).toBe(spacing)
+    const off = { ...vacuum, throttle: 0, engineCutoffS: vacuum.t, engineCutoffThrottle: .33 }
+    effects.update(off)
+    expect(u.power.value).toBeCloseTo(.33)
+    effects.update({ ...off, t: off.t + .2 })
+    expect(plume.visible).toBe(false)
+    effects.update({ ...off, t: off.t + .09 })
+    expect(u.power.value).toBeCloseTo(.33 * .25)
   })
 
   it('大尺度平移后激波和喷口姿态不漂移，着陆反光不随下视相机隐藏尾焰而熄灭', () => {
@@ -151,6 +215,11 @@ describe('火星进入与着陆特效', () => {
     const touchdown = { t: powered.t, horizontalSpeedMps: 0, verticalSpeedMps: -1, tiltDeg: 0 }
     const landed = { ...powered, throttle: 0, altitudeAglM: 1.2, touchdown }
     effects.update(landed)
+    expect(plume.visible).toBe(true)
+    const residual = plume.material.uniforms.power.value
+    effects.update({ ...landed, t: landed.t + .09 })
+    expect(plume.material.uniforms.power.value).toBeLessThan(residual)
+    effects.update({ ...landed, t: landed.t + .18 })
     expect(plume.visible).toBe(false)
     expect(dust.visible).toBe(true)
     expect(sheet.material.uniforms.imprint.value).toBeGreaterThan(0)

@@ -1,9 +1,11 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { TIANWEN1_SPEC as spec, type MarsRenderFrame, type MarsTerrainField } from '@/core/mars'
+import { marsFootpadGeometry, TIANWEN1_SPEC as spec, type MarsRenderFrame, type MarsTerrainField } from '@/core/mars'
+import { LANDER_PORTS, SHELL_PORTS } from '@/core/mars/tianwen1Rcs'
 import { enuToThreeVector3 } from '../adapters'
 import { applyShadowFlags } from '../shadowRig'
 import { HEAT_RADIATION_GLSL } from '../reentryPlasma'
+import { createSpacecraftPlume, updateSpacecraftPlume } from '../spacecraftPlume'
 import { tileableNoiseTexture } from '../textures'
 import { MarsTextures } from './marsTextures'
 import { buildDgb } from './tianwen1Chute'
@@ -20,30 +22,16 @@ const angle = degToRad(90 - spec.halfConeDeg), joinR = nose * Math.sin(angle)
 const joinY = SHIELD_TIP_Y + nose * (1 - Math.cos(angle))
 export const rimY = joinY + (radius - joinR) * Math.tan(angle)
 
-// 喷气方向和出口位置均为 Three 机体系，供实体喷口与粒子共用。
-// 三组背罩箱各 2×250 N + 2×25 N。四组平台包各 5×250 N，另有六个精调喷口。
-function ports(shell: boolean) {
-  return Array.from({ length: shell ? 3 : 4 }, (_, i) => {
-    const azimuth = shell ? (i + .5) * tau / 3 : i * tau / 4
-    const z = shell ? 1.435 : 1.195, y = shell ? .82 : .015
-    const bases = [[-.12, 0, 0, -1, 0, .32], [.12, 0, 0, 1, 0, .32],
-      [0, -.07, 0, 0, -1, .48], [0, .07, 0, 0, 1, .48]]
-    if (!shell) {
-      bases.push([0, 0, 0, 0, 0, 1], [-.095, -.065, 0, -.56, -.64, .62])
-      if (!(i % 2)) bases.push([.095, -.065, 0, .56, -.64, .62])
-    }
-    return bases.map(([x, dy, dz, a, b, c], index) => {
-      const small = index >= (shell ? 2 : 5)
-      const direction = new THREE.Vector3(a, b, c).normalize().applyAxisAngle(up, azimuth)
-      const position = new THREE.Vector3(x, y + dy, z + dz).applyAxisAngle(up, azimuth)
-        .addScaledVector(direction, small ? .066 : .103)
-      return { position, direction, small }
-    })
-  }).flat()
+function ports(layout: typeof SHELL_PORTS) {
+  return layout.map(({ position, exhaust, ratedN }) => ({
+    position: enuToThreeVector3(position, new THREE.Vector3()),
+    direction: enuToThreeVector3(exhaust, new THREE.Vector3()),
+    small: ratedN === 25,
+  }))
 }
 
-export const SHELL_RCS = ports(true)
-export const LANDER_RCS = ports(false)
+export const SHELL_RCS = ports(SHELL_PORTS)
+export const LANDER_RCS = ports(LANDER_PORTS)
 
 function group(parent: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
   const node = new THREE.Group()
@@ -424,10 +412,10 @@ export class Tianwen1Model {
     })
     return (f: MarsRenderFrame) => {
       throat.emissiveIntensity = 4.8 * f.throttle
-      const u = f.legDeployRatio
+      const { radiusM, heightM } = marsFootpadGeometry(f.legDeployRatio)
       for (const [i, { pad, knuckle, radial, rods }] of legs.entries()) {
-        pad.position.copy(radial).multiplyScalar(lerp(1.26, spec.footpadRadiusM, smoothstep(u, .25, 1)))
-        pad.position.y = lerp(-.394, -spec.legHeightM + f.legStrokes[i], smoothstep(u, 0, .85))
+        pad.position.copy(radial).multiplyScalar(radiusM)
+        pad.position.y = -heightM + f.legStrokes[i]
         if (f.touchdown) {
           const world = this.point.copy(pad.position).applyQuaternion(lander.quaternion).add(lander.position)
           const n = enuToThreeVector3(this.terrain.normalAt(world.x, -world.z), this.axis).applyQuaternion(this.inverse)
@@ -699,40 +687,10 @@ export class Tianwen1Model {
     }
     mesh(bus, bell(.328, .621, 40), dark, 0, 1.44, 0).rotation.x = Math.PI
     cylinder(bus, steel, .145, .12, 0, .853, 0)
-    const jet = lathe([[.29, 0], [.43, .36], [.715, 1.45], [1.295, 3.74], [1.95, 7]], 36)
-    // 真空中的自由膨胀羽流。按视线穿过喷流的弦长衰减边缘，保留近喷口炽白核。
-    const plume = mesh(bus, jet, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      side: THREE.DoubleSide, forceSinglePass: true,
-      uniforms: { noiseMap: { value: this.noise }, time: { value: 0 } },
-      vertexShader: /* glsl */ `
-        #include <common>
-        #include <logdepthbuf_pars_vertex>
-        varying vec3 view, axisNormal, point;
-        void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.);
-          view = -mv.xyz;
-          point = position;
-          axisNormal = normalMatrix * normal;
-          gl_Position = projectionMatrix * mv;
-          #include <logdepthbuf_vertex>
-        }`,
-      fragmentShader: /* glsl */ `
-        #include <logdepthbuf_pars_fragment>
-        uniform sampler2D noiseMap;
-        uniform float time;
-        varying vec3 view, axisNormal, point;
-        void main() {
-          #include <logdepthbuf_fragment>
-          float h = point.y;
-          float chord = abs(dot(normalize(view),normalize(axisNormal)));
-          float flow = texture2D(noiseMap, normalize(point.xz) * .36 + vec2(.13*h, .11*h-time)).r;
-          float density = pow(chord, 2.5) * (.66 + .72 * flow) * (1. - smoothstep(2.,7.,h));
-          vec3 hot = vec3(5.,3.9,2.4) * exp(-3.8*h);
-          vec3 cold = vec3(.33,.76,2.35) * exp(-.91*h);
-          gl_FragColor = vec4((hot + cold) * density, .58);
-        }`,
-    }), 0, 1.44)
+    const plume = createSpacecraftPlume(this.noise)
+    plume.rotation.x = Math.PI
+    plume.position.y = 1.44
+    bus.add(plume)
     plume.name = 'avoidance-plume'
     const burn = new THREE.Quaternion()
     return (f: MarsRenderFrame) => {
@@ -749,9 +707,8 @@ export class Tianwen1Model {
         burn.setFromUnitVectors(down, enuToThreeVector3(o.burnDirectionEnu, this.axis).normalize())
         orbiter.quaternion.slerp(burn, clear)
       }
-      plume.visible = o.thrustN > 0
-      plume.material.uniforms.time.value = f.t * 1.62
-      plume.scale.y = (.98 + .02 * Math.sin(f.t * 32)) * o.thrustN / 3000
+      updateSpacecraftPlume(plume, { t: f.t, throttle: o.thrustN / 3000, radius: .328, length: 7,
+        ignitionS: 45, cutoffS: 295 })
     }
   }
 

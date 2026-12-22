@@ -92,6 +92,18 @@ it('弹射抽直、主吊带、开孔盘面、真实缝口、48 个三角锯齿�
   }
 })
 
+it('伞盘投影随开伞力首峰扩张再回缩，回拨到同一伞龄得到相同半径', () => {
+  const frame = marsFrame({ chuteAttached: true, chuteTimeS: 10, chuteInflation: 1, t: 10 + spec.chute.inflationS })
+  const canopy = part('DGB-disk').parent!
+  model.update(frame)
+  const peak = canopy.scale.x
+  expect(peak).toBeGreaterThan(1.05)
+  model.update({ ...frame, t: frame.t + .25 })
+  expect(canopy.scale.x).toBeLessThan(1)
+  model.update(frame)
+  expect(canopy.scale.x).toBe(peak)
+})
+
 it('大底和背罩按独立坐标落地，主伞在抛离后保持充气并在着陆后倒伏，回拨可复现', () => {
   const frame = marsFrame({ t: 30, heatshieldAttached: false, backshellAttached: false,
     heatshieldDebris: { positionEnu: { x: 25, y: 3, z: 12 }, velocityEnu: ground, kind: 'HEATSHIELD', releasedAtS: 10 },

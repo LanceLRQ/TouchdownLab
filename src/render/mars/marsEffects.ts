@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { ATMOSPHERE } from '@/core/constants'
 import type { MarsDebrisBody, MarsRenderFrame, MarsTerrainField } from '@/core/mars'
 import { TIANWEN1_SPEC } from '@/core/mars'
 import { enuToThreeVector3, threeToEnuVector3 } from '../adapters'
@@ -6,6 +7,9 @@ import { disposeModel } from '../lunar/change4Model'
 import { createParticleBillboards, createRandom } from '../particles'
 import { PLASMA_STREAM_GLSL, reentryAppearance } from '../reentryPlasma'
 import { scorchDecalTexture, tileableNoiseTexture } from '../textures'
+import { plumeExpansionFromDensity } from '../plume'
+import { RcsExhaust } from '../rcsExhaust'
+import { createSpacecraftPlume, updateSpacecraftPlume } from '../spacecraftPlume'
 import { createMarsHda } from './marsHda'
 import { LANDER_RCS, NOZZLE_RADIUS, NOZZLE_Y, rimY, SHELL_RCS, SHIELD_TIP_Y } from './tianwen1Model'
 
@@ -153,7 +157,7 @@ function createEntryPlasma(noise: THREE.DataTexture) {
     const heat = heatFlux / (heatFlux + 240000)
     const appearance = reentryAppearance({ heatFlux, altitude, dynamicPressure }, heat)
     const energy = appearance.intensity * smoothstep(frame.mach, 3, 9) * (1 - smoothstep(altitude, 90000, 117000))
-    shock.visible = frame.heatshieldAttached && energy > .001
+    shock.visible = frame.heatshieldAttached && frame.plasmaActive && energy > .001
     if (!shock.visible) return
     const flow = enuToThreeVector3(frame.airflowDirectionEnu, uniforms.downstream.value)
       .negate().applyQuaternion(inverse.copy(body.quaternion).conjugate()).normalize()
@@ -182,100 +186,25 @@ function createRcs(noise: THREE.DataTexture) {
     position, direction, small, axis: new THREE.Vector3().crossVectors(direction, position).normalize(),
   }))
   const shell = ports(SHELL_RCS), lander = ports(LANDER_RCS)
-  const count = 14
-  const { mesh, spin, positionSize, colorAlpha } = createParticleBillboards(count * Math.max(shell.length, lander.length), noise)
-  mesh.name = 'mars-rcs-exhaust'
-  mesh.material.blending = THREE.AdditiveBlending
-  for (let i = 0; i < spin.count; i++) spin.setXY(i, 2.4 * i, .618 * i)
+  const stream = new RcsExhaust('mars-rcs-exhaust', Math.max(shell.length, lander.length), noise)
   const torque = new THREE.Vector3()
   function update(frame: MarsRenderFrame) {
+    const { backshellAttached, rcsDuty, densityKgM3 } = frame
+    stream.begin(frame.t, frame.positionEnu, frame.attitudeEnu, frame.velocityEnu, frame.omegaBody,
+      backshellAttached ? 'shell' : 'lander')
     enuToThreeVector3(frame.rcsTorqueBody, torque)
-    const expansion = smoothstep(frame.altitudeAglM, 1000, 28000)
-    let i = 0
-    for (const { position, direction, axis, small } of frame.backshellAttached ? shell : lander) {
+    const nozzles = backshellAttached ? shell : lander
+    for (const [i, port] of nozzles.entries()) {
+      const { position, direction, axis, small } = port
+      // 旧回放仅有总力矩。新帧严格采用执行机构分配后的逐阀占空比。
       const request = torque.dot(axis)
-      if (request < .5) continue
-      const pulse = Math.sqrt(Math.min(1, request / (small ? 23 : 230))) * (.91 + .09 * Math.cos(frame.t * 53))
-      for (let j = 0; j < count; j++, i++) {
-        const a = j === 0 ? 0 : (j + .36 * Math.sin(37 * frame.t - 1.7 * i)) / count
-        const d = a * (.61 + .94 * expansion) * pulse * (small ? .54 : 1)
-        positionSize.setXYZW(i, position.x + d * direction.x, position.y + d * direction.y, position.z + d * direction.z,
-          (small ? .043 : .084) + d * (.25 + .33 * expansion))
-        colorAlpha.setXYZW(i, 1.42 - .88 * a, 1.48 - .66 * a, 1.9, pulse * (.39 + .34 * Math.exp(-14 * a)) * (1 - a) ** 2)
-      }
+      const duty = rcsDuty ? rcsDuty[i] : request < .5 ? 0 : request / (small ? 23 : 230)
+      if (duty > 0) stream.emit(i, position, direction, duty, small ? .054 : .088)
     }
-    mesh.visible = i > 0
-    mesh.geometry.instanceCount = i
-    if (mesh.visible) positionSize.needsUpdate = colorAlpha.needsUpdate = true
+    stream.end(densityKgM3 === undefined ? smoothstep(frame.altitudeAglM, 1000, 28000)
+      : plumeExpansionFromDensity(densityKgM3 / ATMOSPHERE.seaLevelDensity))
   }
-  return { mesh, update }
-}
-
-/** 在喷管局部圆柱内沿视线积分。橙色高温核与淡蓝膨胀/压缩波在轴向形成菱形节。 */
-function createMachPlume(noise: THREE.DataTexture) {
-  const geometry = new THREE.CylinderGeometry(1, 1, 1, 40).translate(0, -.5, 0)
-  const plume = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    ...additive,
-    uniforms: { uNoise: { value: noise }, power: { value: 0 }, time: { value: 0 }, span: { value: 1 } },
-    vertexShader: /* glsl */ `
-      #include <common>
-      #include <logdepthbuf_pars_vertex>
-      uniform float span;
-      varying vec3 vPoint, vRay;
-      void main() {
-        vPoint = vec3(position.x, -position.y * span, position.z);
-        vec4 mv = modelViewMatrix * vec4(vPoint.x, -vPoint.y, vPoint.z, 1.);
-        vRay = (transpose(mat3(modelViewMatrix)) * mv.xyz) * vec3(1.,-1.,1.);
-        gl_Position = projectionMatrix * mv;
-        #include <logdepthbuf_vertex>
-      }`,
-    fragmentShader: /* glsl */ `
-      #include <common>
-      #include <logdepthbuf_pars_fragment>
-      uniform sampler2D uNoise;
-      uniform float power, time, span;
-      varying vec3 vPoint, vRay;
-      void main() {
-        #include <logdepthbuf_fragment>
-        vec3 d = normalize(vRay);
-        float a = dot(d.xz,d.xz), b = dot(d.xz,vPoint.xz);
-        float c = dot(vPoint.xz,vPoint.xz) - 1.;
-        float side = a < .000001 ? 100. : (sqrt(max(0.,b*b-a*c))-b)/a;
-        float cap = (d.y < 0. ? vPoint.y : span - vPoint.y) / max(.00001,abs(d.y));
-        float ds = max(0.,min(cap,side)) / 36.;
-        // 仰拍时沿轴向跨过压缩波，按步长展宽波峰以免出现横纹。
-        float footprint = 7.2 * abs(d.y) * ds / span;
-        float variance = .024 + .24 * footprint * footprint;
-        vec3 light = vec3(0.);
-        for (int i = 0; i < 36; i++) {
-          vec3 p = vPoint + d * ((float(i) + .5) * ds);
-          float t = p.y / span;
-          vec3 n = textureLod(uNoise, p.xz * .34 + vec2(p.y * .19 - time * 2., p.z * .14), 0.).rgb - .5;
-          float r = length(p.xz + n.rg * t * .26);
-          float jet = ${NOZZLE_RADIUS} + .49 * t;
-          float wave = abs(fract(4.3 * t + .06 * n.r) - .5) * 2.;
-          // 在膨胀波外缘圆滑收束，沿径向先于积分圆柱的多边形边界消光。
-          float crest = max(0., wave - .8);
-          wave -= 2.5 * crest * crest;
-          float diamond = abs(r / jet - .84 * wave);
-          float feather = 1. - smoothstep(.48, 1.09, r / jet);
-          float shock = exp(-diamond*diamond/variance) * inversesqrt(55.*variance) * feather
-                      * smoothstep(.04,.2,t) * (1. - smoothstep(.35,.94,t));
-          float core = 1. - smoothstep(.08,.72 + n.g * t,r / jet);
-          float glow = exp(-2.4 * r * r / (jet*jet));
-          vec3 heat = (vec3(38.,6.4,.12) * core + vec3(6.5,.68,.07) * glow)
-                    * exp(-4.2*t) * (.92 + .85 * n.b);
-          vec3 ion = vec3(.86,2.25,6.2) * shock + vec3(.37,.44,1.52) * glow * smoothstep(.12,.66,t);
-          float envelope = 1. - smoothstep(.69,.97,length(p.xz));
-          light += (heat + ion) * envelope * ds * (1. - smoothstep(.1,1.,t));
-        }
-        gl_FragColor = vec4(min(light,vec3(12.)), sqrt(power));
-      }`,
-  }))
-  plume.name = 'mars-main-plume'
-  plume.position.y = NOZZLE_Y
-  plume.frustumCulled = false
-  return plume
+  return { mesh: stream.mesh, update }
 }
 
 /** 云团只在初始化时取随机数。按绝对时间反算年龄，触地后继续平流直至消散。 */
@@ -469,7 +398,7 @@ export class MarsEffects {
   private readonly shellImpact = createImpact(this.noise, 'mars-backshell-impact', 240, .8)
   private readonly kickup: ReturnType<typeof createKickup>
   private readonly overlay: ReturnType<typeof createMarsHda>
-  readonly plume = createMachPlume(this.noise)
+  readonly plume = createSpacecraftPlume(this.noise)
   readonly hda: THREE.Group
   private readonly bounce = new THREE.PointLight(0xff994c, 0, 4)
   private disposed = false
@@ -480,6 +409,8 @@ export class MarsEffects {
     this.hda = this.overlay.group
     this.group.name = 'mars-effects'
     // 画中画隐藏尾焰时保留地面反光，同时避免切换视口触发场景材质重编译。
+    this.plume.name = 'mars-main-plume'
+    this.plume.position.y = NOZZLE_Y
     this.bounce.position.y = NOZZLE_Y - .12
     this.body.add(this.entry.shock, this.rcs.mesh, this.plume, this.bounce)
     this.group.add(this.body, this.shieldImpact.mesh, this.shellImpact.mesh, this.kickup.mesh, this.kickup.sheet, this.hda)
@@ -493,12 +424,13 @@ export class MarsEffects {
     this.body.quaternion.set(q.x, q.z, -q.y, q.w)
     this.entry.update(frame, this.body)
     this.rcs.update(frame)
-    this.plume.visible = throttle > 0
-    const { uniforms } = this.plume.material
-    uniforms.power.value = throttle
-    uniforms.time.value = t
-    uniforms.span.value = (1.2 + 4.5 * Math.sqrt(throttle)) * (1 + .032 * Math.sin(t * 48))
-    this.bounce.intensity = 2.1 * throttle
+    const power = updateSpacecraftPlume(this.plume, {
+      t, throttle, radius: NOZZLE_RADIUS, length: 5.7, clearance: frame.nozzleClearanceM,
+      densityKgM3: frame.densityKgM3 ?? .02055, ignitionS: frame.engineIgnitionS,
+      cutoffS: frame.engineCutoffS ?? frame.touchdown?.t,
+      cutoffThrottle: frame.engineCutoffThrottle ?? frame.massKg * 3.711 / TIANWEN1_SPEC.mainEngine.maxN,
+    })
+    this.bounce.intensity = 2.1 * power
     this.kickup.update(frame, this.body)
     this.shieldImpact.update(frame, frame.heatshieldDebris)
     this.shellImpact.update(frame, frame.backshellDebris)

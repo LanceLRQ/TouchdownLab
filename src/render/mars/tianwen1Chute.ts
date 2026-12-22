@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { TIANWEN1_SPEC as spec, type MarsRenderFrame, type MarsTerrainField } from '@/core/mars'
+import { marsChuteBreathing, TIANWEN1_SPEC as spec, type MarsRenderFrame, type MarsTerrainField } from '@/core/mars'
 import type { MarsTextures } from './marsTextures'
 
 const { chute } = spec
@@ -89,8 +89,8 @@ export function buildDgb(parent: THREE.Group, textures: MarsTextures, terrain: M
     const drop = debris?.impactTimeS === undefined ? 0 : smoothstep(frame.t - debris.impactTimeS, 0, 5.6)
     const yaw = Math.atan2(-frame.windEnu.y, frame.windEnu.x)
     if (drop === 1 && previousDrop === 1 && impact.equals(parent.position) && previousYaw === yaw) return
-    const oscillation = Math.sin(4.3 * frame.t) * (.011 + .041 * Math.exp(-Math.max(0, age - chute.inflationS) / 3))
-    const radius = .025 + .975 * inflation * (1 + oscillation * (1 - drop))
+    const oscillation = .06 * marsChuteBreathing(age, inflation) + .011 * Math.sin(4.3 * age)
+    const radius = .025 + .975 * Math.sqrt(inflation) * (1 + oscillation * (1 - drop))
     rig.rotation.z = -frame.chuteSwingRad
     canopy.scale.set(radius, stretch * (.52 + .48 * inflation), radius)
     canopy.position.set(0, stretch * chute.riserM, 0)
