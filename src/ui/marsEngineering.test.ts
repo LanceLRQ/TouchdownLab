@@ -81,6 +81,8 @@ it('六张飞行曲线使用同一绘图比例，导出包含事件和分量化�
   const [[, , json], [, , samples], [, , events]] = vi.mocked(triggerDownload).mock.calls
   expect(JSON.parse(json).events).toEqual(flight.events)
   expect(events).toContain('HOVER_DECISION')
+  expect(samples).toContain('leg_deploy_ratio,navigation_mode,plasma_active,entry_rcs_used_kg')
+  expect(samples).toContain(',1,RADAR_INS,false,0')
   for (const [csv, count] of [[samples, flight.telemetry.length], [events, flight.events.length]] as const) {
     expect(csv).not.toContain('[object Object]')
     const lines = csv.split('\r\n')
@@ -92,6 +94,10 @@ it('六张飞行曲线使用同一绘图比例，导出包含事件和分量化�
 it('天问与祝融参数说明书保留三类可信度标签并同步中英文', () => {
   const dialog = createMarsSpecModal()
   expect(dialog.body.textContent).toContain('祝融号')
+  expect(dialog.body.textContent).toContain('1500–5000 / 7500 N')
+  expect(dialog.body.textContent).toContain('Ma 1.4–1.8 · q ≤ 480 Pa')
+  expect(dialog.body.textContent).toContain('4 / 8.10 km')
+  expect(dialog.body.textContent).toContain('展腿耗时4 s[估算]')
   for (const tag of ['[官方]', '[论文]', '[估算]']) expect(dialog.body.textContent).toContain(tag)
   setLocale('en')
   refreshLocalized(dialog.element)

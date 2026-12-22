@@ -567,6 +567,8 @@ it('天问一号机库和整备面板同步四个剖面，预览加载后允许�
   expect(panel.hidden).toBe(false)
   expect(document.activeElement).toBe(panel.querySelector('.lobby-back'))
   expect(panel.querySelector('[aria-pressed="true"]')?.getAttribute('data-profile')).toBe('TW1_ORBIT_SEP')
+  await lobby.setMarsConfig(defaultMarsConfig({ profile: 'TW1_CHUTE_TO_LAND' }))
+  expect(panel.textContent).toMatch(/20\.80 km · Ma 3\.41.*抛大底.*展腿.*抛背罩.*点火/)
   click(panel, '[data-profile="TW1_HOVER_HDA"]')
   expect(callbacks.onMarsProfileChange).toHaveBeenLastCalledWith('TW1_HOVER_HDA')
   await lobby.setMarsConfig(defaultMarsConfig({ profile: 'TW1_HOVER_HDA' }))

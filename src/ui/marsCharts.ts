@@ -77,12 +77,14 @@ export function createMarsExportButtons(getFlight: () => MarsSimulation) {
             e.positionEnu.x, e.positionEnu.y, e.positionEnu.z].join(','))]
         : [['time_s,phase,altitude_m,altitude_agl_m,speed_m_s,airspeed_m_s,mach,vz_m_s,vh_m_s,remaining_m',
           'east_m,north_m,up_m,ve_m_s,vn_m_s,vu_m_s,tilt_deg,mass_kg,propellant_kg,thrust_N,throttle,g_load',
-          'heat_flux_W_m2,wall_temp_K,heat_load_J_m2,char_progress,blackout,q_Pa,aoa_deg,bank_deg,bank_cmd_deg,trim_wing,chute,opening_load_N'].join(','),
+          'heat_flux_W_m2,wall_temp_K,heat_load_J_m2,char_progress,blackout,q_Pa,aoa_deg,bank_deg,bank_cmd_deg,trim_wing,chute,opening_load_N',
+          'leg_deploy_ratio,navigation_mode,plasma_active,entry_rcs_used_kg'].join(','),
           ...telemetry.map(s => [s.t, s.phase, s.altitudeM, s.altitudeAglM, s.speedMps, s.airSpeedMps, s.mach,
             s.verticalSpeedMps, s.horizontalSpeedMps, s.remainingM, s.positionEnu.x, s.positionEnu.y, s.positionEnu.z,
             s.velocityEnu.x, s.velocityEnu.y, s.velocityEnu.z, s.tiltDeg, s.massKg, s.propellantKg, s.thrustN, s.throttle,
             s.gLoad, s.heatFluxWpm2, s.wallTempK, s.heatLoadJpm2, s.charProgress, s.blackout, s.dynamicPressurePa,
-            s.aoaDeg, s.bankDeg, s.bankCmdDeg, s.trimWingDeploy, s.chuteInflation, s.openingLoadN].join(','))]
+            s.aoaDeg, s.bankDeg, s.bankCmdDeg, s.trimWingDeploy, s.chuteInflation, s.openingLoadN,
+            s.legDeployRatio, s.navigationMode, s.plasmaActive, s.entryRcsUsedKg].join(','))]
       triggerDownload(name + '-' + kind + '.csv', 'text/csv;charset=utf-8', rows.join('\r\n'))
     }))
   }

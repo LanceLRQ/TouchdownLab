@@ -39,7 +39,7 @@ export function createMarsGameplay(callbacks: MarsHudCallbacks) {
 
   const shell = el('div', 'mars-row')
   const height = el('strong')
-  const separate = keyed(['抛背罩点火', 'Separate Backshell'], 'J', () => callbacks.onManualGate('backshell'))
+  const separate = keyed(['抛背罩', 'Separate Backshell'], 'J', () => callbacks.onManualGate('backshell'))
   const directions = (Object.keys(DIRECTIONS) as MarsManualAvoidanceDir[]).map(dir => {
     const item = button(DIRECTIONS[dir], () => callbacks.onAvoidance(dir))
     item.dataset.dir = dir

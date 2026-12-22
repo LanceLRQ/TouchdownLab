@@ -155,8 +155,8 @@ export const LUNAR_VEHICLES = { CHANGE4: LUNAR_VEHICLE, CHANGE5: CHANGE5_VEHICLE
 export const MARS_PROFILE_DETAILS: Record<MarsProfileId, { label: BilingualText; description: BilingualText }> = {
   TW1_FULL_EDL: {
     label: ['125 km 恐怖 9 分钟', '125 km Full EDL'],
-    description: ['升力进入 → 黑障 → 超音速开伞 → 避障着陆 → 祝融号驶离',
-      'Lifting entry → blackout → supersonic chute → hazard avoidance → Zhurong egress'],
+    description: ['升力进入 → 穿越等离子体区 → 超音速开伞 → 避障着陆 → 祝融号驶离',
+      'Lifting entry → plasma sheath → supersonic chute → hazard avoidance → Zhurong egress'],
   },
   TW1_ORBIT_SEP: {
     label: ['停泊降轨 · 两器分离', 'Orbit Separation'],
@@ -165,8 +165,8 @@ export const MARS_PROFILE_DETAILS: Record<MarsProfileId, { label: BilingualText;
   },
   TW1_CHUTE_TO_LAND: {
     label: ['配平翼与开伞末段', 'Trim Wing & Chute'],
-    description: ['Ma 2.8 展翼 → Ma 1.8 开伞 → 抛大底与背罩 → 动力下降',
-      'Ma 2.8 trim → Ma 1.8 chute → shield and backshell release → powered descent'],
+    description: ['20.80 km · Ma 3.41 → 展翼开伞 → 抛大底 → 展腿 → 抛背罩 → 点火',
+      '20.80 km · Mach 3.41 → trim and chute → shield off → legs → backshell off → ignition'],
   },
   TW1_HOVER_HDA: {
     label: ['100 m 悬停避障', '100 m Hover HDA'],
@@ -186,7 +186,7 @@ export const MARS_VEHICLE = {
   specs: [
     [['进入舱总质量', 'Entry mass'], `${TIANWEN1_SPEC.entryMassKg.toLocaleString('en-US')} kg`],
     [['超音速伞直径', 'Chute diameter'], `${TIANWEN1_SPEC.chute.diameterM} m`],
-    [['变推力主发', 'Main engine'], `${TIANWEN1_SPEC.mainEngine.minN}–${TIANWEN1_SPEC.mainEngine.maxN} N`],
+    [['主机调节段 / 定推段', 'Variable / fixed thrust'], `${TIANWEN1_SPEC.mainEngine.minN}–${TIANWEN1_SPEC.mainEngine.throttleMaxN} / ${TIANWEN1_SPEC.mainEngine.maxN} N`],
     [['祝融号质量', 'Zhurong mass'], `${TIANWEN1_SPEC.roverMassKg} kg`],
   ],
   summary: ['1,285 kg 进入舱 · 16 m 超音速伞 · 7500 N 变推力', '1,285 kg entry · 16 m DGB chute · 7500 N engine'],

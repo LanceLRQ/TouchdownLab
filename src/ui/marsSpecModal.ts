@@ -1,4 +1,5 @@
 import { TIANWEN1_SPEC as spec, UTOPIA_LZ as site } from '@/core/mars/tianwen1Spec'
+import { MARS_IGNITION_DELAY_S, MARS_LEG_DELAY_S, MARS_LEG_DURATION_S } from '@/core/mars/types'
 import { createInfoModal } from './infoModal'
 import { el } from './localizedDom'
 import './vehicleSpecModal.css'
@@ -20,11 +21,16 @@ export function createMarsSpecModal() {
       [['大底 / 背罩与伞系', 'Shield / backshell and chute'], spec.heatshieldMassKg + ' / ' + spec.backshellMassKg + ' kg', 'estimate'],
       [['配平攻角 / 展翼', 'Trim angle / deployment'], spec.trimAoaDeg + '° → 0° · Ma ≈ 2.8', 'paper'],
       [['锯齿形盘缝带伞', 'Sawtooth DGB chute'], 'Ø ' + chute.diameterM + ' m · ' + chute.areaM2 + ' m²', 'paper'],
-      [['标称开伞条件', 'Nominal deployment'], 'Ma ≤ 1.85 · q ≈ 360 Pa', 'paper'],
+      [['任务开伞实测', 'Flight deployment'], 'Ma ≈ 1.8 · q ≈ 361.4 Pa', 'paper'],
+      [['自动开伞窗口', 'Auto deployment'], `Ma ${chute.minDeployMach}–${chute.deployMach} · q ≤ ${chute.maxQPa} Pa`, 'estimate'],
+      [['自动开伞下限（椭球 / 离地）', 'Min. height (ellipsoid / AGL)'], `${chute.minDeployEllipsoidM / 1000} / ${((chute.minDeployEllipsoidM - site.elevation) / 1000).toFixed(2)} km`, 'estimate'],
     ]],
     [['着陆平台与祝融号', 'Landing platform and Zhurong'], [
       [['干重 / 推进剂', 'Dry mass / propellant'], spec.landerDryMassKg + ' / ' + spec.propellantKg + ' kg', 'estimate'],
-      [['变推力主发', 'Throttleable engine'], mainEngine.minN + '–' + mainEngine.maxN + ' N', 'paper'],
+      [['主机调节段 / 定推段', 'Variable / fixed thrust'], mainEngine.minN + '–' + mainEngine.throttleMaxN + ' / ' + mainEngine.maxN + ' N', 'paper'],
+      [['抛背罩至点火', 'Backshell release to ignition'], '≈ ' + MARS_IGNITION_DELAY_S + ' s', 'paper'],
+      [['抛大底至展腿', 'Shield release to leg deployment'], MARS_LEG_DELAY_S + ' s', 'paper'],
+      [['展腿耗时', 'Leg deployment duration'], MARS_LEG_DURATION_S + ' s', 'estimate'],
       [['主发比冲', 'Specific impulse'], mainEngine.ispS + ' s', 'estimate'],
       [['足垫半径 / 缓冲行程', 'Footpad radius / stroke'], spec.footpadRadiusM + ' / ' + spec.legStrokeM.toFixed(2) + ' m', 'estimate'],
       [['祝融号质量', 'Zhurong mass'], spec.roverMassKg + ' kg', 'official'],
