@@ -311,6 +311,7 @@ if (params.get('night') === '1') renderer.setNightMode(true)
 const modes: CameraMode[] = scenario.setup
   ? ['CHASE', 'ONBOARD', 'PAD', 'TOWER', 'ORBIT', 'SPLIT']
   : ['CHASE', 'ONBOARD', 'PAD', 'ORBIT', 'SPLIT']
+if (vehicleParam === 'SUPER_HEAVY') modes.push('CATCH_SIDE')
 for (const mode of modes) {
   const button = document.createElement('button')
   button.textContent = mode

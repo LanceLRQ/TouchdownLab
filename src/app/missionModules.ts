@@ -516,7 +516,10 @@ function fieldControl(id: FieldId, config: SimConfig, label: string) {
     case 'launchAzimuth':
     case 'pitchKickAngle':
     case 'gravityTurnTrigger':
-      return numberField(label, config[id] / DEG, 'range', RANGES[id], value => ({ [id]: value * DEG }),
+      // 超重的 13.75° 必须落在滑块刻度上，避免浏览器把默认值吸附到 14°。
+      return numberField(label, config[id] / DEG, 'range',
+        id === 'pitchKickAngle' && config.vehicle === 'SUPER_HEAVY' ? { ...RANGES[id], step: 0.25 } : RANGES[id],
+        value => ({ [id]: value * DEG }),
         id === 'launchAzimuth' ? value => `${Math.round(value)}° ${bi(...DIRECTIONS[Math.round(value / 45) % 8])}` : undefined)
     case 'catchSwitchSpeed':
       if (config.vehicle === 'NEW_GLENN') {

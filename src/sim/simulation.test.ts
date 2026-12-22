@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { MISSION_MILESTONE_TIMES } from '@/core/missionMilestones'
 import { EARTH, SITES, TIMING } from '@/core/constants'
 import { DEG, Q, V } from '@/core/math'
 import { surfaceElevationOf, targetSiteFor } from '@/core/sites'
@@ -104,7 +105,7 @@ describe('触地后的停稳', () => {
 describe('仿真回退', () => {
   it.each([
     ['F9_RTLS', 154.265, 160],
-    ['SH_CATCH', 486.245, 504],
+    ['SH_CATCH', MISSION_MILESTONE_TIMES.SH_CATCH.CATCH - 10.5, MISSION_MILESTONE_TIMES.SH_CATCH.CATCH + 8],
     ['SHIP_CATCH', 846.355, 853],
     ['SHIP_CATCH', 1054.145, 1061],
   ] as const)('%s 从 %ss 重新推演至 %ss，物理状态逐位一致', (mission, target, end) => {

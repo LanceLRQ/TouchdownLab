@@ -28,6 +28,36 @@ function positions(system: ParticleSystem): number[] {
 }
 
 describe('ParticleSystem', () => {
+  it('超重着陆点火排气随箭底移动，2 号台水汽沿两侧扩散并随风向东北漂移', () => {
+    const system = new ParticleSystem()
+    const context = liftoffContext({
+      phase: 'LANDING_BURN', rocketBase: new THREE.Vector3(0, 2100, 0),
+      targetGroundY: -15, launchPad: new THREE.Vector3(0, -35, 0),
+      pad2Wind: { x: 0, y: 0, z: 0 }, landingIgnition: true,
+    })
+    system.update(context)
+    expect(system.liveCount).toBeGreaterThan(0)
+    context.rocketBase.y = 2060
+    context.landingIgnition = false
+    system.update(context)
+    expect(positions(system)[1]).toBeLessThan(2060)
+    system.reset()
+    context.rocketBase.y = 0
+    system.update(context)
+    const calm = positions(system)
+    expect(calm.filter((_, i) => i % 4 === 0).some(x => x < -10)).toBe(true)
+    expect(calm.filter((_, i) => i % 4 === 0).some(x => x > 10)).toBe(true)
+    const colors = system.object.geometry.getAttribute('iColorAlpha')
+    expect(colors.getZ(0)).toBeGreaterThanOrEqual(colors.getX(0))
+    system.reset()
+    context.pad2Wind = { x: 14, y: 4, z: 0 }
+    system.update(context)
+    const windy = positions(system)
+    expect(windy[0]).toBeGreaterThan(calm[0]!)
+    expect(windy[2]).toBeLessThan(calm[2]!)
+    system.dispose()
+  })
+
   it('氢氧点火时导流槽和台面产生更浓的纯白水蒸气，切换箭型恢复普通水汽', () => {
     const system = new ParticleSystem()
     const context = liftoffContext({ phase: 'PRELAUNCH', dt: 0.25 })

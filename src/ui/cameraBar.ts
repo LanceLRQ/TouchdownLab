@@ -122,6 +122,8 @@ export const CAMERA_BUTTONS: ReadonlyArray<{ mode: Exclude<CameraMode, 'SHOWCASE
   { mode: 'TOWER', label: ['塔顶', 'Tower'], hint: '6' },
   { mode: 'ENTRY', label: ['再入', 'Entry'], hint: '7' },
 ]
+export const CATCH_SIDE_LABEL = ['回收侧景', 'Catch Side'] as const
+export const SUPER_HEAVY_CAMERAS = [...CAMERA_BUTTONS, { mode: 'CATCH_SIDE', label: CATCH_SIDE_LABEL, hint: '' }] as const
 
 export function createCameraBar(
   onSelect: (mode: CameraMode) => void,
@@ -159,10 +161,11 @@ export function createCameraBar(
   let activeCamera: CameraMode = 'CHASE'
   let recoveryMode: RecoveryMode = 'RTLS'
   function hudTooltip(): string {
-    const camera = CAMERA_BUTTONS.find(({ mode }) => mode === activeCamera)
+    const camera = SUPER_HEAVY_CAMERAS.find(({ mode }) => mode === activeCamera)
     if (!camera || buttons.has(activeCamera)) return bi(...toggleLabel)
     const label = activeCamera === 'TOWER' && recoveryMode === 'NET_CATCH' ? NET_PLATFORM_CAMERA_LABEL : camera.label
-    return bi(`当前机位：${label[0]}(${camera.hint}) · 打开飞行控制`, `Current camera: ${label[1]}(${camera.hint}) · Open flight controls`)
+    const hint = camera.hint ? `(${camera.hint})` : ''
+    return bi(`当前机位：${label[0]}${hint} · 打开飞行控制`, `Current camera: ${label[1]}${hint} · Open flight controls`)
   }
   toggle.addEventListener('click', () => onToggleExpand?.())
   element.appendChild(toggle)
@@ -181,7 +184,7 @@ export function createCameraBar(
   function setMode(mode: CameraMode): void {
     activeCamera = mode
     heavy.setMode(mode)
-    toggle.dataset.active = String(CAMERA_BUTTONS.some(camera => camera.mode === mode) && !buttons.has(mode))
+    toggle.dataset.active = String(SUPER_HEAVY_CAMERAS.some(camera => camera.mode === mode) && !buttons.has(mode))
     for (const [m, button] of buttons) button.setAttribute('aria-pressed', String(m === mode))
   }
 

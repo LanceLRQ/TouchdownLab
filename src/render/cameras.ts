@@ -5,6 +5,8 @@
 
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+import { TOWER } from '@/core/constants'
+import { SUPER_HEAVY_SPEC } from '@/vehicle/superHeavy'
 import type { BoosterId, CameraMode, CompanionFocusTarget, CompanionPhase, FocusTarget, Phase, TriSplitLayout, ViewportSlotInfo } from '@/types'
 import type { RenderQuality } from './quality'
 import { LAUNCH_PAD_CLUSTER_DIRECTION } from './world'
@@ -463,6 +465,7 @@ const PAD_STANDOFF = 200
 const ONBOARD_DEFAULT_FOV = 70
 /** 塔顶机位默认视场：覆盖塔下 100 m 处夹臂与箭体上段 */
 const TOWER_DEFAULT_FOV = 40
+const CATCH_SIDE_FOV = 32
 /** ORBIT 双击复位用的默认偏移（相对 orbitTarget），与构造函数里的初始相机位置一致。 */
 const DEFAULT_ORBIT_OFFSET = new THREE.Vector3(150, 100, 150)
 const DEFAULT_ORBIT_LOG_DISTANCE = Math.log(DEFAULT_ORBIT_OFFSET.length())
@@ -527,8 +530,9 @@ export function isTriSplitAvailable(quality: RenderQuality, viewportWidth: numbe
 }
 
 export function resolveSupportedCameraMode(mode: CameraMode, opts: {
-  isMultiVehicle: boolean; hasCompanion?: boolean; quality: RenderQuality; viewportWidth: number
+  isMultiVehicle: boolean; hasCompanion?: boolean; isSuperHeavy?: boolean; quality: RenderQuality; viewportWidth: number
 }): CameraMode {
+  if (mode === 'CATCH_SIDE' && !opts.isSuperHeavy) return 'CHASE'
   if (mode === 'DIRECTOR' && opts.hasCompanion) return mode
   if (!opts.isMultiVehicle && (mode === 'DIRECTOR' || mode === 'TWIN_PAD' || mode === 'TRI_SPLIT')) return 'CHASE'
   if (mode === 'TRI_SPLIT' && !isTriSplitAvailable(opts.quality, opts.viewportWidth, opts.isMultiVehicle)) return 'DIRECTOR'
@@ -765,6 +769,7 @@ export class CameraRig {
   private mode: CameraMode = 'CHASE'
 
   private readonly entryCamera = new THREE.PerspectiveCamera(50, 1, NEAR_DEFAULT, FAR_DEFAULT)
+  private readonly catchSideCamera = new THREE.PerspectiveCamera(CATCH_SIDE_FOV, 1, NEAR_DEFAULT, FAR_DEFAULT)
   private readonly chaseCamera: THREE.PerspectiveCamera
   private readonly onboardCamera: THREE.PerspectiveCamera
   private readonly padCamera: THREE.PerspectiveCamera
@@ -915,6 +920,7 @@ export class CameraRig {
       PAD: [{ camera: this.padCamera, viewport: this.fullViewport }],
       ORBIT: [{ camera: this.orbitCamera, viewport: this.fullViewport }],
       TOWER: [{ camera: this.towerCamera, viewport: this.fullViewport }],
+      CATCH_SIDE: [{ camera: this.catchSideCamera, viewport: this.fullViewport }],
       SHOWCASE: [{ camera: this.showcaseCamera, viewport: this.fullViewport }],
       SPLIT: [
         { camera: this.chaseCamera, viewport: this.leftViewport },
@@ -960,7 +966,7 @@ export class CameraRig {
 
   // 拖拽：CHASE/SPLIT/ENTRY/SHOWCASE 绕飞箭体，ONBOARD 转头（yaw/pitch）。
   // ORBIT 的鼠标拖拽交给 OrbitControls，触摸由这里接管，捏合结束时可从剩余触点续接。
-  // PAD 和 TOWER 只支持缩放。
+  // PAD、TOWER 和 CATCH_SIDE 只支持缩放。
   // 左键（0）与右键（2）都接受——对齐 KSP（右键转视角），中键等其它按键忽略。
   private readonly onPointerDown = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') {
@@ -978,7 +984,7 @@ export class CameraRig {
       if (this.mode === 'ORBIT' || this.activeTouchPointers.size > 0) return
       if (event.button !== 0 && event.button !== 2) return
     }
-    if (this.mode === 'PAD' || this.mode === 'TOWER' || this.dragPointerId !== null) return
+    if (this.mode === 'PAD' || this.mode === 'TOWER' || this.mode === 'CATCH_SIDE' || this.dragPointerId !== null) return
     this.dragPointerId = event.pointerId
     this.lastPointerX = event.clientX
     this.lastPointerY = event.clientY
@@ -1042,7 +1048,7 @@ export class CameraRig {
       this.pinchDistance = this.measurePinch()
       this.controls.enabled = this.mode === 'ORBIT' && this.activeTouchPointers.size < 2
       const [remaining] = this.activeTouchPointers
-      if (this.activeTouchPointers.size === 1 && this.mode !== 'PAD' && this.mode !== 'TOWER' && remaining) {
+      if (this.activeTouchPointers.size === 1 && this.mode !== 'PAD' && this.mode !== 'TOWER' && this.mode !== 'CATCH_SIDE' && remaining) {
         const [id, { x, y }] = remaining
         this.dragPointerId = id
         this.lastPointerX = x
@@ -1080,7 +1086,7 @@ export class CameraRig {
     this.controls.enabled = this.mode === 'ORBIT'
   }
 
-  // 滚轮：CHASE/SPLIT/ENTRY 改跟随距离，ORBIT 改球半径，ONBOARD/PAD/TOWER 改 FOV。
+  // 滚轮：CHASE/SPLIT/ENTRY 改跟随距离，ORBIT 改球半径，ONBOARD/PAD/TOWER/CATCH_SIDE 改 FOV。
   private readonly onWheel = (event: WheelEvent): void => {
     event.preventDefault()
     this.applyZoomDelta(clampWheelStepPixels(normalizeWheelDeltaToPixels(event.deltaY, event.deltaMode)))
@@ -1123,6 +1129,9 @@ export class CameraRig {
         this.towerCamera.fov = this.towerFov
         this.towerCamera.updateProjectionMatrix()
         break
+      case 'CATCH_SIDE':
+        this.applyViewInput(0, 0, pixelDelta * WHEEL_DISTANCE_SENSITIVITY_PER_PIXEL)
+        break
       case 'SHOWCASE':
         this.showcaseManualZoom = THREE.MathUtils.clamp(
           applyExponentialZoom(this.showcaseManualZoom, pixelDelta, WHEEL_DISTANCE_SENSITIVITY_PER_PIXEL),
@@ -1144,6 +1153,10 @@ export class CameraRig {
         orbit.distance = clampChaseDistance(orbit.distance * Math.exp(zoomDelta))
         break
       }
+      case 'CATCH_SIDE':
+        this.catchSideCamera.fov = clampPadFov(this.catchSideCamera.fov * Math.exp(zoomDelta))
+        this.catchSideCamera.updateProjectionMatrix()
+        break
       case 'ORBIT': {
         const offset = this.scratchOffset.subVectors(this.orbitCamera.position, this.controls.target)
         const spherical = this.orbitSpherical.setFromVector3(offset)
@@ -1215,6 +1228,10 @@ export class CameraRig {
         this.towerFov = this.towerDefaultFov
         this.towerCamera.fov = this.towerFov
         this.towerCamera.updateProjectionMatrix()
+        break
+      case 'CATCH_SIDE':
+        this.catchSideCamera.fov = CATCH_SIDE_FOV
+        this.catchSideCamera.updateProjectionMatrix()
         break
     }
   }
@@ -1405,6 +1422,8 @@ export class CameraRig {
     this.transitionCamera.aspect = activeAspect
     this.towerCamera.aspect = fullAspect
     this.towerCamera.updateProjectionMatrix()
+    // 为右侧工程抽屉和底部仪表留出空间。
+    if (this.mode === 'CATCH_SIDE') this.catchSideCamera.setViewOffset(width, height, width * 0.06, height * 0.09, width, height)
 
     this.chaseCamera.updateProjectionMatrix()
     this.onboardCamera.updateProjectionMatrix()
@@ -1808,6 +1827,28 @@ export class CameraRig {
     }
   }
 
+  /** 下降时先从斜下方看喷口，进塔前逐渐转为固定侧景。仅按当前快照取景，回退后也能复现。 */
+  private updateCatchSide(target: CameraTarget): void {
+    const camera = this.catchSideCamera
+    const halfLength = SUPER_HEAVY_SPEC.length / 2
+    const axis = this.scratchSide.copy(WORLD_UP).applyQuaternion(target.quaternion)
+    const baseY = target.position.y - axis.y * halfLength
+    // 假定匀减速，剩余约 12 s 的高度为当前下沉速度 × 6 s，避免在高空高速段提前拉远。
+    const lockHeight = THREE.MathUtils.clamp(-target.velocity.y * 6, 210, 300)
+    const approach = 1 - THREE.MathUtils.smoothstep(baseY, lockHeight, lockHeight + 260)
+    const descent = THREE.MathUtils.smoothstep(-target.velocity.y, 0, 40)
+    const aim = this.scratchForward.copy(target.position).addScaledVector(axis, -halfLength * descent)
+    // 包住塔顶避雷针、喷口和两臂。箭顶低于塔顶后，瞄点和机距都不再跟随箭体。
+    const top = Math.max(TOWER.height - TOWER.catchPlaneHeight + 18, baseY + SUPER_HEAVY_SPEC.length)
+    aim.lerp(this.scratchOffset.set(0, (top - 12) / 2, -TOWER.faceToAxis / 2), approach)
+    const span = THREE.MathUtils.lerp(THREE.MathUtils.lerp(150, 55, descent), (top + 12) / 0.60, approach)
+    const distance = span / (2 * Math.tan(THREE.MathUtils.degToRad(CATCH_SIDE_FOV / 2)) * Math.min(1, 2 * camera.aspect))
+    camera.position.set(1, 0.1 - 0.40 * descent * (1 - approach), 0.4).setLength(distance).add(aim)
+    this.keepAboveSurface(camera.position)
+    camera.lookAt(aim)
+    updateNear(camera, distance)
+  }
+
   /** 每帧更新所有相机的姿态跟随，dt 单位秒。 */
   update(dt: number, target: CameraTarget, groupDistance = 0): void {
     const framingCenter = target.framingCenter ?? target.position
@@ -1928,6 +1969,7 @@ export class CameraRig {
     this.keepAboveSurface(this.padCamera.position)
     this.padCamera.lookAt(framingCenter)
     this.applyShake(this.padCamera, target.position, this.mode !== 'TOWER')
+    if (this.mode === 'CATCH_SIDE') this.updateCatchSide(target)
     if (this.towerPosition) {
       this.towerCamera.position.copy(this.towerPosition)
       this.keepAboveSurface(this.towerCamera.position)

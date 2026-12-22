@@ -36,7 +36,7 @@ import {
   type RunExportInput,
 } from '@/sim/exportRun'
 import { triggerDownload } from '@/ui/download'
-import { atmosphereAt } from '@/physics/atmosphere'
+import { atmosphereAt, windAt } from '@/physics/atmosphere'
 import { computeThrust } from '@/physics/rigidbody'
 import type { CameraMode, MultiBoosterRenderInput, Renderer, RenderLoadStage, RenderQuality } from '@/render'
 import { yieldToNextFrame } from '@/render/nextFrame'
@@ -1208,8 +1208,10 @@ function frame(nowMs: number): void {
   } else {
     const companion = view === 'SIMULATION' ? simulation.companion : null
     const { cameraFocus, boosterTouchdownTimeS } = simulation
+    const catchEffects = activeConfig.vehicle === 'SUPER_HEAVY' && (state.phase === 'LANDING_BURN' || state.phase === 'CATCH')
+      ? { wind: windAt(0, activeConfig), finished: stopReason === 'CATCH' && !paused } : undefined
     renderer.render(state, derived, renderedActuator, countdownRemainingS, simulation.netCatchMechanism, wallDt,
-      simulation.renderInterpolation, companion ? { companion, cameraFocus, boosterTouchdownTimeS } : undefined)
+      simulation.renderInterpolation, companion ? { companion, cameraFocus, boosterTouchdownTimeS } : undefined, catchEffects)
     if (companion) {
       const viewportSlots = renderer.getActiveViewportSlots()
       companionView = { capsule: companion,

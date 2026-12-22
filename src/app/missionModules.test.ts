@@ -50,6 +50,16 @@ describe('任务模块', () => {
     expect(keys('SHIP_CATCH')).not.toContain('launchAzimuth')
   })
 
+  it('超重标称转弯偏角可由滑块准确选回', () => {
+    const config = missionConfig('SH_CATCH')
+    const kick = missionLobbyModel(config).groups.flatMap(group => group.fields).find(f => f.id === 'pitchKickAngle')!
+    expect(kick.kind).toBe('range')
+    if (kick.kind !== 'range') return
+    const tick = (kick.value - (kick.min ?? 0)) / kick.step
+    expect(tick).toBeCloseTo(Math.round(tick), 10)
+    expect(kick.patch(kick.value)).toEqual({ pitchKickAngle: config.pitchKickAngle })
+  })
+
   it('驳船解算状态区分固定回退位置与预置解', () => {
     const config = missionConfig('F9_ASDS')
     const status = (site: typeof config.droneShipSite) => missionLobbyModel({ ...config, droneShipSite: site })

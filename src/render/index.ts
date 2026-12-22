@@ -54,6 +54,13 @@ export interface MultiBoosterRenderInput extends BoosterWorldPose {
 
 const sideIds = ['sideLeft', 'sideRight'] as const
 const boosterIds = ['core', ...sideIds] as const
+const CALM_WIND = { x: 0, y: 0, z: 0 }
+
+interface CatchEffects {
+  wind: Vec3
+  /** 捕获缓冲自然结束，主动暂停时为 false。 */
+  finished: boolean
+}
 
 // 保留按箭型动态加载的边界，首页加载单箭时无需导入三芯几何。
 function isFalconHeavy(model: VehicleModel): model is FalconHeavyModel {
@@ -64,7 +71,7 @@ export interface Renderer {
   renderMulti(boosters: Readonly<Record<BoosterId, MultiBoosterRenderInput>>, coupled: boolean, focusTarget: FocusTarget, countdownRemainingS?: number, wallDt?: number, separationTimeS?: number | null): void
   /** 预测点使用公共世界 ENU。 */
   setPredictedPathFor(id: BoosterId, pointsEnu: readonly Vec3[]): void
-  render(state: VehicleState, derived: DerivedState, actuator: ActuatorState, countdownRemainingS?: number, netCatchMechanism?: NetCatchMechanismState | null, wallDt?: number, previous?: RenderInterpolation | null, companion?: CompanionRenderInput): void
+  render(state: VehicleState, derived: DerivedState, actuator: ActuatorState, countdownRemainingS?: number, netCatchMechanism?: NetCatchMechanismState | null, wallDt?: number, previous?: RenderInterpolation | null, companion?: CompanionRenderInput, catchEffects?: CatchEffects): void
   /** 最近一帧的场景世界坐标。数据由渲染器复用，只在当前帧内读取。 */
   getAudioListenerPose(boosterId?: BoosterId): AudioListenerPose | null
   triggerImpact(kind: ImpactBurstKind, shakeIntensity?: number): void
@@ -527,6 +534,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
     state: VehicleState, derived: DerivedState, actuator: ActuatorState,
     countdownRemainingS?: number, netCatchMechanism: NetCatchMechanismState | null = null,
     wallDt = legacyWallDt(), previous: RenderInterpolation | null = null, companionInput?: CompanionRenderInput,
+    catchEffects?: CatchEffects,
   ): void {
     const mode = cameraRig.getMode()
     const showcase = mode === 'SHOWCASE'
@@ -578,18 +586,21 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
         sides[id].trail.object.visible = false
       }
     } else {
-      plume.update(derived, actuator, effectsTimeS)
+      const catchLanding = setup.vehicle === 'SUPER_HEAVY' && (state.phase === 'LANDING_BURN' || state.phase === 'CATCH')
+      particleContext.pad2Wind = catchLanding ? catchEffects?.wind ?? CALM_WIND : undefined
+      particleContext.landingIgnition = plume.update(derived, actuator, effectsTimeS, catchLanding)
     }
     world.update(state.t, state.phase)
     world.updateNetCatch(netCatchMechanism)
     clouds.update(state.t)
 
-    // 停机时用墙钟推进现有粒子，冻结的箭体状态不再连续发射粒子。
-    const impactTailOnly = countdownRemainingS === undefined && dt === 0 && wallDt > 0 && particles.hasTransientEffects()
+    // 仅撞击或捕获自然结束时用墙钟消散已有粒子，不延长仿真时间，也不再发射新粒子。
+    const tailOnly = countdownRemainingS === undefined && dt === 0 && wallDt > 0
+      && (particles.hasTransientEffects() || (catchEffects?.finished && particles.liveCount > 0))
     particleContext.dt = countdownRemainingS !== undefined ? Math.min(effectsDt, TIMING.maxFrameTime)
-      : impactTailOnly ? Math.min(wallDt, TIMING.maxFrameTime) : dt
+      : tailOnly ? Math.min(wallDt, TIMING.maxFrameTime) : dt
     updateParticlePose(particleContext, rocket, state, derived, actuator, localGroundY ?? world.touchdownGroundY)
-    particles.update(particleContext, impactTailOnly)
+    particles.update(particleContext, tailOnly)
 
     // 上限 0.1 s：切走标签页再切回来时两帧间隔可能是几秒，不限幅会让相机瞬移。
     const cameraDt = Math.min(TIMING.maxFrameTime, Math.max(0, wallDt))
@@ -786,7 +797,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
   function setCameraMode(mode: CameraMode): void {
     const isMultiVehicle = setup.vehicle === 'FALCON_HEAVY'
     const resolved = resolveSupportedCameraMode(mode, { isMultiVehicle, hasCompanion: setup.vehicle === 'NEW_SHEPARD',
-      quality: renderQuality, viewportWidth: container.clientWidth })
+      isSuperHeavy: setup.vehicle === 'SUPER_HEAVY', quality: renderQuality, viewportWidth: container.clientWidth })
     cameraRig.setMode(resolved)
     if (resolved !== mode) onFallback?.(resolved, !isMultiVehicle ? 'single-vehicle' : renderQuality !== 'high' ? 'quality' : 'viewport-width')
   }

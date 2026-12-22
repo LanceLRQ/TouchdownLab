@@ -89,10 +89,10 @@ function createPlumeFixture(propellant: PlumeProfile['propellant'] = 'KEROSENE',
   const derived = { airDensity } as DerivedState
   return {
     plumes, mounts, meshes, light, uniforms: meshes[0]!.material.uniforms,
-    update(enginesFiring: number, timeS: number, density = airDensity) {
+    update(enginesFiring: number, timeS: number, density = airDensity, catchLanding = false) {
       actuator.enginesFiring = enginesFiring
       derived.airDensity = density
-      plumes.update(derived, actuator, timeS)
+      return plumes.update(derived, actuator, timeS, catchLanding)
     },
   }
 }
@@ -265,6 +265,31 @@ it('甲烷预燃器在前 0.20 秒短暂偏向浅青白', () => {
   expect(body.g).toBeCloseTo(0.777, 5)
   update(1, 0.201)
   expect(body).toEqual(baseBody)
+  plumes.dispose()
+})
+
+it('超重着陆点火先排白气，橙黄火团收窄为蓝紫羽流，关机残焰只随仿真时间衰减', () => {
+  const { plumes, uniforms, update, meshes } = createPlumeFixture('METHANE')
+  const frame = (n: number, t: number) => update(n, t, undefined, true)
+  const body = uniforms.uBodyColor.value as THREE.Color
+  expect(frame(0, 10)).toBe(false)
+  expect(frame(1, 10.04)).toBe(true)
+  frame(1, 10.18)
+  expect(body.r).toBeGreaterThan(body.b)
+  const flashRadius = uniforms.uExitRadius.value
+  expect(frame(1, 10.8)).toBe(false)
+  expect(body.r).toBeLessThan(body.b)
+  expect(uniforms.uExitRadius.value).toBeLessThan(flashRadius)
+  frame(0, 10.89)
+  const fade = uniforms.uIntensity.value
+  expect(fade).toBeGreaterThan(0)
+  frame(0, 10.89)
+  expect(uniforms.uIntensity.value).toEqual(fade)
+  frame(0, 11)
+  expect(meshes.some(m => m.visible)).toBe(false)
+  plumes.reset()
+  expect(frame(1, 10.18)).toBe(false)
+  expect(uniforms.uExitRadius.value).toBe(0.4)
   plumes.dispose()
 })
 

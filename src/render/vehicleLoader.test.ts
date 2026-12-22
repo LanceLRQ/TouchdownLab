@@ -147,6 +147,43 @@ it('超重和星舰共用 Starbase，且非场景参数改动立即返回', asyn
   expect(root.children).toContain(world)
 })
 
+it('超重捕获主动暂停时水汽冻结，结算后续升、消散，回退不留残影且保持手选侧景', async () => {
+  await loadVehicleFactory('SUPER_HEAVY')
+  const container = document.createElement('div')
+  Object.defineProperties(container, { clientWidth: { value: 1280 }, clientHeight: { value: 720 } })
+  const renderer = createRenderer(container, missionConfig('SH_CATCH'))
+  onTestFinished(() => renderer.dispose())
+  context.getContext.mockReturnValue({ isContextLost: () => true })
+  renderer.setCameraMode('CATCH_SIDE')
+  const sample = superHeavyDemo.sample(superHeavyDemo.duration)
+  const particles = context.scene!.getObjectByName('particles') as THREE.Mesh<THREE.InstancedBufferGeometry>
+  const position = particles.geometry.getAttribute('iPositionSize')
+  function frame(t: number, firing: boolean, finished = false) {
+    const state = { ...sample.state, t, phase: firing ? 'LANDING_BURN' as const : 'CATCH' as const }
+    const actuator = { ...sample.actuator, enginesFiring: firing ? 3 : 0, throttleActual: firing ? 0.6 : 0 }
+    renderer.render(state, sample.derived, actuator, undefined, null, 0.1, null, undefined,
+      { wind: { x: 0, y: 0, z: 0 }, finished })
+    expect(state.t).toBe(t)
+  }
+  frame(1, true)
+  frame(1.2, true)
+  frame(3, false)
+  const y = position.getY(0)
+  frame(3, false)
+  expect(position.getY(0)).toBe(y)
+  for (let i = 0; i < 50; i++) frame(3, false, true)
+  expect(particles.geometry.instanceCount).toBeGreaterThan(0)
+  expect(position.getY(0)).toBeGreaterThan(y)
+  for (let i = 0; i < 70; i++) frame(3, false, true)
+  expect(particles.geometry.instanceCount).toBe(0)
+  frame(4, true)
+  expect(particles.geometry.instanceCount).toBeGreaterThan(0)
+  renderer.rewindTo(1)
+  expect(particles.geometry.instanceCount).toBe(0)
+  frame(1, true)
+  expect(renderer.getAudioListenerPose()?.cameraMode).toBe('CATCH_SIDE')
+})
+
 it('三芯按焦点绘制、回退，切回单箭时释放全部重型猎鹰特效', async () => {
   await loadVehicleFactory('FALCON9')
   const config = missionConfig('F9_RTLS')

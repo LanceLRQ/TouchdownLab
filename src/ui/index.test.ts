@@ -1237,6 +1237,25 @@ describe('HUD 显隐与快捷键', () => {
     ])
   })
 
+  it('回收侧景仅在 SH 出现，循环、按钮与工程面板联动且不自动切换', () => {
+    const { root, press, callbacks, ui } = mountHud()
+    const select = root.querySelector<HTMLSelectElement>('.ui-paramEditor__cameraSelect')!
+    const button = () => root.querySelector<HTMLButtonElement>('.ui-controlhud__cameras [data-mode="CATCH_SIDE"]')
+    expect(button()).toBeNull()
+    ui.applyConfig(missionConfig('SH_CATCH'))
+    expect(callbacks.onCameraChange).not.toHaveBeenCalled()
+    press('C', { shiftKey: true })
+    expect(select.value).toBe('CATCH_SIDE')
+    expect(button()?.getAttribute('aria-pressed')).toBe('true')
+    press('c')
+    expect(select.value).toBe('CHASE')
+    button()!.click()
+    expect(callbacks.onCameraChange).toHaveBeenLastCalledWith('CATCH_SIDE')
+    ui.applyConfig(missionConfig('SHIP_CATCH'))
+    expect(button()).toBeNull()
+    expect(select.querySelector('[value="CATCH_SIDE"]')).toBeNull()
+  })
+
   it('C 从当前机位循环切换，忽略长按、输入法和组合键', () => {
     const { root, press, callbacks, ui } = mountHud()
     ui.setCameraMode('PAD')

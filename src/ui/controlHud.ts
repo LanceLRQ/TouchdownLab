@@ -2,7 +2,7 @@ import { formatMissionClock } from '@/core/missionClock'
 import { bi, NET_CATCH_LABEL, NET_RECOVERY_BURN_LABEL, type BilingualText } from '@/i18n'
 import type { CameraMode } from '@/render'
 import type { Phase, RecoveryMode, VehicleId } from '@/types'
-import { CAMERA_BUTTONS, createHeavyCameraControls, NET_PLATFORM_CAMERA_HINT, NET_PLATFORM_CAMERA_LABEL } from './cameraBar'
+import { SUPER_HEAVY_CAMERAS, createHeavyCameraControls, NET_PLATFORM_CAMERA_HINT, NET_PLATFORM_CAMERA_LABEL } from './cameraBar'
 import { parseRewindTime, REWIND_PAUSE_HINT, REWIND_PRESETS, STEP_SECONDS } from './playback'
 import { createIcon, Rewind, RotateCcw, SlidersHorizontal, StepForward, X } from './icons'
 import type { UiCallbacks } from './index'
@@ -148,16 +148,19 @@ export function createControlHud(
 
   const cameras = el('section', 'ui-controlhud__section')
   const cameraGrid = el('div', 'ui-controlhud__cameras')
-  const cameraButtons = CAMERA_BUTTONS.map(({ mode, label, hint }) => {
+  const cameraButtons = SUPER_HEAVY_CAMERAS.map(({ mode, label, hint }) => {
     const button = el('button', 'ui-button')
     button.type = 'button'
     button.dataset.mode = mode
-    button.setAttribute('aria-keyshortcuts', hint)
     button.setAttribute('aria-pressed', String(mode === 'CHASE'))
     const nameSpan = el('span', undefined, label)
-    button.append(nameSpan, el('span', 'ui-key-hint', `(${hint})`))
+    button.append(nameSpan)
+    if (hint) {
+      button.setAttribute('aria-keyshortcuts', hint)
+      button.append(el('span', 'ui-key-hint', `(${hint})`))
+    }
     button.addEventListener('click', () => callbacks.onCameraChange(mode))
-    cameraGrid.append(button)
+    if (mode !== 'CATCH_SIDE') cameraGrid.append(button)
     return { mode, label, hint, button, nameSpan }
   })
   cameras.append(el('h3', undefined, ['观测机位', 'Cameras']), cameraGrid)
@@ -201,10 +204,15 @@ export function createControlHud(
       heavy.setMode(mode)
     },
     setHeavyCameraState: heavy.setHeavyCameraState,
-    setCompanionDirector(enabled: boolean) {
-      heavy.setCompanionDirector(enabled)
+    setVehicle(vehicle: VehicleId) {
+      const suborbital = vehicle === 'NEW_SHEPARD'
+      heavy.setCompanionDirector(suborbital)
       for (const { mode, button } of cameraButtons) {
-        if (mode === 'TOWER' || mode === 'ENTRY') button.hidden = enabled
+        if (mode === 'TOWER' || mode === 'ENTRY') button.hidden = suborbital
+        if (mode === 'CATCH_SIDE') {
+          if (vehicle === 'SUPER_HEAVY') cameraGrid.append(button)
+          else button.remove()
+        }
       }
     },
     setRecoveryMode(mode: RecoveryMode) {

@@ -231,7 +231,7 @@ export interface RenderInterpolation {
 }
 
 export type CameraMode = 'CHASE' | 'ONBOARD' | 'PAD' | 'ORBIT' | 'SPLIT' | 'TOWER' | 'ENTRY' | 'SHOWCASE'
-  | 'DIRECTOR' | 'TWIN_PAD' | 'TRI_SPLIT'
+  | 'DIRECTOR' | 'TWIN_PAD' | 'TRI_SPLIT' | 'CATCH_SIDE'
 
 export type TriSplitLayout = 'hero-two' | 'triple-col'
 

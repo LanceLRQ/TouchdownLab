@@ -26,6 +26,8 @@ const SHUTDOWN_S = 0.18
 const TEA_TEB_CORE = new THREE.Color(0.48, 1.0, 0.62)
 const TEA_TEB_BODY = new THREE.Color(0.12, 0.92, 0.36)
 const METHANE_FLASH_COLOR = new THREE.Color(0.75, 0.92, 1.0)
+const CATCH_FLASH_CORE = new THREE.Color(1.6, 0.86, 0.28)
+const CATCH_FLASH_BODY = new THREE.Color(1.5, 0.4, 0.05)
 /** 海平面马赫环个数（沿尾焰全长） */
 const MACH_DIAMOND_COUNT = 6
 const OUTER_BELL_START = 0.16
@@ -224,6 +226,14 @@ const PLUME_COLORS: Record<PlumePropellant, {
   },
 }
 
+// 多台近距离喷流叠加时，保留明亮核心，降低外焰的红绿分量以免整体过曝为白柱。
+const CATCH_PLUME_COLORS = {
+  ...PLUME_COLORS.METHANE,
+  seaCore: new THREE.Color(0.48, 0.68, 1),
+  seaBody: new THREE.Color(0.12, 0.28, 1),
+  seaRim: new THREE.Color(0.46, 0.12, 0.86),
+}
+
 export class PlumeSystem {
   private readonly geometry: THREE.CylinderGeometry
   private readonly noise: THREE.DataTexture
@@ -359,7 +369,8 @@ export class PlumeSystem {
     this.lastSimTimeS = null
   }
 
-  update(derived: DerivedState, actuator: ActuatorState, simTimeS: number): void {
+  /** 返回超重着陆喷口是否处于点火初期，粒子沿用同一时钟，不在回退后重新喷白气。 */
+  update(derived: DerivedState, actuator: ActuatorState, simTimeS: number, catchLanding = false): boolean {
     const dt = this.lastSimTimeS === null ? null : simTimeS - this.lastSimTimeS
     const snap = dt === null || !Number.isFinite(dt) || dt < -1e-4 || dt > 1.5
     const stepS = snap ? 0 : Math.max(0, dt)
@@ -369,7 +380,7 @@ export class PlumeSystem {
     const throttle = Number.isFinite(actuator.throttleActual) ? clamp(actuator.throttleActual, 0, 1) : 0
     const time = Number.isFinite(simTimeS) ? simTimeS % 1000 : 0
     const profile = this.vehicle.plumeProfile
-    const colors = PLUME_COLORS[profile.propellant]
+    const colors = catchLanding ? CATCH_PLUME_COLORS : PLUME_COLORS[profile.propellant]
     const length = lerp(profile.minLength, profile.maxLength, throttle) * lerp(LENGTH_VACUUM_BOOST, 1, densityRatio)
     const firingMask = this.firingMasks[actuator.enginesFiring]
     // 加色混合以辐亮度表现通透度。BE-3 在稀薄大气中的外焰也应同步变淡。
@@ -379,11 +390,12 @@ export class PlumeSystem {
     const diamondCount = lerp(MACH_DIAMOND_COUNT, 2.5, expansion)
     const diamondStrength = clamp(1 - expansion * 1.5, 0, 1) * (profile.propellant === 'HYDROGEN' ? 0.6 : kerosene ? 1 : 1.2)
     const spoolS = kerosene ? 0.36 : 0.50
-    const flashS = kerosene ? 0.22 : 0.20
+    const flashS = catchLanding ? 0.36 : kerosene ? 0.22 : 0.20
     const staggerStepS = ((kerosene ? 0.14 : 0.18) - 0.03) / Math.max(1, this.plumeMeshes.length - 2)
     let lightPower = 0
     let flashTotal = 0
     let firingNozzles = 0
+    let landingIgnition = false
 
     for (let i = 0; i < this.plumeMeshes.length; i++) {
       const mesh = this.plumeMeshes[i]!
@@ -432,6 +444,8 @@ export class PlumeSystem {
       const progress = clamp(localT / spoolS, 0, 1)
       const ease = 1 - (1 - progress) * (1 - progress)
       const flash = localT < flashS ? Math.sin(localT / flashS * Math.PI) : 0
+      if (catchLanding && localT < 0.12) landingIgnition = true
+      u.uExitRadius.value = profile.exitRadii[i]! * (catchLanding ? 1 + 0.85 * flash : 1)
       const intensityScale = lerp(0.28, 1, ease) * (kerosene ? 1 + 0.22 * flash : 1)
       u.uLength.value = length * lerp(0.16, 1, ease)
       u.uExpansion.value = expansion
@@ -446,7 +460,11 @@ export class PlumeSystem {
       u.uCoreColor.value.lerpColors(colors.vacuumCore, colors.seaCore, densityRatio)
       u.uBodyColor.value.lerpColors(colors.vacuumBody, colors.seaBody, densityRatio)
       u.uRimColor.value.lerpColors(colors.vacuumRim, colors.seaRim, densityRatio)
-      if (flash > 0 && profile.propellant !== 'HYDROGEN') {
+      if (flash > 0 && catchLanding) {
+        u.uCoreColor.value.lerp(CATCH_FLASH_CORE, flash)
+        u.uBodyColor.value.lerp(CATCH_FLASH_BODY, flash)
+        u.uRimColor.value.lerp(CATCH_FLASH_BODY, flash)
+      } else if (flash > 0 && profile.propellant !== 'HYDROGEN') {
         u.uCoreColor.value.lerp(kerosene ? TEA_TEB_CORE : METHANE_FLASH_COLOR, flash * (kerosene ? 0.82 : 0.45))
         u.uBodyColor.value.lerp(kerosene ? TEA_TEB_BODY : METHANE_FLASH_COLOR, flash * (kerosene ? 0.88 : 0.45))
         u.uRimColor.value.lerp(kerosene ? TEA_TEB_BODY : METHANE_FLASH_COLOR, flash * (kerosene ? 0.72 : 0.35))
@@ -463,6 +481,7 @@ export class PlumeSystem {
     this.engineLight.intensity = ENGINE_LIGHT_INTENSITY * Math.sqrt(lightPower) * luminosity
     this.engineLight.color.copy(this.engineLightBaseColor)
     if (kerosene && firingNozzles > 0) this.engineLight.color.lerp(TEA_TEB_BODY, flashTotal / firingNozzles)
+    if (catchLanding && firingNozzles > 0) this.engineLight.color.lerp(CATCH_FLASH_BODY, flashTotal / firingNozzles)
 
     this.outerBellMesh.visible = expansion > OUTER_BELL_START && lightPower > 1e-4
     if (this.outerBellMesh.visible) {
@@ -472,6 +491,7 @@ export class PlumeSystem {
       u.uIntensity.value = 0.68 * bellVisibility * Math.sqrt(lightPower / this.plumeMeshes.length) * luminosity
       u.uTime.value = time
     }
+    return landingIgnition
   }
 
   dispose(): void {

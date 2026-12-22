@@ -8,11 +8,11 @@
  * 两条约定（docs/12 §2）：
  *   - 伪随机走确定性 PRNG（mulberry32），`reset()` 时重新播种——同一次仿真每次
  *     重跑画面相同；
- *   - 粒子使用仿真步长，普通暂停时步长为 0，停机后的撞击尾效使用墙钟。
+ *   - 粒子使用仿真步长，普通暂停时步长为 0，自然结束后的撞击和水汽尾效使用墙钟。
  */
 
 import * as THREE from 'three'
-import type { CompanionSnapshot, Phase } from '@/types'
+import type { CompanionSnapshot, Phase, Vec3 } from '@/types'
 import { CORN_RANCH_APRON_DROP, CORN_RANCH_TRENCH_HALF_EXTENT } from './cornRanchLayout'
 import { tileableNoiseTexture } from './textures'
 import type { PlumePropellant } from './vehicleModel'
@@ -98,6 +98,9 @@ export interface ParticleContext {
   targetGroundY: number
   /** 着陆面是驳船甲板（白色水汽）还是陆地（黄褐尘土） */
   seaLanding: boolean
+  /** 仅超重助推器回收时提供 2 号台地面风，ENU 坐标。 */
+  pad2Wind?: Vec3
+  landingIgnition?: boolean
   reentry?: ReentryParticles
 }
 
@@ -634,10 +637,35 @@ export class ParticleSystem {
       })
     }
 
-    // 着陆扬尘/水汽：发动机点火、箭底离着陆面 60 m 内，从箭底正下方贴地径向扩散
+    // 高速下降时短暂的排气贴近箭底，随点火包络结束后迅速消散。
+    if (c.landingIgnition) {
+      this.emit('catchIgnition', 86, dt, () => {
+        const angle = this.random() * 2 * Math.PI
+        const x = Math.cos(angle), z = Math.sin(angle)
+        return {
+          x: x * 3, y: -2, z: z * 3, vx: x * 13, vy: -9, vz: z * 13,
+          life: 0.3 + this.random() * 0.18, startSize: 2.5, endSize: 7,
+          r: 0.96, g: 0.97, b: 1, alpha: 0.45, buoyancy: 0, drag: 1.5,
+        }
+      }, true)
+    }
+
+    // 着陆扬尘/水汽：箭底离着陆面 60 m 内。
     const heightAboveTarget = c.rocketBase.y - c.targetGroundY
     const nearTarget = Math.hypot(c.rocketBase.x - (c.landingPad?.x ?? 0), c.rocketBase.z - (c.landingPad?.z ?? 0)) < 500
-    if (firing && landing && nearTarget && heightAboveTarget < 60) {
+    const wind = c.pad2Wind
+    if (wind && firing && landing && heightAboveTarget < 60 && Math.hypot(c.rocketBase.x, c.rocketBase.z) < 25) {
+      // 沿发射台东西两侧分流，脱离后随近地风漂移并上涌。导流出口位置为视觉近似。
+      const strength = (1 - Math.max(0, heightAboveTarget) / 60) * c.throttle
+      for (const side of [-1, 1]) {
+        this.emit(`pad2Steam${side}`, 52 * strength, dt, () => ({
+          x: c.launchPad.x + side * 11, y: c.targetGroundY - 6, z: c.launchPad.z + (this.random() - 0.5) * 10,
+          vx: side * (14 + this.random() * 14) + wind.x, vy: 5 + this.random() * 6, vz: (this.random() - 0.5) * 12 - wind.y,
+          life: 8 + this.random() * 3, startSize: 5, endSize: 30 + this.random() * 15,
+          r: 0.9, g: 0.92, b: 0.95, alpha: 0.32, buoyancy: 1.7, drag: 0.36,
+        }))
+      }
+    } else if (!wind && firing && landing && nearTarget && heightAboveTarget < 60) {
       const strength = 1 - Math.max(0, heightAboveTarget) / 60
       const [r, g, b] = c.seaLanding ? [0.9, 0.92, 0.95] : [0.74, 0.67, 0.56]
       // 速率、尺寸、不透明度都压着给：160/s × 0.5 时几百团 20 m 的烟叠成一整团

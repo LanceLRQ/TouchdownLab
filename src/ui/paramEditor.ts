@@ -3,7 +3,7 @@ import type { CameraMode, RenderQuality } from '@/render'
 import type { VehicleId } from '@/types'
 import type { ViewPreferences } from './homeLobby'
 import { bindLocale, el, refreshLocalized } from './localizedDom'
-import { HEAVY_CAMERAS, NET_PLATFORM_CAMERA_LABEL, TRI_SPLIT_REQUIREMENTS } from './cameraBar'
+import { CATCH_SIDE_LABEL, HEAVY_CAMERAS, NET_PLATFORM_CAMERA_LABEL, TRI_SPLIT_REQUIREMENTS } from './cameraBar'
 
 const CAMERA_OPTIONS: readonly { value: CameraMode; label: BilingualText }[] = [
   { value: 'CHASE', label: ['跟随视角', 'Chase'] },
@@ -66,6 +66,7 @@ export function createViewSettings(vehicle: VehicleId, callbacks: {
   }
   setTriSplitSupported(false)
   const tower = option('TOWER', ['塔顶机位', 'Tower'])
+  const catchSide = option('CATCH_SIDE', CATCH_SIDE_LABEL)
   camera.addEventListener('change', () => {
     if (!camera.selectedOptions[0]?.disabled) callbacks.onCameraChange(camera.value as CameraMode)
   })
@@ -128,6 +129,11 @@ export function createViewSettings(vehicle: VehicleId, callbacks: {
     else if (!tower.parentElement) {
       refreshLocalized(tower)
       camera.add(tower)
+    }
+    if (next !== 'SUPER_HEAVY') catchSide.remove()
+    else if (!catchSide.parentElement) {
+      refreshLocalized(catchSide)
+      camera.add(catchSide)
     }
   }
   setVehicle(vehicle)

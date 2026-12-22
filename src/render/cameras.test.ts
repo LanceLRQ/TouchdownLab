@@ -15,7 +15,8 @@ import {
 } from './cameras'
 import type { CameraTarget, Viewport } from './cameras'
 import { launchPadWorldPosition, LAUNCH_PAD_CLUSTER_DIRECTION } from './world'
-import { SITES } from '@/core/constants'
+import { SITES, TOWER } from '@/core/constants'
+import { SUPER_HEAVY_SPEC } from '@/vehicle/superHeavy'
 import {
   applyExponentialZoom,
   chaseOrbitOffset,
@@ -59,6 +60,53 @@ function makeCameraTarget(overrides: Partial<CameraTarget> = {}): CameraTarget {
     ...overrides,
   }
 }
+
+describe('超重助推器回收侧景', () => {
+  it.each([[1280, 720], [1920, 1080]])('%d×%d 的点火、进塔与合臂避开 HUD 和工程抽屉', (width, height) => {
+    const rig = new CameraRig(document.createElement('div'), new THREE.Vector3(), new THREE.Vector3())
+    rig.resize(width, height)
+    rig.setMode('CATCH_SIDE')
+    const camera = rig.getActiveCameras()[0]!.camera
+    const length = SUPER_HEAVY_SPEC.length
+    function frame(x: number, y: number, z: number, vy: number) {
+      rig.update(1 / 60, makeCameraTarget({
+        position: new THREE.Vector3(x, y + length / 2, z),
+        velocity: new THREE.Vector3(0, vy, 0),
+      }))
+      camera.updateMatrixWorld()
+    }
+    function visible(x: number, y: number, z: number) {
+      const p = new THREE.Vector3(x, y, z).project(camera)
+      expect(Math.abs(p.z)).toBeLessThan(1)
+      expect((1 + p.x) * width / 2).toBeGreaterThan(320)
+      expect((1 + p.x) * width / 2).toBeLessThan(width - 328)
+      expect((1 - p.y) * height / 2).toBeGreaterThan(54)
+      expect((1 - p.y) * height / 2).toBeLessThan(height - 180)
+      return p
+    }
+    frame(302, 2287, -68, -405)
+    const left = visible(298, 2285, -68)
+    const right = visible(306, 2285, -68)
+    expect((right.x - left.x) * width / 2).toBeGreaterThan(25)
+    for (const [y, z, vy] of [[153, 10, -30], [99, 3, -24], [56, 0.2, -18], [0, -0.3, -1]]) {
+      frame(0, y, z, vy)
+      visible(0, y + length, z)
+      visible(0, y - 2, z)
+      visible(0, TOWER.height - TOWER.catchPlaneHeight + 18, -28)
+      for (const x of [-18, 18]) visible(x, TOWER.boosterCatchHeight - TOWER.catchPlaneHeight, 8)
+    }
+    const suspended = camera.matrixWorld.clone()
+    frame(0, 56, 0.2, -18)
+    expect(camera.matrixWorld).toEqual(suspended)
+    rig.dispose()
+  })
+
+  it('仅超重助推器允许选用侧景', () => {
+    const options = { isMultiVehicle: false, quality: 'high', viewportWidth: 1280 } as const
+    expect(resolveSupportedCameraMode('CATCH_SIDE', options)).toBe('CHASE')
+    expect(resolveSupportedCameraMode('CATCH_SIDE', { ...options, isSuperHeavy: true })).toBe('CATCH_SIDE')
+  })
+})
 
 it('飞行、轨道和分屏机位的默认远裁剪面为 25,000 km', () => {
   const rig = new CameraRig(document.createElement('div'), new THREE.Vector3(), new THREE.Vector3())

@@ -52,7 +52,7 @@ import type { AlarmCallbacks } from './alarmPanel'
 import { createAlarmToast, type AutoWarpCallbacks } from './autoWarpControls'
 import { createMonteCarloModal, type MonteCarloCallbacks } from './monteCarloPanel'
 import { createBackdrop } from './backdrop'
-import { CAMERA_BUTTONS, createCameraBar } from './cameraBar'
+import { CAMERA_BUTTONS, SUPER_HEAVY_CAMERAS, createCameraBar } from './cameraBar'
 import { createDecisionLogModal, EXPORT_DEFS, type ExportKind } from './decisionLogModal'
 import { createHelpModal } from './helpModal'
 import { createInfoModal } from './infoModal'
@@ -946,9 +946,10 @@ export function createUi(
       selectCameraMode(modes[(current + direction + modes.length) % modes.length]!)
       return
     }
-    const current = Math.max(0, CAMERA_BUTTONS.findIndex(({ mode }) => mode === cameraMode))
-    const count = CAMERA_BUTTONS.length
-    selectCameraMode(CAMERA_BUTTONS[(current + direction + count) % count]!.mode)
+    const cameras = currentConfig.vehicle === 'SUPER_HEAVY' ? SUPER_HEAVY_CAMERAS : CAMERA_BUTTONS
+    const current = Math.max(0, cameras.findIndex(({ mode }) => mode === cameraMode))
+    const count = cameras.length
+    selectCameraMode(cameras[(current + direction + count) % count]!.mode)
   }
 
   // ---- 转播带：飞行仪表、事件轴、遥测表 ----
@@ -1545,7 +1546,7 @@ export function createUi(
     cameraBar.setRecoveryMode(config.recoveryMode)
     controlHud.setRecoveryMode(config.recoveryMode)
     cameraBar.setCompanionDirector(suborbital)
-    controlHud.setCompanionDirector(suborbital)
+    controlHud.setVehicle(config.vehicle)
     drawerPanel.applyConfig(config)
     monteCarloButton.disabled = heavy
     if (heavy && monteCarloModal.element.open) monteCarloModal.dismiss()
