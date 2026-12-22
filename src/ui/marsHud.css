@@ -8,6 +8,8 @@
   left: auto;
   right: max(16px, var(--safe-right));
 }
+.mars-profile-inset .skip-legend { gap: 6px; white-space: nowrap; flex-wrap: wrap; }
+.mars-profile-inset .skip-legend span::before { width: 10px; margin-right: 3px; }
 
 .home-lobby[data-stage='prepare'][data-domain='MARS_EDL'] .lobby-scrim { opacity: .9; }
 .home-lobby .lobby-setup.mars-lobby { background-color: rgb(6 11 19 / .48); }
@@ -89,7 +91,7 @@
   .mars-hud:has(.lunar-side-panels:not([hidden])) .mars-drive { max-width: calc(100% - 2 * var(--lunar-side-w) - 52px); }
 }
 @container topbar (width < 1080px) {
-  .mars-hud .lunar-status .lunar-relay-chip:not([data-blackout='true']) { display: none; }
+  .mars-hud .lunar-status .lunar-relay-chip:not([data-blackout='true'], [data-plasma='true']) { display: none; }
   .mars-hud .lunar-status, .mars-hud .tw2-top__mission { gap: 8px; }
 }
 @container topbar (width < 960px) {

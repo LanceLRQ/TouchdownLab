@@ -3,13 +3,14 @@ import { matchKeyboard, usesNativeActivation, type KeybindingStore, type XboxAct
 import { createMarsAudio } from '@/audio/marsAudio'
 import { TIMING } from '@/core/constants'
 import { defaultMarsConfig } from '@/core/mars/tianwen1Spec'
-import type { MarsEstimatedSchedule, MarsSimConfig } from '@/core/mars/types'
+import { MARS_IGNITION_DELAY_S, MARS_LEG_DELAY_S, MARS_LEG_DURATION_S,
+  type MarsEstimatedSchedule, type MarsHazardMap, type MarsSimConfig } from '@/core/mars/types'
 import type { BilingualText } from '@/i18n'
 import { marsInsetMode } from '@/render/mars/marsCameras'
 import { MarsSceneController } from '@/render/mars/marsSceneController'
 import { AlarmClock, type AlarmPreset } from '@/sim/alarmClock'
 import { AutoWarp } from '@/sim/autoWarp'
-import { createMarsSimulation, type MarsSimulation } from '@/sim/marsSimulation'
+import { createMarsSimulation } from '@/sim/marsSimulation'
 import { alarmReachedText, MANUAL_WARP_EXIT_TOAST } from '@/ui/autoWarpControls'
 import type { ViewPreferences } from '@/ui/homeLobby'
 import { createMarsHud, MARS_MILESTONES, MARS_SPEEDS } from '@/ui/marsHud'
@@ -32,28 +33,24 @@ interface MissionOptions {
   shared: Pick<CameraInputUi, 'dismissOverlay' | 'handleGamepadAction'>
 }
 
-// 标称时刻由仿真提供。环境或质量拉偏时用同配置自动飞行校准，绝不将预演结果送回制导。
-function flightAlarms(flight: MarsSimulation) {
-  const c = flight.config, defaults = defaultMarsConfig({ profile: c.profile })
-  const perturbed = c.densityScale !== 1 || c.windSpeedMps !== defaults.windSpeedMps || c.windDirDeg !== defaults.windDirDeg ||
-    c.entryFpaOffsetDeg !== 0 || c.initialPropellantKg !== defaults.initialPropellantKg || c.dustOpacity !== defaults.dustOpacity ||
-    c.terrainPreset !== defaults.terrainPreset || c.strategy !== defaults.strategy || c.customObstacles.length || c.seed !== defaults.seed
-  const reference = perturbed ? createMarsSimulation({ ...c, manualEdlGates: false, manualSitePick: false }) : undefined
-  reference?.stepBy(2000)
-  const schedule = { ...flight.estimatedSchedule }
+// 独立自动预演一次，闹钟、事件轴和布障编辑器共用结果。
+function flightAlarms(config: MarsSimConfig) {
+  const reference = createMarsSimulation({ ...config, manualEdlGates: false, manualSitePick: false })
+  reference.stepBy(2000)
+  // 触地是播放断点，继续推进到自动释放祝融号。
+  if (reference.outcome === 'SAFE_TOUCHDOWN') reference.stepBy(2)
+  const schedule: MarsEstimatedSchedule = {}
   const presets: AlarmPreset[] = []
-  for (const [phase, [label, labelEn], key] of MARS_MILESTONES) {
-    const code = phase === 'SEPARATION' ? 'ORBITER_SEPARATION' : phase
-    const timeS = key === 'egressS' ? schedule.touchdownS + 2 :
-      reference ? reference.events.find(event => event.code === code)?.t : schedule[key]
-    if (timeS === undefined || key === 'egressS' && reference && reference.outcome !== 'SAFE_TOUCHDOWN') continue
-    if (key !== 'egressS') schedule[key] = timeS
-    presets.push({ timeS, label, labelEn, terminalHold: key === 'touchdownS' })
+  for (const [code, [label, labelEn]] of MARS_MILESTONES) {
+    const timeS = reference.events.find(event => event.code === code)?.t
+    if (timeS === undefined) continue
+    schedule[code] = timeS
+    presets.push({ timeS, label, labelEn, terminalHold: code === 'SAFE_TOUCHDOWN' })
   }
-  if (reference && reference.outcome !== 'SAFE_TOUCHDOWN') {
+  if (reference.outcome && reference.outcome !== 'SAFE_TOUCHDOWN') {
     presets.push({ timeS: reference.state.t, label: '终段观察', labelEn: 'Final approach', terminalHold: true })
   }
-  return { presets, schedule }
+  return { presets, schedule, hazardMap: reference.state.hazardMap }
 }
 
 export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig, options: MissionOptions) {
@@ -72,7 +69,9 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
   })
   let flying = false, disposed = false, lastHudTime = -1, fps = 0
   let presets: AlarmPreset[] = [], schedule: MarsEstimatedSchedule
-  let alert: { text: BilingualText; expires: number } | undefined
+  const presetEvents = new Map<string, keyof MarsEstimatedSchedule>()
+  let predictedMap: MarsHazardMap | undefined
+  let alert: { text: BilingualText; expires: number; alarmId?: string } | undefined
   let overlay = true, trajectory = true
   const held = new Map<string, number>()
   let pinned = false
@@ -136,7 +135,11 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
     onDeferManualSite() { if (flight.deferManualSiteToAi()) resumeDescent() },
     onRetryManualSite() { if (flight.retryManualSite()) syncTime() },
     onWatchAiSite() { if (flight.watchAiSite()) resumeDescent() },
-    onObstacleEditor(trigger) { flight.setPaused(true); draw(true); editor.open(flight.config, trigger) },
+    onObstacleEditor(trigger) {
+      flight.setPaused(true)
+      draw(true)
+      editor.open(flight.config, trigger, flight.state.hazardMap ?? predictedMap)
+    },
     onDrive(throttle, steer) { flight.setRoverDriveInput(throttle, steer) },
     onSelfie(active) {
       releaseInput()
@@ -183,7 +186,7 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
       add(timeS, label) { clock.addAlarm(timeS, label || 'T+' + timeS); draw(true) },
       toggle(id) { clock.toggleAlarm(id); draw(true) },
       remove(id) { clock.removeAlarm(id); draw(true) },
-      restore() { clock.presetAlarms(presets); clock.seekTo(flight.state.t); draw(true) },
+      restore() { restoreAlarms(); draw(true) },
     },
     onMonteCarlo(trigger) { flight.setPaused(true); draw(true); batch.open(flight.config, trigger) },
   }, options.bindings, viewport)
@@ -213,14 +216,16 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
       audio.update({ ...frame, paused, timeScale: rate })
       if (force || frame.t - lastHudTime >= .095) {
         const { insetMode } = scene.cameras
-        hud.update({ flight, frame, fps, paused, rate, schedule, warp: warp.snapshot, alarms: clock.alarms,
+        const playback = warp.snapshot, alarmId = alert?.alarmId ?? playback.observedAlarm?.id
+        hud.update({ flight, frame, fps, paused, rate, schedule, warp: playback, alarms: clock.alarms,
+          alarmCode: alarmId ? presetEvents.get(alarmId) : undefined,
           alert: alert?.text, quality: options.getPreferences().quality, camera: scene.getCameraMode(),
           insetMode: insetMode === 'ONBOARD' ? marsInsetMode(frame) : insetMode })
         lastHudTime = frame.t
       }
     }
     const inset = hud.cameraInset
-    scene.update(frame, dt, flying && inset.visible ? inset.canvas : undefined)
+    scene.update(frame, dt, flying && inset.visible ? inset.canvas : undefined, flying ? hud.insets : undefined)
   }
 
   function syncTime() {
@@ -257,10 +262,11 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
     editor.dismiss()
     hud.reset()
     prepare(config)
-    const calibrated = flightAlarms(flight)
+    const calibrated = flightAlarms(flight.config)
     presets = calibrated.presets
     schedule = calibrated.schedule
-    clock.presetAlarms(presets)
+    predictedMap = calibrated.hazardMap
+    restoreAlarms()
     warp.setEnabled(true)
     tickWarp(0)
     flying = true
@@ -288,11 +294,31 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
     draw(false)
   }
 
+  function restoreAlarms() {
+    // 按预设闹钟的 ID 关联事件，玩家添加同名闹钟仍按指定时刻提醒。
+    presetEvents.clear()
+    for (const alarm of clock.presetAlarms(presets)) {
+      const milestone = MARS_MILESTONES.find(([, [label]]) => label === alarm.label)
+      if (milestone) presetEvents.set(alarm.id, milestone[0])
+    }
+    clock.seekTo(flight.state.t)
+  }
+
   function tickWarp(wallDt: number) {
-    const { phase, manualGates } = flight.state
+    // 提前执行的手动指令及其后续动作不应在预演时刻重复减速、播报。
+    for (const alarm of clock.alarms) {
+      if (alarm.triggered) continue
+      const code = presetEvents.get(alarm.id)
+      if (code && flight.events.some(event => event.code === code)) alarm.triggered = true
+    }
+    const { phase, manualGates, t, chuteTimeS, heatshieldDebris, backshellDebris } = flight.state
     const commandWindow = manualGates.enabled && (phase === 'HYPERSONIC_ENTRY' && flight.derived.mach <= 3.2 ||
       phase === 'TRIM_WING_DEPLOY' || phase === 'HEATSHIELD_JETTISON' && flight.derived.altitudeAglM <= 2700)
-    const rate = warp.tick({ timeS: flight.state.t, wallDt, alarms: clock.alarms, liftoffGraceSeconds: 15, momentaryHold: commandWindow,
+    // 手动开伞、风场和回拨都可能偏离预计时刻。用实际事件覆盖镜头推近、展腿和主机点火。
+    const landingGear = chuteTimeS !== undefined && t >= chuteTimeS + 12 &&
+      (!heatshieldDebris || t < heatshieldDebris.releasedAtS + MARS_LEG_DELAY_S + MARS_LEG_DURATION_S + 5)
+    const ignition = backshellDebris && t < backshellDebris.releasedAtS + MARS_IGNITION_DELAY_S + 2
+    const rate = warp.tick({ timeS: t, wallDt, alarms: clock.alarms, liftoffGraceSeconds: 15, momentaryHold: commandWindow || landingGear || ignition,
       terminalPhase: !!flight.outcome || flight.state.phase === 'FINAL_DESCENT' })
     if (rate !== null) flight.setTimeScale(rate)
   }
@@ -321,7 +347,7 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
       const alarm = stop === null ? null : clock.checkAlarmTrigger(timeS, stop, rate, lead, true)
       if (alarm) {
         flight.setTimeScale(warp.enabled ? warp.onAlarmTriggered(alarm, flight.state.t) : 1)
-        alert = { text: alarmReachedText(alarm, flight.timeScale, warp.enabled), expires: now + 3000 }
+        alert = { text: alarmReachedText(alarm, flight.timeScale, warp.enabled), expires: now + 3000, alarmId: alarm.id }
         // 提前量覆盖了整个剩余航段时，仍用观察倍速消费当前帧。
         if (stop === timeS) flight.advance(dt)
       }

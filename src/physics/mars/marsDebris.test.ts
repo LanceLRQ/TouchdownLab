@@ -37,13 +37,14 @@ describe('火星分离体独立积分', () => {
     expect(tracks[0].impactTimeS!).toBeLessThan(tracks[1].impactTimeS!)
     expect(tracks[1].positionEnu.x).toBeGreaterThan(tracks[0].positionEnu.x + 90)
   })
-  it('忽略解锁瞬间，离开 8 m 后回撞或持续处于尾迹均有判据', () => {
+  it('忽略解锁瞬间，持续处于尾迹只告警，离开 8 m 后重新进入才判碰撞', () => {
     const body = releaseMarsDebris('BACKSHELL', pose, 0)
     expect(marsBackshellSeparation(body, pose, 0).collision).toBe(false)
     const clear = { ...pose, positionEnu: V.create(0, 0, 1320) }
     const check = marsBackshellSeparation(body, clear, 4)
     expect(check).toMatchObject({ minSeparationM: 30, warning: true, collision: false })
     expect(marsBackshellSeparation({ ...body, minSeparationM: check.minSeparationM }, pose, 5).collision).toBe(true)
-    expect(marsBackshellSeparation(body, clear, 7).collision).toBe(true)
+    expect(marsBackshellSeparation({ ...body, minSeparationM: 8.01 }, clear, 7))
+      .toMatchObject({ warning: true, collision: false })
   })
 })

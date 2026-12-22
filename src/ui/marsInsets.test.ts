@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
+import { TIANWEN1_SPEC, UTOPIA_LZ } from '@/core/mars/tianwen1Spec'
 import { resetLocaleForTests, setLocale } from '@/i18n'
+import { marsAtmosphereAt } from '@/core/mars/marsAtmosphere'
 import { createMarsSimulation } from '@/sim/marsSimulation'
 import { createMarsHazardDock } from './marsHazardDock'
 import { createMarsInstruments } from './marsInstruments'
@@ -28,7 +30,7 @@ it('双表盘、状态条和极简角标均采用实飞数据，区分伞衣充�
   setLocale('zh')
   const flight = createMarsSimulation({ profile: 'TW1_CHUTE_TO_LAND' })
   const { element, corner, update } = createMarsInstruments()
-  flight.stepBy(55)
+  flight.stepBy(65)
   const f = flight.frame
   update(f, '伞降')
   expect(element.querySelectorAll('.ui-broadcast-instruments .tw2-dial')).toHaveLength(2)
@@ -36,7 +38,7 @@ it('双表盘、状态条和极简角标均采用实飞数据，区分伞衣充�
   expect(element.querySelector('[data-reading="AGL"]')?.textContent).toContain(f.verticalSpeedMps.toFixed(1))
   expect(element.querySelector<HTMLProgressElement>('[data-reading="CHUTE"] progress')?.value).toBe(1)
   expect(corner.textContent).toContain('伞降')
-  flight.stepBy(135)
+  flight.stepBy(185)
   update(flight.frame, '粗避障')
   expect(element.querySelector('[data-reading="CHUTE"]')?.textContent).toContain('已抛')
   expect(element.querySelector<HTMLProgressElement>('[data-reading="PROP"] progress')?.value).toBe(flight.frame.propellantKg)
@@ -88,6 +90,37 @@ it('各剖面纵轴留足 km 标签边距，横轴不重叠，配平和开伞引
   }
 })
 
+it('末段起点和自动开伞窗口共用 AGL、空速与大气密度，开伞后用遥测替换标称位置', () => {
+  setLocale('zh')
+  const ctx = canvasMock()
+  const { element, update } = createMarsProfileInset()
+  const flight = createMarsSimulation({ profile: 'TW1_CHUTE_TO_LAND' })
+  const draw = () => update(flight.frame, flight.telemetry, flight.events)
+  draw()
+  const dial = createMarsInstruments()
+  dial.update(flight.frame, '进入')
+  expect(dial.element.querySelector('[data-reading="AGL"] text')?.textContent).toBe('20.80')
+  expect(element.querySelector('.skip-summary')?.textContent).toMatch(/20\.80km.*728m\/s.*3\.41.*33\.5km/)
+  expect(element.querySelector('canvas')?.getAttribute('aria-label')).toContain('AGL · 空速')
+  const x = (v: number) => 80 + v / 800 * 338, y = (h: number) => 194 - h / 24000 * 158
+  const floor = TIANWEN1_SPEC.chute.minDeployEllipsoidM - UTOPIA_LZ.elevation
+  const prediction = flight.frame.predictedProfile.at(-1)!
+  expect(ctx.moveTo).toHaveBeenCalledWith(x(prediction.speedMps), y(prediction.altitudeM))
+  // 取走廊第 3 个高度间隔处，薄大气的动压可进入包络，标称密度仍超限。
+  const h = floor + (24000 - floor) * 3 / 32
+  const vMin = TIANWEN1_SPEC.chute.minDeployMach * marsAtmosphereAt(h).speedOfSound
+  expect(ctx.lineTo).not.toHaveBeenCalledWith(x(vMin), y(h))
+  const thin = createMarsSimulation({ profile: 'TW1_CHUTE_TO_LAND', densityScale: .75 })
+  update(thin.frame, thin.telemetry, thin.events)
+  expect(ctx.lineTo).toHaveBeenCalledWith(x(vMin), y(h))
+  flight.stepBy(65)
+  const chute = flight.telemetry.find(s => s.phase === 'PARACHUTE_DESCENT')!
+  ctx.fillText.mockClear()
+  draw()
+  expect(ctx.moveTo).toHaveBeenCalledWith(x(chute.airSpeedMps), y(chute.altitudeAglM))
+  expect(ctx.fillText.mock.calls.flat()).toContain('开伞 Ma 1.80')
+})
+
 it('高度速度走廊绘制 NPC 与实飞轨迹，地面图区分预测和实际落点，折叠时停止绘制', () => {
   setLocale('en')
   const ctx = canvasMock()
@@ -98,15 +131,16 @@ it('高度速度走廊绘制 NPC 与实飞轨迹，地面图区分预测和实�
   draw()
   expect(element.matches('details.skip-profile-inset.tw2-pip[open]')).toBe(true)
   expect(ctx.setLineDash).toHaveBeenCalledWith([6, 4])
-  expect(ctx.fillText.mock.calls.flat()).toEqual(expect.arrayContaining(['Trim Ma 2.8', 'Chute Ma 1.8']))
-  flight.stepBy(210)
+  expect(ctx.fillText.mock.calls.flat()).toEqual(expect.arrayContaining(['Trim Ma ≈2.85', 'Chute Ma ≈1.8']))
+  flight.stepBy(240)
   draw()
   expect(ctx.fillText.mock.calls.flat()).toContain('Shield')
+  expect(ctx.fillText.mock.calls.flat()).toContain('Leg deploy')
   const tabs = element.querySelectorAll<HTMLButtonElement>('[role=tab]')
   tabs[1].click()
   expect(tabs[1].getAttribute('aria-selected')).toBe('true')
   expect(element.querySelector('#mars-track canvas')?.getAttribute('aria-label')).toContain('Predicted')
-  flight.stepBy(110)
+  flight.stepBy(125)
   draw()
   expect(element.querySelector('#mars-track canvas')?.getAttribute('aria-label')).toContain('Impact')
   expect(ctx.fillText.mock.calls.flat()).toContain('Utopia')
@@ -138,6 +172,7 @@ it('雷达等待扫描，绘制安全栅格、背罩禁区和靶标，仅允许�
   expect(canvas.hidden).toBe(false)
   expect(ctx.fillRect).toHaveBeenCalledTimes(map.safe.length)
   expect(ctx.setLineDash).toHaveBeenCalledWith([10, 6])
+  expect(element.textContent).toContain('LiDAR')
   expect(element.textContent).toContain('背罩禁区')
   expect(element.textContent).not.toContain('图外')
   update({ ...flight.frame, backshellExclusion: { x: 239, y: 0, radiusM: 45 } })
@@ -151,4 +186,7 @@ it('雷达等待扫描，绘制安全栅格、背罩禁区和靶标，仅允许�
   canvas.dispatchEvent(new MouseEvent('click', { clientX: 11, clientY: 21 }))
   expect(pick).toHaveBeenCalledTimes(1)
   expect(ctx.fillRect).toHaveBeenCalledTimes(map.safe.length)
+  update({ ...flight.frame, hazardMap: { ...map, binocularBackup: true } })
+  expect(element.textContent).toContain('双目备份')
+  expect(element.textContent).not.toContain('LiDAR')
 })

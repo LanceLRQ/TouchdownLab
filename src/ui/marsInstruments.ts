@@ -41,7 +41,8 @@ export function createMarsInstruments() {
     progress.max = max
     bindLocale(progress, label, 'aria-label')
     cell.append(progress)
-    return (n: number, released = false) => {
+    return (n: number, released = false, hidden = false) => {
+      cell.hidden = hidden
       progress.value = released ? 0 : n
       setText(value, released ? bi('已抛', 'JET') : max === 1 ? Math.round(n * 100) + '%' : numberText(n, 1))
     }
@@ -49,6 +50,7 @@ export function createMarsInstruments() {
   const fuel = bar('PROP', ['推进剂', 'Fuel'], TIANWEN1_SPEC.propellantKg)
   const throttle = bar('THR', ['节流', 'Throttle'])
   const wing = bar('TRIM', ['配平翼', 'Wing'])
+  const legs = bar('LEGS', ['着陆腿', 'Legs'])
   const chute = bar('CHUTE', ['降落伞', 'Chute'])
   element.append(dials, readings)
 
@@ -66,9 +68,11 @@ export function createMarsInstruments() {
   corner.append(telemetry)
 
   return { element, corner, update(f: MarsRenderFrame, phaseText: string) {
-    const clearance = f.outcome === 'SAFE_TOUCHDOWN' ? 0 : Math.max(0, f.altitudeAglM - TIANWEN1_SPEC.legHeightM)
+    const clearance = f.outcome === 'SAFE_TOUCHDOWN' ? 0 :
+      Math.max(0, f.altitudeAglM - TIANWEN1_SPEC.legHeightM * f.legDeployRatio)
     const km = clearance >= 1000
-    const height = numberText(km ? clearance / 1000 : clearance, clearance >= 100 ? 1 : 2)
+    const value = km ? clearance / 1000 : clearance
+    const height = numberText(value, value < 100 ? 2 : 1)
     const speed = numberText(f.airSpeedMps, f.airSpeedMps >= 100 ? 1 : 2)
     if (!corner.hidden) {
       setText(time, clockText(f.t))
@@ -88,7 +92,8 @@ export function createMarsInstruments() {
     setText(bank.value, numberText(f.bankDeg, 1))
     fuel(f.propellantKg)
     throttle(f.throttle)
-    wing(f.trimWingDeploy, !f.backshellAttached)
+    wing(f.trimWingDeploy, false, !f.heatshieldAttached)
+    legs(f.legDeployRatio, false, f.heatshieldAttached)
     chute(f.chuteInflation, !f.backshellAttached)
   } }
 }

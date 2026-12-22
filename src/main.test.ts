@@ -1757,7 +1757,7 @@ it('火星域挂载实景，切换剖面后按新参数启动，返回并切换�
   get('.mars-lobby .lobby-launch').click()
   expect(location.hash).toBe('#/mission/TW1_HOVER_HDA')
   expect(get('.ui-root').dataset.view).toBe('MARS')
-  expect(marsScene.update.mock.lastCall![0]).toMatchObject({ profile: 'TW1_HOVER_HDA', propellantKg: 209.5 })
+  expect(marsScene.update.mock.lastCall![0]).toMatchObject({ profile: 'TW1_HOVER_HDA', propellantKg: 185.5 })
   window.dispatchEvent(new KeyboardEvent('keydown', { key: '6' }))
   expect(marsScene.setCameraMode).toHaveBeenLastCalledWith('ORBIT')
   get('.mars-hud .ui-top__return').click()

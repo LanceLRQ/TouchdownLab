@@ -6,7 +6,7 @@ import { guideMarsEntry } from './marsEntryGuidance'
 const config = defaultMarsConfig()
 const entry = {
   t: 15, altitudeAglM: 125_000, airSpeedMps: 4750, mach: 24.5,
-  verticalSpeedMps: -4750 * Math.sin(11.5 * DEG), remainingM: 711_000, headingErrorDeg: -0.6,
+  verticalSpeedMps: -4750 * Math.sin(11.5 * DEG), remainingM: 730_000, headingErrorDeg: -0.65,
 }
 
 it('NPC 割线迭代逼近靶点，缩短航程时增加倾侧；输出高度速度走廊', () => {
@@ -16,11 +16,18 @@ it('NPC 割线迭代逼近靶点，缩短航程时增加倾侧；输出高度速
   expect(Math.abs(nominal.predictedRangeErrorM)).toBeLessThan(150)
   expect(short.bankCmdDeg).toBeGreaterThan(nominal.bankCmdDeg)
   expect(short.bankCmdDeg).toBeLessThanOrEqual(165)
-  expect(nominal.predictedProfile[0]).toEqual({ t: 15, speedMps: 4750, altitudeM: 125_000, remainingM: 711_000 })
+  expect(nominal.predictedProfile[0]).toEqual({ t: 15, speedMps: 4750, altitudeM: 125_000, remainingM: 730_000 })
   const end = nominal.predictedProfile.at(-1)!
   expect(end.speedMps).toBeLessThan(410)
-  expect(end.altitudeM).toBeGreaterThan(10_000)
+  expect(end.altitudeM).toBeGreaterThan(12_000)
   expect(end.altitudeM).toBeLessThan(14_000)
+})
+
+it('减载后按实际装填量预报进入和伞降阻力，减小倾侧以补偿航程', () => {
+  const light = { ...config, initialPropellantKg: 160 }
+  expect(guideMarsEntry(entry, light).bankCmdDeg).toBeLessThan(guideMarsEntry(entry, config).bankCmdDeg)
+  const chute = { ...entry, altitudeAglM: 13000, airSpeedMps: 395, verticalSpeedMps: -180, mach: 1.79, remainingM: 4000 }
+  expect(guideMarsEntry(chute, light).predictedRangeErrorM).toBeLessThan(guideMarsEntry(chute, config).predictedRangeErrorM)
 })
 
 it('越过两侧航向走廊才 S 反转，10 s 内抑制来回切换，恢复同一记忆时逐项一致', () => {

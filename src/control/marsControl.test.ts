@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { TIANWEN1_SPEC as spec } from '@/core/mars/tianwen1Spec'
+import { LANDER_PORTS, marsRcsOutput } from '@/core/mars/tianwen1Rcs'
 import { DEG, Q, V } from '@/core/math'
 import { marsPoweredControl, stepMarsEntryRcs } from './marsControl'
 
 const state = {
   positionEnu: V.create(0, 0, 100), velocityEnu: V.zero(), omegaBody: V.zero(), attitudeEnu: Q.identity(),
-  thrustN: 0, rcsTorqueBody: V.zero(), propellantKg: 150, nozzleClearanceM: 99.2, legStrokes: [], legPlasticM: [],
+  thrustN: 0, rcsTorqueBody: V.zero(), propellantKg: 150, nozzleClearanceM: 99.2, legDeployRatio: 1, legStrokes: [], legPlasticM: [],
 }
 const hold = { mode: 'HOVER', target: V.zero(), altitudeM: 100 } as const
 
@@ -32,6 +33,18 @@ describe('天问一号姿态与推力分配', () => {
     expect(command(-60).thrustN).toBe(7500)
     expect(command(60).thrustN).toBe(1500)
     expect(marsPoweredControl({ ...state, propellantKg: 0 }, hold).thrustN).toBe(0)
+  })
+
+  it('精避障横移用对置的 250 N 推力器，保持主机竖直且不引入力矩', () => {
+    expect(LANDER_PORTS.filter(p => p.ratedN === 250)).toHaveLength(20)
+    expect(LANDER_PORTS.filter(p => p.ratedN === 25)).toHaveLength(6)
+    const cmd = marsPoweredControl(state, { ...hold, mode: 'TRANSLATE', target: V.create(20) })
+    const { force, torque, totalN } = marsRcsOutput(cmd.rcsDuty)
+    expect(cmd.rcsDuty.filter(duty => duty > 0)).toHaveLength(2)
+    expect(Q.angle(cmd.attitudeCmd)).toBeCloseTo(0)
+    expect(force.x).toBeCloseTo(500)
+    expect(V.length(torque)).toBeCloseTo(0)
+    expect(totalN).toBeCloseTo(500)
   })
 
   it('姿态 PD 跟踪横移与航向，抑制三轴角速度', () => {

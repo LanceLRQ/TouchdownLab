@@ -38,15 +38,16 @@ export function marsInitialEntry(config: MarsSimConfig) {
   const entryTimeS = late ? 0 : config.profile === 'TW1_ORBIT_SEP' ? 615 : 15
   // 从靶点沿正东大圆反推进入点，航向加初始预偏以抵消自转和第一次倾侧的侧向升力。
   const lat = site.latitude * DEG
-  const arc = (late ? 24_000 : 711_000) / radius
+  const arc = (late ? 33_500 : 730_000) / radius
   const phi = Math.asin(Math.sin(lat) * Math.cos(arc))
   const dLon = Math.atan2(Math.sin(arc), Math.cos(arc) * Math.cos(lat))
-  const h = late ? 18_500 : 125_000
+  // 末段取完整轨迹展翼前约 15 秒的状态，保证开场观察窗内也按物理条件触发。
+  const h = late ? 20_800 : 125_000
   const entry = { name: 'TW-1', latitude: phi * RAD, longitude: site.longitude + dLon * RAD, elevation: site.elevation + h }
   const heading = Math.atan2(-Math.sin(dLon), Math.cos(phi) * Math.tan(lat) - Math.sin(phi) * Math.cos(dLon))
-    - (late ? 0 : 0.6 * DEG)
-  const speed = late ? 2.95 * marsAtmosphereAt(h).speedOfSound : 4750
-  const gamma = ((late ? -10 : -11.5) + config.entryFpaOffsetDeg) * DEG
+    - (late ? 0.2 : 0.65) * DEG
+  const speed = late ? 3.41 * marsAtmosphereAt(h).speedOfSound : 4750
+  const gamma = ((late ? -6.95 : -11.5) + config.entryFpaOffsetDeg) * DEG
   const horizontal = speed * Math.cos(gamma)
   const wind = late ? marsWindAt(h, config.windSpeedMps, config.windDirDeg) : V.zero()
   const velocity = V.add(wind, V.create(horizontal * Math.sin(heading), horizontal * Math.cos(heading), speed * Math.sin(gamma)))
@@ -93,11 +94,11 @@ interface EntryState extends MarsPose {
 export function stepMarsEntry(state: EntryState, config: MarsSimConfig, dt: number, chuteCdAreaM2 = 0) {
   const { positionEnu, velocityEnu, bankDeg, trimWingDeploy, massKg, heatshieldAttached } = state
   const cos = Math.cos(bankDeg * DEG), sin = Math.sin(bankDeg * DEG)
-  let gLoad = 0
+  let gLoad = 0, stage = 0, weightedForce = 0
   const { r, v } = stepSkipOrbit({ r: positionEnu, v: velocityEnu }, dt, (position, velocity) => {
     const { mach, upEnu, airflowDirectionEnu: forward, dynamicPressurePa } = flowAt(position, velocity, config)
     const { cd, ld } = marsAeroCoefficients(mach, trimWingDeploy)
-    const area = heatshieldAttached ? cd * spec.referenceAreaM2 : 5
+    const area = (heatshieldAttached ? cd : 1) * spec.referenceAreaM2
     const drag = dynamicPressurePa * (area + chuteCdAreaM2) / massKg
     let acceleration = V.sub(marsGravity(position, velocity), V.scale(forward, drag))
     const lift = heatshieldAttached && !chuteCdAreaM2 ? dynamicPressurePa * area * ld / massKg : 0
@@ -105,10 +106,14 @@ export function stepMarsEntry(state: EntryState, config: MarsSimConfig, dt: numb
       const right = V.normalize(V.cross(forward, upEnu))
       acceleration = V.add(acceleration, V.add(V.scale(V.cross(right, forward), lift * cos), V.scale(right, lift * sin)))
     }
-    if (position === positionEnu) gLoad = Math.hypot(drag, lift) / G0
+    // 遥测取步首过载，惯导按轨道 RK4 四阶段权重积分非引力比力（含拉直期间的舱体阻力）。
+    const specificForce = Math.hypot(drag, lift)
+    if (stage === 0) gLoad = specificForce / G0
+    weightedForce += (stage === 1 || stage === 2 ? 2 : 1) * specificForce
+    stage++
     return acceleration
   })
-  return { positionEnu: r, velocityEnu: v, gLoad }
+  return { positionEnu: r, velocityEnu: v, gLoad, aeroDeltaVMps: weightedForce * dt / 6 }
 }
 
 /** 舱体 +Z 朝舱盖，+X 指向升力面。正倾侧使升力向航迹右侧旋转；开伞后保留原航向平滑转为阻尼悬吊。 */
@@ -118,6 +123,7 @@ export function marsEntryAttitude(
   trimWingDeploy: number,
   chuteElapsedS?: number,
   descentRight?: Vec3,
+  chuteSwingRad = 0,
 ) {
   const aft = V.negate(data.airflowDirectionEnu)
   const base = Q.fromVectors(up, aft)
@@ -127,8 +133,7 @@ export function marsEntryAttitude(
   const trim = marsAeroCoefficients(data.mach, trimWingDeploy).aoaDeg
   const aligned = Q.multiply(base, Q.fromEuler(roll, trim * DEG, 0))
   if (chuteElapsedS === undefined) return aligned
-  const swing = 0.14 * Math.sin(1.4 * chuteElapsedS) * Math.exp(-chuteElapsedS / 14)
   const upright = Q.multiply(Q.fromVectors(aft, data.upEnu), base)
-  const hanging = Q.multiply(upright, Q.fromEuler(roll, swing, 0))
+  const hanging = Q.multiply(upright, Q.fromEuler(roll, chuteSwingRad, 0))
   return Q.slerp(aligned, hanging, smoothstep(0, 8, chuteElapsedS))
 }

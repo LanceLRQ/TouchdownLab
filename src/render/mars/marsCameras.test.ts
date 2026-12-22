@@ -44,6 +44,48 @@ it('相对风穿过竖直方向，开伞、摆动和抛罩时保持连续且不�
   }
 })
 
+it('开伞前后保留全景，按实际抛底时刻从下方近看展腿，回拨复现构图且足垫不落入底栏', () => {
+  const rig = new MarsCameraRig(flat)
+  const positionEnu = { x: 0, y: 0, z: 8000 }, center = enuToThreeVector3(positionEnu)
+  const release = 44
+  const frame = (t: number) => marsFrame({ t, positionEnu, chuteTimeS: 20, chuteAttached: true, chuteInflation: 1,
+    heatshieldAttached: t < release, legDeployRatio: THREE.MathUtils.smoothstep(t, release + 10, release + 14),
+    heatshieldDebris: t < release ? undefined : { kind: 'HEATSHIELD', releasedAtS: release,
+      positionEnu, velocityEnu: { x: 0, y: 0, z: -80 } } })
+  for (const mode of ['FOLLOW', 'AERO_CHUTE'] as const) {
+    rig.setMode(mode)
+    for (const [w, h] of [[1440, 900], [390, 844], [844, 390]]) {
+      rig.resize(w, h)
+      const top = 54, bottom = h < 500 ? 160 : 235
+      rig.hudInsets = { top, bottom }
+      const check = (p: THREE.Vector3) => {
+        const image = p.add(center).project(rig.camera)
+        expect(Math.abs(image.x)).toBeLessThan(1)
+        expect((1 - image.y) * h / 2).toBeGreaterThan(top)
+        expect((1 - image.y) * h / 2).toBeLessThan(h - bottom)
+      }
+      for (const t of [32, release + 20]) {
+        rig.update(frame(t))
+        check(new THREE.Vector3(0, 42.5, 0))
+        check(new THREE.Vector3(0, -1.25, 0))
+      }
+      for (const t of [release - 1, release + 1, release + 10, release + 12, release + 14]) {
+        const camera = rig.update(frame(t))
+        expect(camera.position.y).toBeLessThan(center.y)
+        expect(camera.position.distanceTo(center)).toBeLessThan(20)
+        check(new THREE.Vector3(0, 2, 0))
+        for (let i = 0; i < 4; i++) {
+          const theta = i * Math.PI / 2
+          check(new THREE.Vector3(Math.cos(theta) * 2.62, -1.25, Math.sin(theta) * 2.62))
+        }
+      }
+      const close = rig.camera.position.clone()
+      rig.update(frame(release + 22))
+      expect(rig.update(frame(release + 14)).position).toEqual(close)
+    }
+  }
+})
+
 it('跟随取景保留四个足垫、动力段喷流和组合体的两端帆板', () => {
   const rig = new MarsCameraRig(flat)
   for (const [w, h] of [[1440, 900], [420, 900]]) {

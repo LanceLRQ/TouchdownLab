@@ -9,7 +9,7 @@ import type { Viewport } from '../cameras'
 import { FloatingOrigin } from '../floatingOrigin'
 import { PostProcessingPipeline } from '../postprocessing'
 import { createSceneContext, type RenderQuality, type SceneOptions } from '../scene'
-import { MarsCameraRig, marsInsetMode, type MarsCameraMode } from './marsCameras'
+import { MarsCameraRig, marsInsetMode, type MarsCameraMode, type MarsHudInsets } from './marsCameras'
 import { MarsEffects } from './marsEffects'
 import { MarsSkyAtmosphere, MARS_SUN } from './marsSky'
 import { MarsWorld } from './marsWorld'
@@ -145,7 +145,7 @@ export class MarsSceneController {
     this.resize(container.clientWidth, container.clientHeight)
   }
 
-  update(frame: MarsRenderFrame, wallDt = 0, inset?: HTMLCanvasElement) {
+  update(frame: MarsRenderFrame, wallDt = 0, inset?: HTMLCanvasElement, hudInsets?: MarsHudInsets) {
     this.frame = frame
     // 触地只重置一次，随后切换驶离阶段、机位或画中画都保留用户选择。
     if (frame.phase === 'TOUCHDOWN' || frame.phase === 'ROVER_EGRESS') this.landedTrajectory ??= false
@@ -154,11 +154,13 @@ export class MarsSceneController {
     this.model.update(frame)
     this.effects.update(frame)
     this.trajectory.update(frame)
+    this.cameras.hudInsets = hudInsets
     const camera = this.cameras.update(frame, wallDt)
     const p = enuToThreeVector3(frame.positionEnu, this.focus)
     const { rover, chuteInflation, backshellDebris, orbiter } = frame
     const release = backshellDebris ? 1 - THREE.MathUtils.smoothstep(frame.t - backshellDebris.releasedAtS, 0, 3) : 0
-    const wide = Math.max(chuteInflation, release)
+    const closeup = this.cameras.mode === 'FOLLOW' || this.cameras.mode === 'AERO_CHUTE'
+    const wide = Math.max(chuteInflation * (closeup ? 1 - this.cameras.chuteCloseup : 1), release)
     const span = p.distanceTo(enuToThreeVector3(rover.positionEnu, this.scratch))
     p.lerp(this.scratch, .5 * rover.rolloff)
     if (wide) {

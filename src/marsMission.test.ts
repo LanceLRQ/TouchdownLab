@@ -3,6 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createKeybindings } from '@/app/keybindings'
 import { defaultMarsConfig } from '@/core/mars/tianwen1Spec'
 import type { MarsRenderFrame } from '@/core/mars/types'
+import { createMarsSimulation } from '@/sim/marsSimulation'
+import { clockText } from '@/ui/broadcastUi'
 import { createMarsMission } from './marsMission'
 
 const scene = vi.hoisted(() => ({
@@ -112,27 +114,61 @@ it('分离剖面强制 15 秒 1×，闹钟后默认巡航达到 16×，经过 EI
   expect(get('#mars-pane-settings').textContent).toContain('125 km EI')
 }, 15000)
 
-it('完整 EDL 经黑障、开伞、抛罩、避障到祝融号，九个里程碑均由预计变为历史', () => {
+it.each([{}, { windSpeedMps: 15, densityScale: 1.1 }])('闹钟与时间轴来自同配置自动预演，保留手动控制和初始状态 %o', environment => {
+  const setup = defaultMarsConfig({ profile: 'TW1_CHUTE_TO_LAND', ...environment })
+  const preview = createMarsSimulation(setup)
+  preview.stepBy(2000)
+  preview.stepBy(2)
+  mission.start({ ...setup, manualEdlGates: true, manualSitePick: true }, false)
+  expect(current()).toMatchObject({ t: 0, manualGates: { enabled: true }, manualSite: { enabled: true } })
+  get('.ui-top__drawer').click()
+  get('#mars-pane-settings-tab').click()
+  const alarms = document.querySelectorAll('.ui-alarm__time')
+  const dots = document.querySelectorAll('[data-arc-phase]')
+  expect(dots).toHaveLength(11)
+  expect(alarms).toHaveLength(dots.length)
+  dots.forEach((dot, i) => {
+    const event = preview.events.find(e => e.code === dot.getAttribute('data-arc-phase'))!
+    expect(dot.getAttribute('aria-label')).toContain('预计 ' + clockText(event.t))
+    expect(alarms[i].textContent).toBe(clockText(event.t))
+  })
+})
+
+it('完整 EDL 通过等离子体区保持通信，展腿与点火前后自动降速，十二个节点均由预计变为历史', () => {
   mission.start(defaultMarsConfig(), true)
   const chip = get('.lunar-relay-chip')
-  let blackout = false
+  let plasma = false, deployments = 0, coasting = 0
   const phases = new Set<string>(), lenses = new Set<string>()
   const caption = get('#mars-camera-inset .lunar-camera-inset__caption')
-  expect(get('.lunar-event-arc').querySelectorAll('[data-arc-phase]')).toHaveLength(9)
-  for (let i = 0; i < 2200 && current().rover.phase !== 'SURFACE_ROAM'; i++) {
+  expect(get('.lunar-event-arc').querySelectorAll('[data-arc-phase]')).toHaveLength(12)
+  for (let i = 0; i < 2800 && current().rover.phase !== 'SURFACE_ROAM'; i++) {
     mission.frame(.1, 60)
     phases.add(current().phase)
     lenses.add(caption.textContent!.split(' · ')[1])
-    blackout ||= current().blackout && chip.dataset.blackout === 'true'
+    const f = current()
+    plasma ||= f.plasmaActive && chip.dataset.plasma === 'true' && chip.dataset.blackout === 'false'
+    if (f.heatshieldDebris && f.t - f.heatshieldDebris.releasedAtS < 15) {
+      expect(speed()).toBe(1)
+      if (f.legDeployRatio > 0 && f.legDeployRatio < 1) deployments++
+      if (f.legDeployRatio < 1) expect(get('.ui-alarm-toast').textContent).not.toContain('到达节点：着陆腿锁定')
+    }
+    if (f.backshellDebris && f.engineIgnitionS === undefined) {
+      expect(speed()).toBe(1)
+      expect(f.thrustN).toBe(0)
+      expect(get('.ui-alarm-toast').textContent).not.toContain('到达节点：主机点火')
+      coasting++
+    }
   }
-  expect(blackout).toBe(true)
+  expect(plasma).toBe(true)
+  expect(deployments).toBeGreaterThanOrEqual(39)
+  expect(coasting).toBeGreaterThanOrEqual(9)
   expect([...lenses]).toEqual(['TRIM', 'CHUTE', 'LCAM', 'MAST'])
   expect(chip.dataset.blackout).toBe('false')
   expect([...phases]).toEqual(expect.arrayContaining(['HYPERSONIC_ENTRY', 'TRIM_WING_DEPLOY', 'PARACHUTE_DESCENT',
     'HEATSHIELD_JETTISON', 'POWERED_DESCENT', 'COARSE_AVOIDANCE', 'HOVER_HDA', 'TOUCHDOWN', 'ROVER_EGRESS']))
   expect(current().rover.phase).toBe('SURFACE_ROAM')
   expect(get('.mars-result').dataset.verdict).toBe('SAFE_TOUCHDOWN')
-  expect(get('.lunar-event-arc').querySelectorAll('.ui-arc__dot--actual')).toHaveLength(9)
+  expect(get('.lunar-event-arc').querySelectorAll('.ui-arc__dot--actual')).toHaveLength(12)
 }, 15000)
 
 it('触地后暂停保持静止，支持提前释放与自动释放，完整展开并沿双轨驶离', () => {
@@ -173,8 +209,10 @@ it('人工选址等待时不推进，交回 AI 可继续，失败后时间保持
   mission.frame(.1, 60)
   expect(current().t).toBeGreaterThan(18)
   mission.start({ ...config, initialPropellantKg: 0 }, true)
+  expect(document.querySelectorAll('[data-arc-phase]')).toHaveLength(0)
   mission.frame(.1, 60)
   expect(current().phase).toBe('FAILED')
+  expect(get('[data-arc-phase=FAILED]').classList.contains('ui-arc__dot--actual')).toBe(true)
   const time = current().t
   mission.cameraInput.togglePlayback()
   mission.frame(.1, 60)
@@ -185,7 +223,7 @@ it('人工选址等待时不推进，交回 AI 可继续，失败后时间保持
 const manual = defaultMarsConfig({ profile: 'TW1_CHUTE_TO_LAND', manualEdlGates: true })
 const flat = { ...config, terrainPreset: 'FLAT_CALIBRATION' } as const
 function advanceUntil(done: (frame: MarsRenderFrame) => boolean) {
-  for (let i = 0; i < 1300 && !done(current()); i++) mission.frame(.1, 60)
+  for (let i = 0; i < 1800 && !done(current()); i++) mission.frame(.1, 60)
   expect(done(current())).toBe(true)
 }
 
@@ -240,7 +278,7 @@ it('T 配平后在三灯安全时开伞，J 受 2.2 km 限制，规避方向影�
   advanceUntil(f => f.t >= 15)
   press('t')
   expect(current().phase).toBe('TRIM_WING_DEPLOY')
-  advanceUntil(f => f.t >= 42)
+  advanceUntil(f => f.manualGates.machOk && f.manualGates.qOk && f.manualGates.aoaOk)
   expect(get('.mars-gates').querySelectorAll('.mars-row .mars-lamp[data-safe=true]')).toHaveLength(3)
   press('p')
   expect(current().phase).toBe('PARACHUTE_DESCENT')
@@ -248,7 +286,9 @@ it('T 配平后在三灯安全时开伞，J 受 2.2 km 限制，规避方向影�
   expect(get<HTMLButtonElement>('.mars-gates [aria-keyshortcuts=J]').disabled).toBe(true)
   press('j')
   expect(current().backshellAttached).toBe(true)
-  advanceUntil(f => f.t >= 180.3)
+  advanceUntil(f => f.legDeployRatio >= .3)
+  expect(speed()).toBe(1)
+  advanceUntil(f => f.altitudeAglM <= 1650)
   expect(get('.mars-gates').querySelectorAll('[data-dir]')).toHaveLength(6)
   get('[data-dir=EAST]').click()
   expect(current().manualGates.avoidanceDir).toBe('EAST')
@@ -256,6 +296,53 @@ it('T 配平后在三灯安全时开伞，J 受 2.2 km 限制，规避方向影�
   expect(current().backshellAttached).toBe(false)
   advanceUntil(f => f.manualGates.backshellWarning && !get('.mars-gates').hidden)
   expect(get('.mars-gates > .mars-lamp').dataset.safe).toBe('false')
+}, 15000)
+
+it('手动延迟抛背罩时只等待 J，提前完成的展腿提示不在预演时刻重播', () => {
+  mission.start(manual, true)
+  const toast = () => get('.ui-alarm-toast').textContent
+  advanceUntil(f => f.t >= 15)
+  press('t')
+  advanceUntil(f => f.mach <= 1.93)
+  press('p')
+  advanceUntil(f => f.legDeployRatio === 1)
+  advanceUntil(f => f.t >= 87)
+  expect(toast()).not.toContain('到达节点：展腿')
+  advanceUntil(f => f.t >= 227)
+  expect(current().backshellAttached).toBe(true)
+  expect(toast()).toContain('等待抛背罩')
+  press('j')
+  expect(toast()).toContain('等待主机点火')
+  advanceUntil(f => f.engineIgnitionS !== undefined)
+  expect(toast()).not.toContain('等待主机点火')
+  mission.cameraInput.handleGamepadAction('rewind15s')
+  mission.cameraInput.togglePlayback()
+  advanceUntil(f => f.t >= 227)
+  expect(toast()).toContain('等待抛背罩')
+}, 15000)
+
+it('手调倍速后预演闹钟提前降速，按实际进度报展腿与锁定，保留同名自建闹钟', () => {
+  mission.start({ ...manual, manualEdlGates: false }, true)
+  const toast = () => get('.ui-alarm-toast').textContent
+  const select = get<HTMLSelectElement>('.mars-hud [data-speed]')
+  const fast = () => { select.value = '4'; select.dispatchEvent(new Event('change')) }
+  const form = get<HTMLFormElement>('.ui-alarm__form')
+  get<HTMLInputElement>('.ui-alarm__form [name=time]').value = '82'
+  get<HTMLInputElement>('.ui-alarm__form [name=label]').value = '着陆腿锁定'
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  advanceUntil(f => f.heatshieldDebris !== undefined)
+  const shield = current().heatshieldDebris!.releasedAtS
+  fast()
+  advanceUntil(f => f.t >= 81.1)
+  expect(toast()).toContain('到达闹钟节点：着陆腿锁定')
+  for (const [delay, label] of [[10, '展腿'], [14, '着陆腿锁定']] as const) {
+    fast()
+    advanceUntil(f => f.t >= shield + delay - .8)
+    expect(speed()).toBe(1)
+    expect(toast()).toContain('等待' + label)
+    advanceUntil(f => f.t >= shield + delay + .1)
+    expect(toast()).toContain('到达闹钟节点：' + label)
+  }
 }, 15000)
 
 it('雷达与 3D 双向选址，拖动不落锁，点击后保留预览，确认后同一快照重选和观摩 AI', () => {
@@ -270,7 +357,8 @@ it('雷达与 3D 双向选址，拖动不落锁，点击后保留预览，确认
   get('.mars-site [aria-keyshortcuts="5"]').click()
   expect(scene.setCameraMode).toHaveBeenCalledWith('HAZARDS')
   radar.dispatchEvent(new MouseEvent('pointermove', { clientX: 101, clientY: 101 }))
-  expect(current().manualSite.preview?.candidate.x).toBeCloseTo(current().positionEnu.x)
+  const grid = current().hazardMap!
+  expect(current().manualSite.preview?.candidate.x).toBeCloseTo(grid.originX + (grid.width - 1) * grid.spacingM / 2)
   expect(get('.mars-site output').textContent).toMatch(/坡度.*粗糙度.*燃料可达/)
   const surface = get<HTMLCanvasElement>('body > div:first-child > canvas')
   scene.pickGroundPoint.mockReturnValue({ x: 3, y: 1 })
@@ -319,6 +407,29 @@ it('雷达与 3D 双向选址，拖动不落锁，点击后保留预览，确认
   expect(current().propellantKg).toBe(ai.propellantRemainingKg)
   expect(get('.mars-duel').hidden).toBe(true)
 }, 15000)
+
+it('完整剖面开飞前即按同配置预演的精扫中心布障，重跑后在实际精扫范围内', () => {
+  const setup = defaultMarsConfig({ manualSitePick: true })
+  const preview = createMarsSimulation(setup)
+  preview.stepBy(2000)
+  const grid = preview.state.hazardMap!
+  const x = grid.originX + 25, y = grid.originY + 25
+  expect(Math.hypot(x, y)).toBeGreaterThan(30)
+  mission.start(setup, false)
+  const tools = [...document.querySelectorAll<HTMLButtonElement>('.ui-top__tools-options button')]
+  tools.find(item => item.textContent === '布放火面障碍')!.click()
+  expect(current().t).toBe(0)
+  const canvas = get<HTMLCanvasElement>('.mars-obstacle-editor canvas')
+  canvas.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+  get('.mars-obstacle-editor .ui-button--primary').click()
+  const config = applied.mock.lastCall![0]
+  expect(config.customObstacles).toMatchObject([{ x, y }])
+  const replay = createMarsSimulation(config)
+  replay.stepBy(2000)
+  const actual = replay.state.hazardMap!
+  expect(Math.abs(actual.originX + 25 - x)).toBeLessThan(25)
+  expect(Math.abs(actual.originY + 25 - y)).toBeLessThan(25)
+})
 
 it('工具栏切换人工选址后布障，应用即重建场景并保留当前的手动设置', () => {
   mission.start(flat, true)

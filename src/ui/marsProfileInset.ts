@@ -1,7 +1,7 @@
-import type {
-  MarsFlightEvent, MarsPredictedProfilePoint, MarsRenderFrame, MarsTelemetrySample,
-} from '@/core/mars/types'
+import { TIANWEN1_SPEC, UTOPIA_LZ } from '@/core/mars/tianwen1Spec'
+import type { MarsFlightEvent, MarsRenderFrame, MarsTelemetrySample } from '@/core/mars/types'
 import { bi, type BilingualText } from '@/i18n'
+import { marsAtmosphereAt } from '@/core/mars/marsAtmosphere'
 import { clockText, createBroadcastTabs, numberText } from './broadcastUi'
 import { ChevronDown, createIcon } from './icons'
 import { bindLocale, el, setText } from './localizedDom'
@@ -10,6 +10,7 @@ import './asteroidCompareDock.css'
 type XY = [number, number]
 const width = 436, height = 220
 const white = '#f2fbff', cyan = '#58e5ff', amber = '#ffbc70', red = '#ff5954'
+const terminalRange = (f: MarsRenderFrame) => f.altitudeAglM <= 24000 && f.airSpeedMps <= 800
 
 function trace<T>(ctx: CanvasRenderingContext2D, points: readonly T[], map: (point: T) => XY, live?: T) {
   ctx.beginPath()
@@ -36,13 +37,13 @@ function dot(ctx: CanvasRenderingContext2D, x: number, y: number, color = cyan) 
 
 function corridor(ctx: CanvasRenderingContext2D, f: MarsRenderFrame, samples: readonly MarsTelemetrySample[], events: readonly MarsFlightEvent[]) {
   const hover = f.profile === 'TW1_HOVER_HDA'
-  const terminal = f.altitudeAglM <= 20000 && f.speedMps <= 800
+  const terminal = terminalRange(f)
   const maxV = hover ? 20 : terminal ? 800 : 5000
-  const maxH = hover ? 240 : terminal ? 20000 : f.altitudeAglM > 150000 ? 1100000 : 150000
+  const maxH = hover ? 240 : terminal ? 24000 : f.altitudeAglM > 150000 ? 1100000 : 150000
   const left = 80, right = width - 18, top = hover ? 17 : 36, bottom = height - 26
   const x = (v: number) => left + v / maxV * (right - left)
   const y = (h: number) => bottom - h / maxH * (bottom - top)
-  const map = (p: MarsPredictedProfilePoint): XY => [x(p.speedMps), y(p.altitudeM)]
+  const map = (p: MarsTelemetrySample): XY => [x(hover ? p.speedMps : p.airSpeedMps), y(p.altitudeAglM)]
   ctx.fillStyle = '#a5b9d0'
   ctx.beginPath()
   for (let i = 0; i <= 4; i++) {
@@ -64,47 +65,67 @@ function corridor(ctx: CanvasRenderingContext2D, f: MarsRenderFrame, samples: re
   ctx.rect(left, top, right - left, bottom - top)
   ctx.clip()
   if (!terminal) {
-    ctx.fillStyle = f.blackout ? '#bd62ff63' : '#bd62ff30'
+    ctx.fillStyle = f.plasmaActive ? '#bd62ff63' : '#bd62ff30'
     ctx.fillRect(x(2600), y(88000), right - x(2600), y(32000) - y(88000))
   }
-  if (!hover) {
-    // 名义开伞窗为 11–13 km，按该高度约 210 m/s 的声速示意。实际触发点取本次飞行遥测。
+  if (!hover && terminal) {
+    // 走廊的纵轴是乌托邦离地高度。按各高度声速、密度计算自动开伞的马赫数和动压边界。
+    const { minDeployEllipsoidM, minDeployMach, deployMach, maxQPa } = TIANWEN1_SPEC.chute
+    const floor = minDeployEllipsoidM - UTOPIA_LZ.elevation
+    const scale = f.densityKgM3 ? f.densityKgM3 / marsAtmosphereAt(f.altitudeAglM).density : 1
+    const low: XY[] = [], high: XY[] = []
+    for (let i = 0; i <= 32; i++) {
+      const h = floor + (maxH - floor) * i / 32
+      const { density, speedOfSound } = marsAtmosphereAt(h, scale)
+      const min = minDeployMach * speedOfSound
+      const max = Math.min(deployMach * speedOfSound, Math.sqrt(2 * maxQPa / density))
+      if (max < min) continue
+      low.push([x(min), y(h)])
+      high.push([x(max), y(h)])
+    }
+    ctx.beginPath()
+    for (const point of [...low, ...high.reverse(), low[0]]) ctx.lineTo(...point)
     ctx.fillStyle = '#58e5ff30'
     ctx.strokeStyle = '#b5cde3'
     ctx.setLineDash([3, 2])
-    ctx.fillRect(x(350), y(13000), x(410) - x(350), y(11000) - y(13000))
-    ctx.strokeRect(x(350), y(13000), x(410) - x(350), y(11000) - y(13000))
+    ctx.fill()
+    ctx.stroke()
   }
-  if (f.predictedProfile.length) trace(ctx, f.predictedProfile, map)
+  if (f.predictedProfile.length) trace(ctx, f.predictedProfile, p => [x(p.speedMps), y(p.altitudeM)])
   trace(ctx, samples, map, f)
   ctx.restore()
   if (!hover) {
-    const mark = (code: MarsFlightEvent['code'], label: string, tx: number, ty: number, nominal?: XY, mach?: number) => {
+    const mark = (code: MarsFlightEvent['code'], label: string, tx: number, ty: number, mach?: number) => {
       const event = events.find(e => e.code === code)
       const point = event && samples.find(p => p.t >= event.t)
-      const pos = point ? map(point) : nominal
-      if (!pos) return
-      const [px, py] = pos
-      if (px < left || px > right || py < top || py > bottom) return
-      ctx.beginPath()
-      ctx.moveTo(px, py)
-      ctx.lineTo(tx, mach ? ty + 6 : ty)
-      ctx.lineWidth = 1
+      const prediction = !point && mach && f.predictedProfile.find(p =>
+        p.speedMps <= mach * marsAtmosphereAt(p.altitudeM).speedOfSound)
+      const pos = point ? map(point) : prediction && [x(prediction.speedMps), y(prediction.altitudeM)]
+      if (!pos && !mach) return
       ctx.fillStyle = point ? amber : '#b5cde3'
-      ctx.strokeStyle = ctx.fillStyle + '88'
-      ctx.stroke()
-      ctx.fillRect(px - 2.5, py - 2.5, 5, 5)
+      if (pos) {
+        const [px, py] = pos
+        if (px < left || px > right || py < top || py > bottom) return
+        ctx.beginPath()
+        ctx.moveTo(px, py)
+        ctx.lineTo(tx, mach ? ty + 6 : ty)
+        ctx.lineWidth = 1
+        ctx.strokeStyle = ctx.fillStyle + '88'
+        ctx.stroke()
+        ctx.fillRect(px - 2.5, py - 2.5, 5, 5)
+      }
       ctx.textAlign = mach ? 'center' : 'left'
-      const value = mach ? ' Ma ' + (point ? numberText(point.mach, 2) : mach) : ''
+      const value = mach ? ' Ma ' + (point ? numberText(point.mach, 2) : '≈' + mach) : ''
       ctx.fillText(label + value, mach ? tx : tx + 4, ty + 4)
     }
     // 配平与开伞的标签独占图顶一行，预测轨迹与当前点均在其下方。
-    mark('TRIM_WING_DEPLOY', bi('配平', 'Trim'), terminal ? 348 : 276, 12, [x(590), y(18200)], 2.8)
-    mark('PARACHUTE_DESCENT', bi('开伞', 'Chute'), terminal ? 218 : 148, 12, [x(380), y(12500)], 1.8)
+    mark('TRIM_WING_DEPLOY', bi('配平', 'Trim'), terminal ? 348 : 276, 12, 2.85)
+    mark('PARACHUTE_DESCENT', bi('开伞', 'Chute'), terminal ? 218 : 148, 12, TIANWEN1_SPEC.chute.deployMach)
     mark('HEATSHIELD_JETTISON', bi('抛大底', 'Shield'), 218, 127)
+    mark('LEGS_DEPLOY', bi('展腿', 'Leg deploy'), 218, 148)
     mark('POWERED_DESCENT', bi('抛背罩', 'Backshell'), 218, 169)
   }
-  dot(ctx, ...map(f), f.blackout ? '#ff994e' : cyan)
+  dot(ctx, ...map(f), f.plasmaActive ? '#ff994e' : cyan)
 }
 
 function ground(ctx: CanvasRenderingContext2D, f: MarsRenderFrame, samples: readonly MarsTelemetrySample[], shieldLabel: string) {
@@ -171,8 +192,9 @@ export function createMarsProfileInset() {
   plot.height = height * 2
   plot.setAttribute('role', 'img')
   const legend = el('div', 'skip-legend')
-  legend.append(el('span', '', ['开伞窗', 'Chute']), el('span', '', ['NPC 预测', 'NPC']),
-    el('span', '', ['实飞', 'Flown']), el('span', '', ['黑障', 'Blackout']))
+  const windowLabel = el('span', '', ['自动开伞', 'Auto chute'])
+  legend.append(windowLabel, el('span', '', ['NPC 预测', 'NPC']),
+    el('span', '', ['实飞', 'Flown']), el('span', '', ['等离子体', 'Plasma']))
   panels[0].append(plot, legend)
   const summary = el('div', 'skip-summary')
   const stats = ['h', 'v', 'Ma', 'R'].map(key => {
@@ -191,12 +213,16 @@ export function createMarsProfileInset() {
     if (!latest || !element.open || element.hidden) return
     const { frame: f, samples, events } = latest
     legend.hidden = f.profile === 'TW1_HOVER_HDA'
+    windowLabel.hidden = !terminalRange(f)
     const shield = f.heatshieldDebris?.impactEnu ? bi('大底落点', 'Shield · Impact') : bi('大底预测', 'Shield · Predicted')
-    const distance = (m: number) => m < 1000 ? numberText(m, 0) + 'm' : numberText(m / 1000, 1) + 'km'
-    const values = [distance(f.altitudeAglM), numberText(f.speedMps, f.speedMps < 100 ? 1 : 0) + 'm/s',
+    const distance = (m: number) => m < 1000 ? numberText(m, 0) + 'm' : numberText(m / 1000, m < 30000 ? 2 : 1) + 'km'
+    const speed = f.profile === 'TW1_HOVER_HDA' ? f.speedMps : f.airSpeedMps
+    const values = [distance(f.altitudeAglM), numberText(speed, speed < 100 ? 1 : 0) + 'm/s',
       numberText(f.mach, 2), distance(f.remainingM)]
     stats.forEach((v, i) => setText(v, values[i]))
-    plot.setAttribute('aria-label', bi(...titles[tab]) + ' · ' + clockText(f.t) + (tab && f.heatshieldDebris ? ' · ' + shield : ''))
+    const axis = f.profile === 'TW1_HOVER_HDA' ? bi('对地速度', 'Ground speed') : bi('空速', 'Airspeed')
+    plot.setAttribute('aria-label', bi(...titles[tab]) + ' · ' + clockText(f.t) +
+      (tab === 0 ? ' · AGL · ' + axis : f.heatshieldDebris ? ' · ' + shield : ''))
     const ctx = typeof CanvasRenderingContext2D === 'undefined' ? null : plot.getContext('2d')
     if (!ctx) return
     ctx.setTransform(2, 0, 0, 2, 0, 0)

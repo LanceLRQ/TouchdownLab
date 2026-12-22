@@ -1,17 +1,26 @@
-import { TIANWEN1_SPEC as spec } from '@/core/mars/tianwen1Spec'
+import { TIANWEN1_SPEC as spec, UTOPIA_LZ } from '@/core/mars/tianwen1Spec'
 import type { MarsBackshellExclusion, MarsManualAvoidanceDir, MarsPose } from '@/core/mars/types'
 import { V } from '@/core/math'
 import type { Vec3 } from '@/types'
 
-export function marsChuteSequence(mach: number, qPa: number, aoaDeg: number, altitudeAglM: number, chuteElapsedS?: number) {
-  const { maxMach, maxQPa, maxAoaDeg } = spec.chute
+export const MARS_BACKSHELL_ALTITUDE_M = 1300
+
+// 董捷等《火星伞降段多体动力学特性分析与安全设计研究》§4，惯导累计速度增量与时间窗联合判定。
+export function marsJettisonHeatshield(chuteElapsedS: number, chuteDeltaVMps: number) {
+  return chuteElapsedS >= 17 && (chuteDeltaVMps >= 320 || chuteElapsedS >= 28)
+}
+
+export function marsChuteSequence(mach: number, qPa: number, aoaDeg: number, altitudeAglM: number, chuteElapsedS?: number, chuteDeltaVMps = 0) {
+  const { maxMach, maxQPa, maxAoaDeg, minDeployMach, deployMach, minDeployEllipsoidM } = spec.chute
   const machOk = mach <= maxMach, qOk = qPa <= maxQPa, aoaOk = Math.abs(aoaDeg) <= maxAoaDeg
   return {
     machOk, qOk, aoaOk,
     deployTrimWing: mach <= 2.85,
-    deployChute: chuteElapsedS === undefined && mach <= 1.82 && machOk && qOk && aoaOk,
-    jettisonHeatshield: chuteElapsedS !== undefined && chuteElapsedS >= 22 && mach <= 0.55,
-    separateBackshell: altitudeAglM <= 1350,
+    // 自动窗口的 4 km 下限相对火星椭球面，手动挑战仍可在窗口外强制弹伞。
+    deployChute: chuteElapsedS === undefined && altitudeAglM + UTOPIA_LZ.elevation >= minDeployEllipsoidM &&
+      mach >= minDeployMach && mach <= deployMach && machOk && qOk && aoaOk,
+    jettisonHeatshield: chuteElapsedS !== undefined && marsJettisonHeatshield(chuteElapsedS, chuteDeltaVMps),
+    separateBackshell: altitudeAglM <= MARS_BACKSHELL_ALTITUDE_M,
   }
 }
 

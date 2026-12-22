@@ -63,14 +63,22 @@ it('实飞轨迹分段着色，NPC 预测对齐，动态阴影随开伞与抛罩
   scene.update(marsFrame({ phase: 'PARACHUTE_DESCENT', t: 239, positionEnu: { x: 920, y: 5, z: 7100 },
     chuteAttached: true, chuteInflation: 1, chuteTimeS: 232, mortarCapEjected: true }))
   expect(sun.shadow.camera.right).toBeGreaterThan(20)
+  scene.setCameraMode('FOLLOW')
+  const detail = marsFrame({ phase: 'HEATSHIELD_JETTISON', t: 265, positionEnu: { x: 920, y: 5, z: 5100 },
+    chuteAttached: true, chuteInflation: 1, chuteTimeS: 232, heatshieldAttached: false, legDeployRatio: .5,
+    heatshieldDebris: { kind: 'HEATSHIELD', releasedAtS: 253, positionEnu: { x: 910, y: 0, z: 4900 },
+      velocityEnu: { x: 1, y: 1, z: -120 } } })
+  scene.update(detail, 0, undefined, { top: 58, bottom: 200 })
+  expect(scene.cameras.hudInsets?.bottom).toBe(200)
+  expect(sun.shadow.camera.right).toBeLessThan(9)
   scene.update(hover)
   expect(sun.shadow.camera.right).toBeGreaterThan(4)
   expect(sun.shadow.camera.right).toBeLessThan(9)
-  expect(ribbon.geometry.instanceCount).toBe(3)
+  expect(ribbon.geometry.instanceCount).toBe(4)
   const colors = ribbon.geometry.attributes.instanceColorStart
   expect(colors.getZ(0)).toBeGreaterThan(colors.getY(0))
-  expect(colors.getX(1)).toBeGreaterThan(colors.getX(2))
-  expect(colors.getY(2)).toBeGreaterThan(colors.getX(2))
+  expect(colors.getX(1)).toBeGreaterThan(colors.getX(3))
+  expect(colors.getY(3)).toBeGreaterThan(colors.getX(3))
   scene.setTrajectoryVisible(false)
   gpu.draw.mockImplementationOnce(() => expect(trajectory.group.visible).toBe(false))
   scene.update(entry)

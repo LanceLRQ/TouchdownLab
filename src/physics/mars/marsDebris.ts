@@ -26,7 +26,10 @@ export function releaseMarsDebris(kind: MarsDebrisBody['kind'], pose: MarsPose, 
 
 export function stepMarsDebris(body: MarsDebrisBody, config: MarsSimConfig, terrain: TerrainField, t: number, dt: number): MarsDebrisBody {
   if (body.impactEnu) return body
-  const areaMass = body.kind === 'HEATSHIELD' ? 11.8 / spec.heatshieldMassKg : spec.chute.areaM2 * spec.chute.cd / spec.backshellMassKg
+  // 脱离后大底翻滚，按一周 |cos θ| 的均值计算等效迎风面积。正对来流 Cd 估算为 1.3。
+  const areaMass = body.kind === 'HEATSHIELD'
+    ? 1.3 * spec.referenceAreaM2 * (2 / Math.PI) / spec.heatshieldMassKg
+    : spec.chute.areaM2 * spec.chute.cd / spec.backshellMassKg
   const { positionEnu: r, velocityEnu: v } = body
   const ground = terrain.heightAt(r.x, r.y)
   const next = stepSkipOrbit({ r, v }, dt, (p, u) => {
@@ -65,6 +68,6 @@ export function marsBackshellSeparation(body: MarsDebrisBody, lander: MarsPose, 
   const inWake = relative.z > 0 && lateral < 8
   return {
     minSeparationM, warning: inWake && t - body.releasedAtS >= 3,
-    collision: (minSeparationM !== undefined && range < 8) || (inWake && t - body.releasedAtS >= 7),
+    collision: minSeparationM !== undefined && range < 8,
   }
 }

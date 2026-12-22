@@ -36,16 +36,28 @@ it.each(['TW1_FULL_EDL', 'TW1_ORBIT_SEP'] as const)('%s 回推后在同一 125 k
   expect(V.distance(next.positionEnu, stepMarsCoast(pose, 0.05).positionEnu)).toBeLessThan(1e-4)
 })
 
-it('末段切片起点为 18.5 km、Ma 2.95；倾侧控制升力方向，展翼后不再产生侧向力', () => {
+it('末段切片从完整轨迹的展翼前状态开始，倾侧控制升力方向，展翼后不再产生侧向力', () => {
   const config = defaultMarsConfig({ profile: 'TW1_CHUTE_TO_LAND' })
   const pose = marsInitialEntry(config)
   const data = marsFlightData(pose, config)
-  expect(data.altitudeAglM).toBeCloseTo(18_500, 2)
-  expect(data.mach).toBeCloseTo(2.95, 6)
+  expect(data.altitudeAglM).toBeCloseTo(20_800, 2)
+  expect(data.mach).toBeCloseTo(3.41, 6)
   const fly = (bankDeg: number, trimWingDeploy: number) =>
     stepMarsEntry({ ...pose, massKg: 1285, bankDeg, trimWingDeploy, heatshieldAttached: true }, config, 0.05)
   expect(fly(90, 0).velocityEnu.y).toBeGreaterThan(fly(-90, 0).velocityEnu.y)
   expect(fly(90, 1)).toEqual(fly(-90, 1))
+})
+
+it('惯导累计气动力比力，不计自由落体加速度，对伞载突变可按 RK4 细分复核', () => {
+  const config = defaultMarsConfig({ profile: 'TW1_CHUTE_TO_LAND' })
+  const state = { ...marsInitialEntry(config), massKg: 1285, bankDeg: 0, trimWingDeploy: 1, heatshieldAttached: true }
+  const dt = .02
+  const full = stepMarsEntry(state, config, dt, 140)
+  const first = stepMarsEntry(state, config, dt / 2, 140)
+  const second = stepMarsEntry({ ...state, ...first }, config, dt / 2, 140)
+  expect(full.aeroDeltaVMps).toBeCloseTo(first.aeroDeltaVMps + second.aeroDeltaVMps, 8)
+  const coast = stepMarsCoast(state, dt)
+  expect(full.aeroDeltaVMps).toBeCloseTo(V.distance(full.velocityEnu, coast.velocityEnu), 5)
 })
 
 it('垂降开伞过渡保留稳定横向参考且无 180° 航向翻转', () => {

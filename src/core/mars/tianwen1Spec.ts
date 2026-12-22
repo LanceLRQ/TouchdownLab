@@ -1,5 +1,5 @@
 import type { GeodeticSite } from '@/types'
-import { clamp } from '@/core/math'
+import { clamp, lerp, smoothstep } from '@/core/math'
 import type { MarsProfileId, MarsSimConfig, MarsTerrainPreset } from './types'
 
 export const UTOPIA_LZ = {
@@ -16,15 +16,17 @@ export const TIANWEN1_SPEC = {
   entryMassKg: dryMassKg + propellantKg + heatshieldMassKg + backshellMassKg,
   heatshieldMassKg, backshellMassKg, dryMassKg, landerDryMassKg, roverMassKg, propellantKg,
   diameterM, halfConeDeg: 70, noseRadiusM: 0.85, referenceAreaM2: Math.PI * diameterM ** 2 / 4,
-  trimAoaDeg: -10, hypersonicLD: 0.135, hypersonicCd: 1.48, deployedCd: 1.56,
+  trimAoaDeg: -10, hypersonicLD: 0.15, hypersonicCd: 1.48, deployedCd: 1.56, supersonicCdRise: 0.53,
   trimWingDurationS: 2.5, trimWingAngleDeg: 35, maxRollRateDegS: 22, maxRollAccelDegS2: 18,
   maxG: 15, maxHeatLoadJpm2: 100e6,
   chute: {
     type: 'SAWTOOTH_DGB', areaM2: 200, diameterM: 15.96, lines: 48, riserM: 28, lengthM: 34,
-    mortarSpeedMps: 35, cd: 0.56, inflationS: 3.2, openingLoadFactor: 1.35,
+    // 充满时刻含拉直时间。瞬态开伞力系数按实飞峰值反标，与稳降 Cd 分开。
+    mortarSpeedMps: 35, cd: 0.51, inflationS: 1.49, openingLoadFactor: 2.28,
+    minDeployEllipsoidM: 4000, minDeployMach: 1.4, deployMach: 1.8,
     maxMach: 1.98, maxQPa: 480, maxAoaDeg: 3.5,
   },
-  mainEngine: { minN: 1500, maxN: 7500, ispS: 308 },
+  mainEngine: { minN: 1500, throttleMaxN: 5000, maxN: 7500, ispS: 308 },
   inertiaKgM2: { x: 780, y: 780, z: 960 },
   legCount: 4, footpadRadiusM: 2.35, legStrokeM: 0.30, legHeightM: 1.25,
   rover: {
@@ -33,6 +35,25 @@ export const TIANWEN1_SPEC = {
     deckHeightM: 0.65, rampStartM: 0.92, rampEndM: 5,
   },
 } as const
+
+/** 展腿几何由接触模型和三维机构共用，锁定后才计入足垫压缩。 */
+export function marsFootpadGeometry(deploy: number) {
+  return {
+    radiusM: lerp(1.26, TIANWEN1_SPEC.footpadRadiusM, smoothstep(.25, 1, deploy)),
+    heightM: lerp(.394, TIANWEN1_SPEC.legHeightM, smoothstep(0, .85, deploy)),
+  }
+}
+
+/** 稳态等效伞阻力。低速段按稳降速度拟合，瞬态充气和喘振另计。 */
+export function marsChuteCd(mach: number) {
+  return lerp(TIANWEN1_SPEC.chute.cd, 0.70, smoothstep(0.25, 0.29, mach)) - 0.15 * smoothstep(1.5, 2, mach)
+}
+
+/** 首次过充气后伞衣的阻尼喘振。力和投影半径共用相位，幅值分别标定。 */
+export function marsChuteBreathing(elapsedS: number, inflation: number) {
+  const age = elapsedS - TIANWEN1_SPEC.chute.inflationS
+  return age < 0 ? inflation ** 2 : Math.exp(-5 * age) * Math.cos(11 * age)
+}
 
 export const MARS_PROFILES = [
   'TW1_ORBIT_SEP', 'TW1_FULL_EDL', 'TW1_CHUTE_TO_LAND', 'TW1_HOVER_HDA',
@@ -48,8 +69,8 @@ export function defaultMarsConfig(overrides: Partial<MarsSimConfig> = {}): MarsS
   return {
     profile, terrainPreset: 'NOMINAL_UTOPIA', seed: 20210515, strategy: 'SAFETY_MARGIN',
     entryFpaOffsetDeg: 0, manualEdlGates: false, manualSitePick: false, ...overrides,
-    // 完整标称轨迹下降至 200 m 时余量约 209.5 kg。
-    initialPropellantKg: clamp(overrides.initialPropellantKg ?? (profile === 'TW1_HOVER_HDA' ? 209.5 : propellantKg), 0, propellantKg),
+    // 悬停切片继承完整标称轨迹下降至 200 m 时的推进剂余量。
+    initialPropellantKg: clamp(overrides.initialPropellantKg ?? (profile === 'TW1_HOVER_HDA' ? 185.5 : propellantKg), 0, propellantKg),
     timeScale: clamp(overrides.timeScale ?? 1, 0.25, 64),
     densityScale: clamp(overrides.densityScale ?? 1, 0.75, 1.25),
     windSpeedMps: clamp(overrides.windSpeedMps ?? (storm ? 20 : 5), 0, 28),

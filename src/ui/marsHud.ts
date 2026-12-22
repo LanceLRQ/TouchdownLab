@@ -1,6 +1,7 @@
 import { createKeybindings, type KeyboardAction, type KeybindingStore } from '@/app/keybindings'
 import { defaultMarsConfig } from '@/core/mars/tianwen1Spec'
-import type { MarsEdlPhase, MarsEstimatedSchedule, MarsManualAvoidanceDir, MarsRenderFrame, MarsSimConfig } from '@/core/mars/types'
+import { MARS_IGNITION_DELAY_S, MARS_LEG_DELAY_S, MARS_LEG_DURATION_S, type MarsEdlPhase,
+  type MarsEstimatedSchedule, type MarsManualAvoidanceDir, type MarsRenderFrame, type MarsSimConfig } from '@/core/mars/types'
 import { bi, onLocaleChange, type BilingualText } from '@/i18n'
 import type { MarsCameraMode, MarsInsetMode } from '@/render/mars/marsCameras'
 import type { TimelineAlarm } from '@/sim/alarmClock'
@@ -38,24 +39,27 @@ import './marsHud.css'
 
 export const MARS_SPEEDS: readonly number[] = [.25, .5, 1, 2, 4, 8, 16, 32, 64]
 export const MARS_MILESTONES = [
-  ['SEPARATION', ['器舱分离', 'Separation'], 'separationS'],
-  ['AVOIDANCE_BURN', ['抬轨规避', 'Avoidance'], 'avoidanceBurnS'],
-  ['ENTRY_INTERFACE', ['125 km EI', '125 km EI'], 'entryInterfaceS'],
-  ['TRIM_WING_DEPLOY', ['配平翼', 'Trim wing'], 'trimWingS'],
-  ['PARACHUTE_DESCENT', ['开伞', 'Chute'], 'chuteS'],
-  ['HEATSHIELD_JETTISON', ['抛大底', 'Shield off'], 'heatshieldS'],
-  ['POWERED_DESCENT', ['抛背罩点火', 'Ignition'], 'backshellS'],
-  ['COARSE_AVOIDANCE', ['光学避障', 'Optical'], 'coarseScanS'],
-  ['HOVER_HDA', ['悬停避障', 'Hover HDA'], 'hoverScanS'],
-  ['SAFE_TOUCHDOWN', ['着陆', 'Touchdown'], 'touchdownS'],
-  ['ROVER_EGRESS', ['祝融号驶离', 'Egress'], 'egressS'],
+  ['ORBITER_SEPARATION', ['器舱分离', 'Separation']],
+  ['AVOIDANCE_BURN', ['抬轨规避', 'Avoidance']],
+  ['ENTRY_INTERFACE', ['125 km EI', '125 km EI']],
+  ['TRIM_WING_DEPLOY', ['配平翼', 'Trim wing']],
+  ['PARACHUTE_DESCENT', ['开伞', 'Chute']],
+  ['HEATSHIELD_JETTISON', ['抛大底', 'Shield off']],
+  ['LEGS_DEPLOY', ['展腿', 'Leg deploy']],
+  ['LEGS_LOCKED', ['着陆腿锁定', 'Leg lock']],
+  ['POWERED_DESCENT', ['抛背罩', 'Backshell off']],
+  ['ENGINE_IGNITION', ['主机点火', 'Ignition']],
+  ['COARSE_AVOIDANCE', ['光学避障', 'Optical']],
+  ['HOVER_HDA', ['悬停避障', 'Hover HDA']],
+  ['SAFE_TOUCHDOWN', ['着陆', 'Touchdown']],
+  ['ROVER_EGRESS', ['祝融号驶离', 'Egress']],
 ] as const
 
 const PHASES: Record<MarsEdlPhase, BilingualText> = {
   ORBIT_APPROACH: ['停泊轨道接近', 'Orbital approach'], ORBITER_SEPARATION: ['器舱分离', 'Separation'],
   ENTRY_COAST: ['进入前滑行', 'Entry coast'], HYPERSONIC_ENTRY: ['高超声速进入', 'Hypersonic entry'],
   TRIM_WING_DEPLOY: ['配平翼展开', 'Trim wing'], PARACHUTE_DESCENT: ['超声速开伞', 'Chute descent'],
-  HEATSHIELD_JETTISON: ['抛大底展腿', 'Shield jettison'], POWERED_DESCENT: ['动力下降', 'Powered descent'],
+  HEATSHIELD_JETTISON: ['抛大底', 'Shield jettison'], POWERED_DESCENT: ['动力下降', 'Powered descent'],
   BACKSHELL_AVOIDANCE: ['背罩规避', 'Shell avoidance'], COARSE_AVOIDANCE: ['光学粗避障', 'Optical HDA'],
   HOVER_HDA: ['悬停精避障', 'Hover HDA'], FINAL_DESCENT: ['末段缓降', 'Final descent'],
   TOUCHDOWN: ['触地', 'Touchdown'], ROVER_EGRESS: ['祝融号驶离', 'Zhurong egress'], FAILED: ['任务失败', 'Failed'],
@@ -117,29 +121,47 @@ export interface MarsHudState {
   rate: number
   warp: AutoWarpSnapshot
   alarms: readonly TimelineAlarm[]
+  alarmCode?: keyof MarsEstimatedSchedule
   alert?: BilingualText
   quality: 'high' | 'balanced'
   camera: MarsCameraMode
   insetMode: MarsInsetMode | Exclude<MarsCameraMode, 'ONBOARD'>
-  schedule?: MarsEstimatedSchedule
+  schedule: MarsEstimatedSchedule
 }
 
 const stages = Object.keys(PHASES).filter(phase => phase !== 'FAILED')
 const logLabel = ['制导与决策日志', 'Guidance & decision log'] as const
+const NAVIGATION: Record<MarsRenderFrame['navigationMode'], BilingualText> = {
+  INS: ['惯导', 'INS'], RADAR_INS: ['雷达辅助惯导', 'Radar + INS'], TERMINAL_INS: ['末段纯惯导', 'Terminal INS'],
+}
 
-function marsTimeline({ flight, frame, schedule = flight.estimatedSchedule }: MarsHudState) {
+function marsTimeline({ flight, frame, schedule }: MarsHudState) {
   const nodes: BroadcastEvent[] = []
-  for (const [phase, label, key] of MARS_MILESTONES) {
-    const code = phase === 'SEPARATION' ? 'ORBITER_SEPARATION' : phase
+  let pending: BilingualText | undefined
+  const shield = frame.heatshieldDebris?.releasedAtS, shell = frame.backshellDebris?.releasedAtS
+  for (const [code, label] of MARS_MILESTONES) {
+    const phase = code === 'ORBITER_SEPARATION' ? 'SEPARATION' : code
     const event = flight.events.find(e => e.code === code)
     if (event) nodes.push({ phase, label, t: event.t, actual: true })
     else if (frame.phase !== 'FAILED') {
-      const estimate = key === 'egressS' ? (frame.phase === 'TOUCHDOWN' ? frame.phaseStartedAtS : schedule.touchdownS) + 2 : schedule[key]
-      if (estimate !== undefined) nodes.push({ phase, label, t: Math.max(frame.t, estimate), actual: false })
+      let estimate = schedule[code]
+      if (code === 'ROVER_EGRESS' && frame.phase === 'TOUCHDOWN') estimate = frame.phaseStartedAtS + 2
+      if (code === 'LEGS_DEPLOY' || code === 'LEGS_LOCKED') {
+        if (shield !== undefined) estimate = shield + MARS_LEG_DELAY_S + (code === 'LEGS_LOCKED' ? MARS_LEG_DURATION_S : 0)
+        else if (schedule.HEATSHIELD_JETTISON !== undefined && schedule.HEATSHIELD_JETTISON <= frame.t) continue
+      }
+      if (code === 'ENGINE_IGNITION') {
+        if (shell !== undefined) estimate = shell + MARS_IGNITION_DELAY_S
+        else if (schedule.POWERED_DESCENT !== undefined && schedule.POWERED_DESCENT <= frame.t) continue
+      }
+      if (estimate === undefined) continue
+      pending ??= label
+      // 手动等待时，已过期的预估不能挤在当前时刻。实际事件发生或回拨后再恢复。
+      if (estimate > frame.t) nodes.push({ phase, label, t: estimate, actual: false })
     }
   }
   if (frame.phase === 'FAILED') nodes.push({ phase: 'FAILED', label: MARS_RESULTS[frame.outcome!], t: frame.t, actual: true })
-  return nodes
+  return { nodes: nodes.sort((a, b) => a.t - b.t), pending }
 }
 
 function createGuidance(parent: HTMLElement, openLog: (trigger: HTMLElement) => void) {
@@ -255,7 +277,8 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
     decisionCount = decisions.length
     log.body.prepend(...entries.map(d => {
       const row = el('div', 'skip-decision')
-      row.append(el('strong', '', clockText(d.t) + ' · ' + bi(...PHASES[d.phase])))
+      const name = 'code' in d && MARS_MILESTONES.find(([code]) => code === d.code)
+      row.append(el('strong', '', clockText(d.t) + ' · ' + bi(...(name ? name[1] : PHASES[d.phase]))))
       if ('code' in d) row.append(el('span', '', d.code + ' · ' + numberText(d.altitudeAglM, 1) + ' m · Ma ' + numberText(d.mach, 2)))
       else row.append(el('span', '', 'σ* ' + numberText(d.bankCmdDeg, 1) + '° · ΔR ' + numberText(d.predictedRangeErrorM, 1) +
         ' m · ' + d.iterations + bi(' 次迭代', ' iterations') + (d.reversalActive ? bi(' · S 反转', ' · S reversal') : '')))
@@ -402,7 +425,9 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
     [reading(pose, ['壁面温度', 'Wall temp'], 'K'), 'wallTempK'],
     [reading(pose, ['开伞载荷', 'Chute load'], 'N'), 'openingLoadN'],
     [reading(pose, ['喷管净空', 'Clearance'], 'm'), 'nozzleClearanceM'],
+    [reading(pose, ['进入段姿控耗剂', 'Entry RCS fuel'], 'kg'), 'entryRcsUsedKg'],
   ] as const
+  const navigation = reading(pose, ['导航方式', 'Navigation'], '')
   panes[0].append(pose)
   const updateNpc = createGuidance(panes[1], openLog)
   const charts = createMarsCharts()
@@ -520,9 +545,16 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
 
   function refresh() {
     if (!state) return
-    const { frame: f, flight, paused, rate, alarms, alert, warp, camera } = state
+    const { frame: f, flight, paused, rate, alarms, alert, alarmCode, warp, camera } = state
     const failed = f.phase === 'FAILED', waiting = f.manualSite.status === 'AWAITING'
-    const phaseLabel = f.phase === 'ROVER_EGRESS' ? ROVER[f.rover.phase] : PHASES[f.phase]
+    let phaseLabel = f.phase === 'ROVER_EGRESS' ? ROVER[f.rover.phase] : PHASES[f.phase]
+    if (f.phase === 'HEATSHIELD_JETTISON') {
+      if (f.legDeployRatio === 1) phaseLabel = ['伞降 · 着陆腿锁定', 'Chute · legs locked']
+      else if (flight.events.some(e => e.code === 'LEGS_DEPLOY')) phaseLabel = ['着陆腿展开中', 'Deploying legs']
+      else phaseLabel = ['抛大底 · 等待展腿', 'Shield off · legs stowed']
+    } else if (f.phase === 'POWERED_DESCENT' && f.backshellDebris && f.engineIgnitionS === undefined) {
+      phaseLabel = ['抛背罩 · 等待点火', 'Backshell off · coasting']
+    }
     const phaseText = bi(...phaseLabel)
     setText(phase, phaseText)
     phase.dataset.phase = f.phase
@@ -531,14 +563,21 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
     setText(fpsLabel, Math.round(state.fps) + ' FPS')
     live.dataset.paused = String(failed || paused)
     relay.dataset.blackout = String(f.blackout)
-    setText(relay, f.blackout ? bi('等离子体黑障 · 自主导航', 'Plasma blackout · INS') :
+    relay.dataset.plasma = String(f.plasmaActive)
+    setText(relay, f.blackout ? bi('中继中断 · 自主导航', 'Relay lost · Auto navigation') :
+      f.plasmaActive ? bi('等离子体 · 中继正常', 'Plasma · Relay online') :
       bi('环绕器中继 · 17.8 分钟', 'Orbiter relay · 17.8 min') + (f.outcome ? '' :
         f.manualGates.enabled && f.backshellAttached ? bi(' · 手动闸门', ' · Manual gates') : bi(' · 自主 EDL', ' · Auto EDL')))
     playback.element.inert = waiting
     playback.update(MARS_SPEEDS, rate, paused, failed, warp)
-    if (f.t < 15 && !failed) toast.update(alert ?? ['入场观察 · 15 s · 1×', 'Observation · 15 s · 1×'])
+    const { nodes, pending } = marsTimeline(state)
+    // 预演闹钟只负责提前减速。手动倍速也要等实际事件，且不能跳过尚未执行的闸门。
+    const reached = alarmCode && flight.events.find(event => event.code === alarmCode)
+    if (alarmCode && !reached && pending && !waiting && !f.outcome) toast.update(['等待' + pending[0], 'Awaiting ' + pending[1]])
+    else if (reached && (nodes.some(n => n.actual && n.t > reached.t) || warp.observedAlarm && !warp.holdRemainingS)) toast.update()
+    else if (f.t < 15 && !failed) toast.update(alert ?? ['入场观察 · 15 s · 1×', 'Observation · 15 s · 1×'])
     else toast.update(f.outcome ? '' : alert, f.outcome || waiting ? undefined : warp)
-    if (!strip.hidden) arc.update(f.t, phaseText, marsTimeline(state))
+    if (!strip.hidden) arc.update(f.t, phaseText, nodes)
     instruments.update(f, phaseText)
     if (!control.element.hidden) control.update(f.t, phaseLabel, paused, failed || waiting)
     if (!guidance.hidden) updateGuidance(state)
@@ -594,6 +633,7 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
     if (drawer.hidden) return
     if (tab === 0) {
       for (const [cell, key] of readings) setText(cell.value, numberText(f[key], 2))
+      setText(navigation.value, bi(...NAVIGATION[f.navigationMode]))
     } else if (tab === 1) updateNpc(state)
     else if (tab === 2) charts.update(flight.telemetry)
     else alarmPanel.update(alarms, f.t, warp)
@@ -620,13 +660,19 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
   }, { signal })
   singlePanel?.addEventListener?.('change', renderVisibility, { signal })
   compact?.addEventListener?.('change', renderVisibility, { signal })
+  const insets = { top: 0, bottom: 0 }
   const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(entries => {
     for (const { target } of entries) {
       if (target === footer) element.style.setProperty('--footer-h', footer.offsetHeight + 'px')
       else if (target === result) element.style.setProperty('--skip-result-h', result.offsetHeight + 'px')
     }
+    insets.top = header.offsetHeight + gameplay.gates.offsetHeight
+    // 给节点提示预留固定空间，避免提示出现或消失时镜头跳动。
+    insets.bottom = footer.offsetHeight + (toast.element.hidden ? 0 : 56)
     if (!result.hidden) fitResultViewport()
   })
+  resize?.observe(header)
+  resize?.observe(gameplay.gates)
   resize?.observe(footer)
   resize?.observe(result)
   resize?.observe(drawer)
@@ -640,6 +686,7 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
   selectCamera(0)
   renderVisibility()
   return { element, closeTransient, confirmReset, cameraInset, gameplay,
+    get insets() { return visibility.clean ? undefined : insets },
     update(next: MarsHudState) {
       if (next.flight !== state?.flight || next.frame.t < state.frame.t) log.body.replaceChildren()
       const finished = next.frame.outcome && !state?.frame.outcome

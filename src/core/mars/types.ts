@@ -2,6 +2,11 @@ import type { Quat, Vec3 } from '@/types'
 import type { MarsCandidate, MarsCoarseMap, MarsHazardMap, MarsManualSiteAssessment, MarsObstacle } from './hazardTypes'
 export type * from './hazardTypes'
 
+export const MARS_LEG_DELAY_S = 10
+export const MARS_LEG_DURATION_S = 4 // 展开耗时为动画估计值
+export const MARS_IGNITION_DELAY_S = 1
+export type MarsNavigationMode = 'INS' | 'RADAR_INS' | 'TERMINAL_INS'
+
 export type MarsProfileId = 'TW1_ORBIT_SEP' | 'TW1_FULL_EDL' | 'TW1_CHUTE_TO_LAND' | 'TW1_HOVER_HDA'
 export type MarsTerrainPreset = 'NOMINAL_UTOPIA' | 'BOULDER_FIELD' | 'CRATER_RIM' | 'DUNE_SLOPE' | 'DUST_STORM' | 'FLAT_CALIBRATION'
 export type MarsHdaStrategy = 'SAFETY_MARGIN' | 'MINIMUM_FUEL' | 'FOOTPAD_AWARE' | 'CONSERVATIVE_CENTER'
@@ -108,11 +113,18 @@ export interface MarsLanderState extends MarsPose {
   attitudeEnu: Quat
   omegaBody: Vec3
   propellantKg: number
+  legDeployRatio: number
   legStrokes: number[]
   legPlasticM: number[]
   nozzleClearanceM: number
   thrustN: number
   rcsTorqueBody: Vec3
+  rcsDuty?: readonly number[]
+  engineIgnitionS?: number
+  engineCutoffS?: number
+  engineCutoffThrottle?: number
+  contactForceN?: number
+  contactCount?: number
   touchdown?: { t: number; verticalSpeedMps: number; horizontalSpeedMps: number; tiltDeg: number }
 }
 
@@ -125,17 +137,22 @@ export interface MarsState extends MarsLanderState {
   bankDeg: number
   bankRateDegS: number
   bankCmdDeg: number
+  entryRcsUsedKg: number
+  navigationMode: MarsNavigationMode
+  navPositionErrorM: Vec3
+  navVelocityErrorMps: Vec3
   heatLoadJpm2: number
   charProgress: number
   trimWingDeploy: number
   chuteInflation: number
   chuteAttached: boolean
   chuteSwingRad: number
+  chuteSwingRateRadS: number
+  chuteDeltaVMps: number
   mortarCapEjected: boolean
   chuteTimeS?: number
   heatshieldAttached: boolean
   backshellAttached: boolean
-  legDeployRatio: number
   orbiter?: MarsOrbiterState
   heatshieldDebris?: MarsDebrisBody
   backshellDebris?: MarsDebrisBody
@@ -173,6 +190,10 @@ export interface MarsTelemetrySample extends MarsPredictedProfilePoint, MarsPose
   heatLoadJpm2: number
   charProgress: number
   blackout: boolean
+  plasmaActive: boolean
+  navigationMode: MarsNavigationMode
+  legDeployRatio: number
+  entryRcsUsedKg: number
   airSpeedMps: number
   mach: number
   dynamicPressurePa: number
@@ -195,6 +216,7 @@ export interface MarsFlightEvent {
   t: number
   phase: MarsEdlPhase
   code: MarsEdlPhase | MarsOutcome | 'AVOIDANCE_BURN' | 'ENTRY_INTERFACE' | 'BLACKOUT_START' | 'BLACKOUT_END'
+    | 'LEGS_DEPLOY' | 'LEGS_LOCKED' | 'ENGINE_IGNITION' | 'PLASMA_START' | 'PLASMA_END'
     | 'BANK_REVERSAL' | 'HEATSHIELD_IMPACT' | 'BACKSHELL_IMPACT' | 'HOVER_DECISION' | 'ENGINE_CUTOFF'
     | 'MANUAL_SITE_SELECTED' | 'AI_SITE_SELECTED' | MarsRoverPhase
   altitudeAglM: number
@@ -213,19 +235,9 @@ export interface MarsRenderFrame extends MarsState, MarsTelemetrySample {
   profile: MarsProfileId
   airflowDirectionEnu: Vec3
   windEnu: Vec3
+  densityKgM3?: number
   dustOpacity: number
   predictedProfile: readonly MarsPredictedProfilePoint[]
   extrema: MarsExtrema
 }
-export interface MarsEstimatedSchedule {
-  separationS?: number
-  avoidanceBurnS?: number
-  entryInterfaceS?: number
-  trimWingS?: number
-  chuteS?: number
-  heatshieldS?: number
-  backshellS?: number
-  coarseScanS?: number
-  hoverScanS: number
-  touchdownS: number
-}
+export type MarsEstimatedSchedule = Partial<Record<MarsFlightEvent['code'], number>>

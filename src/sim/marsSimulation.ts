@@ -1,9 +1,12 @@
 import type { Vec3 } from '@/types'
 import { G0 } from '@/core/constants'
 import { clamp, DEG, Q, RAD, smoothstep, V } from '@/core/math'
-import { defaultMarsConfig, MarsTerrainField, TIANWEN1_SPEC as spec } from '@/core/mars'
+import {
+  defaultMarsConfig, MarsTerrainField, TIANWEN1_SPEC as spec, MARS_LEG_DELAY_S, MARS_LEG_DURATION_S, MARS_IGNITION_DELAY_S,
+} from '@/core/mars'
+import { marsRcsOutput } from '@/core/mars/tianwen1Rcs'
 import type {
-  MarsCandidate, MarsDecisionEntry, MarsEdlPhase, MarsEstimatedSchedule, MarsExtrema, MarsFlightEvent,
+  MarsCandidate, MarsDecisionEntry, MarsEdlPhase, MarsExtrema, MarsFlightEvent,
   MarsManualAvoidanceDir, MarsNavigation, MarsOutcome, MarsRenderFrame, MarsRoverPhase, MarsSimConfig,
   MarsSiteRunMetrics, MarsState, MarsTelemetrySample,
 } from '@/core/mars'
@@ -14,7 +17,7 @@ import {
 import {
   integrateMarsHeating, marsAeroCoefficients, marsBackshellSeparation, marsChute, marsChuteFailure,
   marsEntryAttitude, marsFlightData, marsInitialEntry, marsLandingOutcome, predictMarsImpact, releaseMarsDebris,
-  stepMarsCoast, stepMarsDebris, stepMarsEntry, stepMarsLander, stepMarsOrbiter,
+  stepMarsChuteSwing, stepMarsCoast, stepMarsDebris, stepMarsEntry, stepMarsLander, stepMarsOrbiter,
 } from '@/physics/mars'
 
 const UP = V.create(0, 0, 1)
@@ -40,19 +43,6 @@ function metrics(s: MarsState): MarsSiteRunMetrics {
     propellantRemainingKg: s.propellantKg, touchdownVerticalMps: s.touchdown?.verticalSpeedMps }
 }
 
-function schedule(profile: MarsSimConfig['profile'], entryTimeS: number): MarsEstimatedSchedule {
-  if (profile === 'TW1_HOVER_HDA') return { hoverScanS: 15, touchdownS: 54 }
-  const terminal = profile === 'TW1_CHUTE_TO_LAND'
-  const chuteS = terminal ? 41 : entryTimeS + 264
-  const backshellS = chuteS + (terminal ? 140 : 136)
-  return {
-    ...(profile === 'TW1_ORBIT_SEP' && { separationS: 15, avoidanceBurnS: 45 }),
-    entryInterfaceS: terminal ? undefined : entryTimeS,
-    trimWingS: terminal ? 15 : entryTimeS + 227, chuteS, heatshieldS: chuteS + 23,
-    backshellS, coarseScanS: backshellS + 9, hoverScanS: backshellS + 34, touchdownS: backshellS + 72,
-  }
-}
-
 export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   const config = defaultMarsConfig(input)
   const terrain = new MarsTerrainField(config)
@@ -60,15 +50,17 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   const initial = hover ? { positionEnu: V.create(0, 0, terrain.heightAt(0, 0) + 200),
     velocityEnu: V.create(0, 0, -9.5), entryTimeS: 0 } : marsInitialEntry(config)
   const { positionEnu, velocityEnu, entryTimeS } = initial
-  // 短剖面继承标称进入段在 18.5 km 处已积累的热载荷，峰值统计只覆盖本次飞行。
-  const heatLoadJpm2 = config.profile === 'TW1_CHUTE_TO_LAND' ? 38.1e6 : 0
+  // 短剖面继承标称进入段在展翼前已积累的热载荷，峰值统计只覆盖本次飞行。
+  const heatLoadJpm2 = config.profile === 'TW1_CHUTE_TO_LAND' ? 38.36e6 : 0
   let flow = marsFlightData(initial, config)
   const attitudeEnu = hover ? Q.identity() : marsEntryAttitude(flow, 0, 0)
   let s: MarsState = {
     t: 0, phase: orbit ? 'ORBIT_APPROACH' : hover ? 'POWERED_DESCENT' : entryTimeS ? 'ENTRY_COAST' : 'HYPERSONIC_ENTRY',
     phaseStartedAtS: 0, positionEnu, velocityEnu, attitudeEnu,
     omegaBody: V.zero(), bankDeg: 0, bankCmdDeg: 0, bankRateDegS: 0, rcsTorqueBody: V.zero(),
-    propellantKg: config.initialPropellantKg, thrustN: 0,
+    propellantKg: config.initialPropellantKg, thrustN: 0, entryRcsUsedKg: 0, rcsDuty: [],
+    navigationMode: hover ? 'RADAR_INS' : 'INS', navPositionErrorM: V.zero(), navVelocityErrorMps: V.zero(),
+    chuteSwingRateRadS: 0, chuteDeltaVMps: 0,
     massKg: (hover ? spec.dryMassKg : spec.entryMassKg - spec.propellantKg) + config.initialPropellantKg,
     heatLoadJpm2, charProgress: heatLoadJpm2 / spec.maxHeatLoadJpm2, trimWingDeploy: hover ? 1 : 0, heatshieldAttached: !hover,
     backshellAttached: !hover, chuteAttached: false, mortarCapEjected: hover, chuteInflation: 0, chuteSwingRad: 0,
@@ -94,8 +86,21 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   const height = (p: Vec3) => p.z - terrain.heightAt(p.x, p.y)
   const altitude = () => s.backshellAttached ? flow.altitudeAglM : height(s.positionEnu)
   const aoa = () => s.heatshieldAttached ? marsAeroCoefficients(flow.mach, s.trimWingDeploy).aoaDeg : 0
-  const nav = (): MarsNavigation => ({ t: s.t, position: s.positionEnu, velocity: s.velocityEnu,
-    propellantKg: s.propellantKg, altitudeM: altitude() })
+  const nav = (): MarsNavigation => ({ t: s.t, position: V.add(s.positionEnu, s.navPositionErrorM),
+    velocity: V.add(s.velocityEnu, s.navVelocityErrorMps), propellantKg: s.propellantKg, altitudeM: altitude() + s.navPositionErrorM.z })
+
+  // 误差状态积分：IMU 零偏导致漂移。抛大底后用测距、测速修正，缓降时避开羽流干扰。
+  function navigate(state: MarsState, dt: number) {
+    const bias = V.create(.00012, -.00016, .00024)
+    state.navVelocityErrorMps = V.add(state.navVelocityErrorMps, V.scale(bias, dt))
+    state.navPositionErrorM = V.add(state.navPositionErrorM, V.scale(state.navVelocityErrorMps, dt))
+    if (state.navigationMode !== 'RADAR_INS') return
+    const range = Math.max(0, state.positionEnu.z)
+    const noise = V.create(Math.sin(state.t * .61), Math.cos(state.t * .47), Math.sin(state.t * .97))
+    const gain = 1 - Math.exp(-dt / .45)
+    state.navPositionErrorM = V.lerp(state.navPositionErrorM, V.scale(noise, range * .0002), gain)
+    state.navVelocityErrorMps = V.lerp(state.navVelocityErrorMps, V.scale(noise, .004), gain)
+  }
 
   function snapshot() {
     // 车辙只追加，回拨时从当前轨迹截取前缀，避免每个快照都保留整条轨迹。
@@ -123,7 +128,8 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
       gLoad, heatFluxWpm2: flow.heatFluxWpm2, wallTempK: flow.wallTempK, heatLoadJpm2: s.heatLoadJpm2,
       charProgress: s.charProgress, blackout: flow.blackout, mach: flow.mach, dynamicPressurePa: flow.dynamicPressurePa,
       aoaDeg: aoa(), bankDeg: s.bankDeg, bankCmdDeg: s.bankCmdDeg, trimWingDeploy: s.trimWingDeploy,
-      chuteInflation: s.chuteInflation, openingLoadN,
+      chuteInflation: s.chuteInflation, openingLoadN, legDeployRatio: s.legDeployRatio, navigationMode: s.navigationMode,
+      entryRcsUsedKg: s.entryRcsUsedKg, plasmaActive: flow.plasmaActive,
     }
   }
   function event(code: MarsFlightEvent['code'], t = s.t, position = s.positionEnu) {
@@ -141,7 +147,10 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   }
   function updateEntryGuide() {
     const gates = s.phase === 'HYPERSONIC_ENTRY' ? s.manualGates : undefined
-    guide = guideMarsEntry({ ...flow, t: s.t }, config, guide?.memory, gates)
+    const estimate = marsFlightData({
+      positionEnu: V.add(s.positionEnu, s.navPositionErrorM), velocityEnu: V.add(s.velocityEnu, s.navVelocityErrorMps),
+    }, config)
+    guide = guideMarsEntry({ ...estimate, t: s.t }, config, guide?.memory, gates)
     s.bankCmdDeg = gates ? guide.bankCmdDeg : 0
     const { reversalActive, predictedRangeErrorM, iterations } = guide
     decisions.push({ t: s.t, phase: s.phase, bankCmdDeg: s.bankCmdDeg, reversalActive, predictedRangeErrorM, iterations })
@@ -149,7 +158,7 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   }
   function sequence() {
     const result = marsChuteSequence(flow.mach, flow.dynamicPressurePa, aoa(), altitude(),
-      s.chuteTimeS === undefined ? undefined : s.t - s.chuteTimeS)
+      s.chuteTimeS === undefined ? undefined : s.t - s.chuteTimeS, s.chuteDeltaVMps)
     const { machOk, qOk, aoaOk } = result
     Object.assign(s.manualGates, { machOk, qOk, aoaOk })
     return result
@@ -164,6 +173,9 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
     const failure = marsChuteFailure(flow.mach, flow.dynamicPressurePa, aoa())
     if (failure) return finish(failure)
     s.chuteAttached = true
+    s.rcsDuty = []
+    s.rcsTorqueBody = V.zero()
+    s.bankRateDegS = 0
     s.bankCmdDeg = 0
     transition('PARACHUTE_DESCENT')
   }
@@ -173,7 +185,9 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
     s.backshellDebris = { ...body, predictedImpactEnu: impact }
     s.backshellExclusion = { x: impact.x, y: impact.y, radiusM: 45 }
     s.chuteAttached = s.backshellAttached = false
-    s.chuteInflation = s.chuteSwingRad = openingLoadN = 0
+    s.chuteInflation = s.chuteSwingRad = s.chuteSwingRateRadS = openingLoadN = 0
+    s.rcsDuty = []
+    s.rcsTorqueBody = V.zero()
     s.massKg = spec.dryMassKg + s.propellantKg
     s.nozzleClearanceM = altitude() - 0.8
     avoidance = marsAvoidanceVelocity(s, flow.windEnu, s.backshellExclusion, s.manualGates.enabled ? s.manualGates.avoidanceDir : 'AUTO')
@@ -186,7 +200,15 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
     if (coast) {
       Object.assign(s, stepMarsCoast(s, dt))
     } else {
-      Object.assign(s, stepMarsEntryRcs(s, s.bankCmdDeg, dt))
+      navigate(s, dt)
+      if (!s.chuteAttached) {
+        const { totalN, ...roll } = stepMarsEntryRcs(s, s.bankCmdDeg, dt)
+        Object.assign(s, roll)
+        // 背罩气动段姿控剂已经计入进入质量，与着陆平台的推进剂分账。
+        const used = totalN * dt / (G0 * spec.mainEngine.ispS)
+        s.entryRcsUsedKg += used
+        s.massKg -= used
+      }
       s.omegaBody = V.create(0, 0, -s.bankRateDegS * DEG)
       if (s.phase === 'TRIM_WING_DEPLOY' || s.chuteAttached) {
         s.trimWingDeploy = Math.min(1, s.trimWingDeploy + dt / spec.trimWingDurationS)
@@ -198,6 +220,7 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
       s.positionEnu = next.positionEnu
       s.velocityEnu = next.velocityEnu
       gLoad = next.gLoad
+      if (s.chuteAttached) s.chuteDeltaVMps += next.aeroDeltaVMps
       if (!s.chuteAttached) extrema.peakAeroG = Math.max(extrema.peakAeroG, gLoad)
       extrema.peakGLoad = Math.max(extrema.peakGLoad, gLoad)
       extrema.peakOpeningLoadN = Math.max(extrema.peakOpeningLoadN, openingLoadN)
@@ -207,16 +230,18 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
     if (s.heatshieldAttached && !coast) {
       Object.assign(s, integrateMarsHeating(s.heatLoadJpm2, previous.heatFluxWpm2, flow.heatFluxWpm2, dt))
       extrema.peakHeatFluxWpm2 = Math.max(extrema.peakHeatFluxWpm2, flow.heatFluxWpm2)
+      if (flow.plasmaActive !== previous.plasmaActive) event(flow.plasmaActive ? 'PLASMA_START' : 'PLASMA_END')
       if (flow.blackout !== previous.blackout) event(flow.blackout ? 'BLACKOUT_START' : 'BLACKOUT_END')
     }
     const elapsed = s.chuteTimeS === undefined ? undefined : t - s.chuteTimeS
     const cross = V.cross(flow.airflowDirectionEnu, flow.upEnu)
     if (V.lengthSq(cross) > 0.04) descentRight = V.normalize(cross)
-    s.chuteSwingRad = elapsed === undefined ? 0 : 0.14 * Math.sin(1.4 * elapsed) * Math.exp(-elapsed / 14)
-    if (elapsed !== undefined && elapsed >= 8) {
-      s.omegaBody = V.create(0, 0.196 * Math.cos(1.4 * elapsed) * Math.exp(-elapsed / 14) - s.chuteSwingRad / 14)
+    if (elapsed !== undefined) {
+      Object.assign(s, stepMarsChuteSwing(s.chuteSwingRad, s.chuteSwingRateRadS, openingLoadN / s.massKg,
+        previous.airflowDirectionEnu, previous.upEnu, descentRight, dt))
+      if (elapsed >= 8) s.omegaBody = V.create(0, s.chuteSwingRateRadS, 0)
     }
-    s.attitudeEnu = marsEntryAttitude(flow, s.bankDeg, s.trimWingDeploy, elapsed, descentRight)
+    s.attitudeEnu = marsEntryAttitude(flow, s.bankDeg, s.trimWingDeploy, elapsed, descentRight, s.chuteSwingRad)
     if (coast) {
       if (orbit && t === 15) transition('ORBITER_SEPARATION')
       if (orbit && t === 45) transition('ENTRY_COAST', 'AVOIDANCE_BURN')
@@ -227,7 +252,7 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
     if (flow.altitudeAglM <= 0) return finish('HARD_LANDING')
     if (tick() % 50 === 0 && (s.phase === 'HYPERSONIC_ENTRY' || s.phase === 'TRIM_WING_DEPLOY')) updateEntryGuide()
     const seq = sequence()
-    const auto = !s.manualGates.enabled && t >= OBSERVE_S
+    const auto = !s.manualGates.enabled
     if (s.phase === 'HYPERSONIC_ENTRY' && auto && seq.deployTrimWing) trim()
     if (s.phase === 'TRIM_WING_DEPLOY' && auto && seq.deployChute) deployChute()
     if (s.phase === 'PARACHUTE_DESCENT' && seq.jettisonHeatshield) {
@@ -236,6 +261,7 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
       // 雷达开机时已错过正常点火高度，改在乌托邦预定瞄准点上空重新建立 800 m 光学进近。
       s.recoveringApproach = seq.separateBackshell
       s.heatshieldAttached = false
+      s.navigationMode = 'RADAR_INS'
       s.massKg -= spec.heatshieldMassKg
       transition('HEATSHIELD_JETTISON')
     }
@@ -245,7 +271,12 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   }
 
   function updateDebris(t: number, dt: number) {
-    if (s.heatshieldDebris && s.legDeployRatio < 1) s.legDeployRatio = smoothstep(0, 4, t - s.heatshieldDebris.releasedAtS)
+    if (s.heatshieldDebris && s.legDeployRatio < 1) {
+      const age = Math.round((t - s.heatshieldDebris.releasedAtS - MARS_LEG_DELAY_S) * 100) / 100
+      if (age >= 0 && age < dt) event('LEGS_DEPLOY')
+      s.legDeployRatio = smoothstep(0, MARS_LEG_DURATION_S, age)
+      if (s.legDeployRatio === 1) event('LEGS_LOCKED')
+    }
     if (s.heatshieldDebris && !s.heatshieldDebris.impactEnu && t > s.heatshieldDebris.releasedAtS) {
       const body = s.heatshieldDebris = stepMarsDebris(s.heatshieldDebris, config, terrain, t, dt)
       if (body.impactEnu) event('HEATSHIELD_IMPACT', body.impactTimeS, body.impactEnu)
@@ -267,20 +298,28 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
 
   // 人工与 AI 快算共用同一固定步、推力分配和触地判据，后者只写自己的状态。
   function poweredStep(state: MarsState, data: typeof flow, dt: number, t: number) {
-    const { target, coarseTarget, positionEnu: p, velocityEnu: v } = state
+    navigate(state, dt)
+    const { target, coarseTarget } = state
+    const p = V.add(state.positionEnu, state.navPositionErrorM)
+    const v = V.add(state.velocityEnu, state.navVelocityErrorMps)
     const mode = state.recoveringApproach ? 'RECOVER' : state.phase === 'FINAL_DESCENT' ? 'FINAL' : target ? 'TRANSLATE'
       : hover || state.phase === 'HOVER_HDA' ? 'HOVER' : 'APPROACH'
     const elapsed = t - (state.backshellDebris?.releasedAtS ?? 0)
-    const cmd = marsPoweredControl(state, {
-      altitudeM: height(p), target: target ?? coarseTarget ?? (hover || state.recoveringApproach ? V.zero() : V.add(p, V.scale(v, 5))),
-      mode, yawRad: target?.yawRad, avoidanceVelocityEnu: elapsed <= 7 ? avoidance : undefined,
-    })
+    const coasting = !!state.backshellDebris && elapsed < MARS_IGNITION_DELAY_S - 1e-8
+    const altitudeM = mode === 'FINAL' ? p.z - target!.z : height(state.positionEnu) + state.navPositionErrorM.z
+    const cmd = coasting ? { thrustN: 0, rcsTorqueBody: V.zero(), rcsDuty: [] } : marsPoweredControl(
+      { ...state, positionEnu: p, velocityEnu: v }, {
+        altitudeM, target: target ?? coarseTarget ?? (hover || state.recoveringApproach ? V.zero() : V.add(p, V.scale(v, 5))),
+        mode, yawRad: target?.yawRad, avoidanceVelocityEnu: elapsed <= MARS_IGNITION_DELAY_S + 7 ? avoidance : undefined,
+      })
     Object.assign(state, stepMarsLander(state, cmd, terrain, t, dt, data.windEnu, data.density))
+    if (state.thrustN > 0 && state.engineIgnitionS === undefined) state.engineIgnitionS = hover ? 0 : t
     state.t = t
     state.massKg = spec.dryMassKg + state.propellantKg
-    if (target && mode === 'TRANSLATE' && height(state.positionEnu) <= 30.5
-      && Math.hypot(target.x - state.positionEnu.x, target.y - state.positionEnu.y) < 0.5
-      && Math.hypot(state.velocityEnu.x, state.velocityEnu.y) < 0.35) {
+    if (target && mode === 'TRANSLATE' && altitudeM <= 20.5
+      && Math.hypot(target.x - p.x, target.y - p.y) < 0.5
+      && Math.hypot(v.x, v.y) < 0.35) {
+      state.navigationMode = 'TERMINAL_INS'
       state.phase = 'FINAL_DESCENT'
       state.phaseStartedAtS = t
     }
@@ -306,6 +345,7 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   function finish(outcome: MarsOutcome) {
     s.outcome = outcome
     s.thrustN = 0
+    s.rcsDuty = []
     s.rcsTorqueBody = V.zero()
     if (outcome === 'SAFE_TOUCHDOWN') {
       s.velocityEnu = s.omegaBody = V.zero()
@@ -316,15 +356,18 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   }
 
   function flyPowered(dt: number, t: number) {
-    const phase = s.phase, before = s.touchdown
+    const phase = s.phase, before = s.engineCutoffS
     const outcome = poweredStep(s, flow, dt, t)
     flow = marsFlightData(s, config)
-    gLoad = s.thrustN / (s.massKg * G0)
+    const thrust = V.add(V.create(0, 0, s.thrustN), marsRcsOutput(s.rcsDuty ?? []).force)
+    const support = V.create(0, 0, s.contactForceN)
+    gLoad = V.length(V.add(Q.rotate(s.attitudeEnu, thrust), support)) / (s.massKg * G0)
     extrema.peakGLoad = Math.max(extrema.peakGLoad, gLoad)
     if (phase !== s.phase) event(s.phase)
-    if (!before && s.touchdown) event('ENGINE_CUTOFF', s.touchdown.t)
+    if (!hover && s.engineIgnitionS === t) event('ENGINE_IGNITION')
+    if (before === undefined && s.engineCutoffS !== undefined) event('ENGINE_CUTOFF', s.engineCutoffS)
     if (outcome) return finish(outcome)
-    if (s.phase === 'POWERED_DESCENT' && avoidance) transition('BACKSHELL_AVOIDANCE')
+    if (s.phase === 'POWERED_DESCENT' && avoidance && s.engineIgnitionS !== undefined) transition('BACKSHELL_AVOIDANCE')
     const h = altitude()
     if (s.recoveringApproach && (flow.remainingM > 96 || Math.abs(h - 800) > 0.5)) return
     if (!hover && !s.coarseMap && h <= 800.5) {
@@ -558,7 +601,7 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
   }
   function renderFrame(): MarsRenderFrame {
     return { ...copyState(s), ...sample(), profile: config.profile, airflowDirectionEnu: flow.airflowDirectionEnu,
-      windEnu: flow.windEnu, dustOpacity: config.dustOpacity, extrema: { ...extrema },
+      windEnu: flow.windEnu, densityKgM3: flow.density, dustOpacity: config.dustOpacity, extrema: { ...extrema },
       predictedProfile: s.mortarCapEjected ? [] : guide?.predictedProfile ?? [] }
   }
   function canManuallyDeploy() {
@@ -572,7 +615,6 @@ export function createMarsSimulation(input: Partial<MarsSimConfig> = {}) {
     terrain, stepBy, rewindTo, renderFrame, events, telemetry, decisions, extrema,
     // 工具栏切换与回退都可改变手动模式，重跑和布障应沿用当前设置。
     get config() { return { ...config, manualEdlGates: s.manualGates.enabled, manualSitePick: s.manualSite.enabled } },
-    estimatedSchedule: schedule(config.profile, entryTimeS),
     get frame() { return renderFrame() },
     get state() { return s },
     get derived() { return sample() },

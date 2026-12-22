@@ -1,7 +1,9 @@
 import { MARS_BODY } from '@/core/bodies'
-import { TIANWEN1_SPEC as spec } from '@/core/mars/tianwen1Spec'
+import { marsAtmosphereAt, marsWindAt } from '@/core/mars/marsAtmosphere'
+import { marsChuteCd, TIANWEN1_SPEC as spec } from '@/core/mars/tianwen1Spec'
 import type { MarsManualGateState, MarsPredictedProfilePoint, MarsSimConfig } from '@/core/mars/types'
 import { clamp, DEG, smoothstep } from '@/core/math'
+import { marsJettisonHeatshield, MARS_BACKSHELL_ALTITUDE_M } from './marsChuteSequencer'
 
 interface MarsEntryNavigation {
   t: number
@@ -21,16 +23,17 @@ export interface MarsEntryMemory {
 }
 
 function headingCorridorDeg(speed: number) {
-  return 0.45 + 1.1 * clamp(speed / 4750, 0, 1)
+  // 低速段保留较窄的航向走廊，减小展翼后无法再修正的横向偏差。
+  return 0.25 + 1.1 * clamp(speed / 4750, 0, 1)
 }
 
 /** 机载三自由度预报。推进切向速度、垂速和相对目标方位角，保留曲率与西向入射自转项。 */
 function predict(nav: MarsEntryNavigation, config: MarsSimConfig, bankDeg: number, record: boolean) {
   const profile: MarsPredictedProfilePoint[] = []
+  const entryMassKg = spec.entryMassKg - spec.propellantKg + config.initialPropellantKg
   const radius = MARS_BODY.equatorialRadius
   const normalLD = spec.hypersonicLD * Math.cos(bankDeg * DEG)
   const lateralLD = spec.hypersonicLD * Math.sin(Math.abs(bankDeg) * DEG)
-  const alongWind = -config.windSpeedMps * Math.sin(config.windDirDeg * DEG)
   const coriolis = -2 * MARS_BODY.rotationRate * 0.91
   const dt = 2
   let h = nav.altitudeAglM, w = nav.verticalSpeedMps, remainingM = nav.remainingM
@@ -39,16 +42,16 @@ function predict(nav: MarsEntryNavigation, config: MarsSimConfig, bankDeg: numbe
   for (let i = 0; i < 240; i++) {
     const speed = Math.sqrt(u * u + w * w)
     if (record) profile.push({ t: nav.t + i * dt, speedMps: speed, altitudeM: h, remainingM })
-    const sound = 212 - 0.00056 * (h - 13_000)
+    const sound = marsAtmosphereAt(h).speedOfSound
     const mach = speed / sound
-    if (h <= 0 || mach <= 1.82) break
-    // 对数密度三段拟合。以中点高度修正大气，二阶外推速度和航程。
+    if (h <= 0 || mach <= spec.chute.deployMach) break
+    // 与动力学共用分层大气。以中点高度修正密度和风速，二阶外推速度和航程。
     const mid = h + w * dt / 2
-    const rho = config.densityScale * (mid < 34_000 ? 0.0059 * Math.exp((13_000 - mid) / 11_000)
-      : mid < 60_000 ? 8.75e-4 * Math.exp((34_000 - mid) / 7780) : 3.1e-5 * Math.exp((60_000 - mid) / 9200))
+    const rho = marsAtmosphereAt(mid, config.densityScale).density
+    const alongWind = -marsWindAt(mid, config.windSpeedMps, config.windDirDeg).x
     const liftFraction = smoothstep(2.77, 2.85, mach)
-    const cd = spec.deployedCd + (spec.hypersonicCd - spec.deployedCd) * liftFraction + 0.23 * (1 - smoothstep(4, 7, mach))
-    const d = 0.5 * rho * spec.referenceAreaM2 * cd * speed / spec.entryMassKg
+    const cd = spec.deployedCd + (spec.hypersonicCd - spec.deployedCd) * liftFraction + spec.supersonicCdRise * (1 - smoothstep(4, 7, mach))
+    const d = 0.5 * rho * spec.referenceAreaM2 * cd * speed / entryMassKg
     const dragRate = d / (1 + d * dt)
     const liftRate = dragRate * normalLD * liftFraction
     const r = radius + mid
@@ -57,7 +60,7 @@ function predict(nav: MarsEntryNavigation, config: MarsSimConfig, bankDeg: numbe
     const az = -dragRate * w + (liftRate + curvature) * u - MARS_BODY.mu / (r * r)
     // 最后一格按速度穿越开伞面插值，避免 2 s 网格给割线残差引入数百米跳变。
     const closing = -(ax * u + az * w) / speed
-    const step = closing > 0 ? Math.min(dt, (speed - 1.82 * sound) / closing) : dt
+    const step = closing > 0 ? Math.min(dt, (speed - spec.chute.deployMach * sound) / closing) : dt
     const travel = (u + ax * step / 2 + alongWind) * radius / r * step
     const headingError = heading + Math.atan2(crossrangeM, remainingM)
     if (sign * headingError > headingCorridorDeg(speed) * DEG) sign = -sign
@@ -73,8 +76,28 @@ function predict(nav: MarsEntryNavigation, config: MarsSimConfig, bankDeg: numbe
       break
     }
   }
-  // 伞降的水平拖曳衰减距离和风漂移。
-  return { profile, residual: u * 15 + alongWind * 140 - remainingM }
+  // 用稳态伞阻力近似预报至抛背罩。重力分两半步，步内按二次阻力解析衰减空速。
+  let dv = 0, elapsed = 0
+  for (let i = 0; h > MARS_BACKSHELL_ALTITUDE_M && i < 240; i++) {
+    const { density, speedOfSound } = marsAtmosphereAt(h, config.densityScale)
+    const shield = !marsJettisonHeatshield(elapsed, dv)
+    const mass = entryMassKg - (shield ? 0 : spec.heatshieldMassKg)
+    const cd = marsChuteCd(Math.hypot(u, w) / speedOfSound)
+    const area = spec.referenceAreaM2 * (shield ? spec.deployedCd : 1) + spec.chute.areaM2 * cd
+    const step = Math.min(dt, (h - MARS_BACKSHELL_ALTITUDE_M) / Math.max(1, -w))
+    const gravityStep = MARS_BODY.mu * step / (radius + h) ** 2
+    const speed = Math.hypot(u, w - gravityStep / 2)
+    const d = 0.5 * density * area * speed / mass
+    const decay = d * step / (1 + d * step)
+    const dw = -(w - gravityStep / 2) * decay - gravityStep
+    remainingM -= (u * (1 - decay / 2) - marsWindAt(h, config.windSpeedMps, config.windDirDeg).x) * step
+    u *= 1 - decay
+    h += (w + dw / 2) * step
+    w += dw
+    dv += speed * decay
+    elapsed += step
+  }
+  return { profile, residual: -remainingM }
 }
 
 export function marsBankCommand(nominalDeg: number, gates?: MarsManualGateState) {

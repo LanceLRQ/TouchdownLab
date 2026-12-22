@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest'
 import { createKeybindings } from '@/app/keybindings'
+import { defaultMarsConfig } from '@/core/mars/tianwen1Spec'
 import type { MarsProfileId } from '@/core/mars/types'
 import { resetLocaleForTests, setLocale } from '@/i18n'
 import { AutoWarp } from '@/sim/autoWarp'
@@ -31,22 +32,26 @@ function mount(profile: MarsProfileId = 'TW1_FULL_EDL') {
   hud = createMarsHud(callbacks, createKeybindings(), viewport)
   document.body.append(hud.element)
   const flight = createMarsSimulation({ profile })
+  const preview = createMarsSimulation({ profile })
+  preview.stepBy(2000)
+  preview.stepBy(2)
+  const schedule = Object.fromEntries(preview.events.map(event => [event.code, event.t]))
   const warp = new AutoWarp(MARS_SPEEDS)
   const update = (insetMode: MarsHudState['insetMode'] = 'TRIM') => hud.update({ frame: flight.frame, flight, paused: true, fps: 59.8, rate: 1, camera: 'FOLLOW',
-    insetMode, alarms: [], quality: 'high', warp: warp.snapshot })
+    insetMode, schedule, alarms: [], quality: 'high', warp: warp.snapshot })
   update()
   const get = <T extends Element = HTMLElement>(selector: string) => hud.element.querySelector<T>(selector)!
   return { get, flight, update, callbacks, viewport }
 }
 
-it('共享顶栏、11 个轨道任务节点、播放档位和双语黑障状态，区分预览与回退', () => {
+it('共享顶栏、14 个轨道任务节点与双语中继状态，区分等离子体和通信中断', () => {
   const { get, flight, update, callbacks } = mount('TW1_ORBIT_SEP')
   expect(get('.tw2-top.lunar-top .lunar-title').textContent).toBe('TIANWEN-1 · UTOPIA')
   expect(get('.lunar-relay-chip').textContent).toContain('17.8')
   expect(get('.tw2-fps').textContent).toBe('60 FPS')
   expect(get('#mars-instruments').firstElementChild).toBe(get('.lunar-event-arc'))
   expect(get('#mars-instruments').lastElementChild).toBe(get('.lunar-instrument-block'))
-  expect(get('.lunar-event-arc').querySelectorAll('[data-arc-phase]')).toHaveLength(11)
+  expect(get('.lunar-event-arc').querySelectorAll('[data-arc-phase]')).toHaveLength(14)
   expect(Array.from(get<HTMLSelectElement>('.lunar-playback .tw2-speed').options, o => Number(o.value))).toEqual([.25, .5, 1, 2, 4, 8, 16, 32, 64])
   const select = () => get('[data-arc-phase=SEPARATION]').dispatchEvent(new MouseEvent('click'))
   select()
@@ -59,14 +64,72 @@ it('共享顶栏、11 个轨道任务节点、播放档位和双语黑障状态�
   expect(callbacks.onRewind).toHaveBeenCalledWith(15)
   flight.stepBy(685)
   update()
-  expect(get('.lunar-relay-chip').dataset.blackout).toBe('true')
+  expect(get('.lunar-relay-chip').dataset.blackout).toBe('false')
+  expect(get('.lunar-relay-chip').textContent).toContain('等离子体 · 中继正常')
   hud.handleShortcut('toggleDecisionLog')
   expect(get('.mars-log').querySelectorAll('.skip-decision')).toHaveLength(flight.events.length + flight.decisions.length)
   setLocale('en')
-  expect(get('.lunar-relay-chip').textContent).toContain('blackout')
+  expect(get('.lunar-relay-chip').textContent).toContain('Plasma · Relay online')
   expect(get('.mars-log').textContent).toContain('iterations')
-  expect(get('.mars-log').textContent).toContain('BLACKOUT_START')
+  expect(get('.mars-log').textContent).toContain('PLASMA_START')
   expect(get('.tw2-phase').textContent).toBe('Hypersonic entry')
+})
+
+it('手动错过预计时间后移除过期预告，指令实际执行与回拨均可恢复节点', () => {
+  const { get, flight, update } = mount('TW1_CHUTE_TO_LAND')
+  flight.setManualEdlGates(true)
+  flight.stepBy(15)
+  flight.triggerManualTrimWing()
+  flight.stepBy(42.9)
+  flight.triggerManualParachute()
+  const node = (code: string) => get('[data-arc-phase=' + code + ']')
+  flight.stepBy(168.1)
+  update()
+  expect(node('ENGINE_IGNITION')).toBeNull()
+  flight.stepBy(12)
+  update()
+  for (const code of ['POWERED_DESCENT', 'ENGINE_IGNITION', 'COARSE_AVOIDANCE']) expect(node(code)).toBeNull()
+  expect(flight.triggerManualBackshellSep()).toBe(true)
+  update()
+  expect(node('POWERED_DESCENT').classList.contains('ui-arc__dot--actual')).toBe(true)
+  expect(node('ENGINE_IGNITION').getAttribute('aria-label')).toContain('预计')
+  flight.rewindTo(200)
+  update()
+  expect(node('POWERED_DESCENT').getAttribute('aria-label')).toContain('预计')
+})
+
+it('回拨到抛大底后，展腿和点火节点恢复为预计状态，着陆腿进度跟随实际动作', () => {
+  const { get, flight, update } = mount('TW1_CHUTE_TO_LAND')
+  flight.stepBy(400)
+  const shield = flight.state.heatshieldDebris!.releasedAtS
+  const shell = flight.state.backshellDebris!.releasedAtS
+  const actual = (code: string) => get('[data-arc-phase=' + code + ']').classList.contains('ui-arc__dot--actual')
+  flight.rewindTo(shell + .5)
+  update()
+  expect(actual('POWERED_DESCENT')).toBe(true)
+  expect(actual('ENGINE_IGNITION')).toBe(false)
+  expect(get('.tw2-phase').textContent).toContain('等待点火')
+  flight.stepBy(1)
+  update()
+  expect(actual('ENGINE_IGNITION')).toBe(true)
+  flight.rewindTo(shield + 5)
+  update()
+  expect(actual('HEATSHIELD_JETTISON')).toBe(true)
+  expect(actual('LEGS_DEPLOY')).toBe(false)
+  expect(get('.tw2-phase').textContent).toContain('等待展腿')
+  const legs = get<HTMLProgressElement>('[data-reading="LEGS"] progress')
+  expect(legs.value).toBe(0)
+  flight.stepBy(7)
+  update()
+  expect(actual('LEGS_DEPLOY')).toBe(true)
+  expect(actual('LEGS_LOCKED')).toBe(false)
+  expect(legs.value).toBeCloseTo(.5)
+  flight.stepBy(3)
+  update()
+  expect(actual('LEGS_LOCKED')).toBe(true)
+  expect(legs.value).toBe(1)
+  get('.ui-top__drawer').click()
+  expect(get('#mars-pane-attitude').textContent).toContain('雷达辅助惯导')
 })
 
 it('侧栏自动切换走廊、机载和避障视图，尊重手动折叠与纯净模式', () => {
@@ -86,12 +149,12 @@ it('侧栏自动切换走廊、机载和避障视图，尊重手动折叠与纯�
   }
   get('[name=hdaOverlay]').click()
   expect(callbacks.onHdaOverlayVisible).toHaveBeenCalledWith(false)
-  flight.stepBy(45)
+  flight.stepBy(65)
   update('CHUTE')
   expect(get('#mars-camera-inset summary').textContent).toContain('降落伞')
   get('#mars-camera-inset button').click()
   expect(callbacks.onSwapCamera).toHaveBeenCalledOnce()
-  flight.stepBy(175)
+  flight.stepBy(185)
   update('LCAM')
   expect(get('#mars-camera-inset summary').textContent).toContain('LCAM')
   expect(radar.open).toBe(true)
@@ -163,7 +226,7 @@ it('工程面板复用参数编辑器，恢复所选剖面的默认值，应用�
   get('.mars-settings .ui-button--primary').click()
   expect(dialog.open).toBe(false)
   expect(callbacks.onRestart).toHaveBeenCalledWith(expect.objectContaining({
-    profile: 'TW1_HOVER_HDA', windSpeedMps: 5, initialPropellantKg: 209.5, manualSitePick: true,
+    ...defaultMarsConfig({ profile: 'TW1_HOVER_HDA' }), manualSitePick: true,
   }))
   const label = get('.ui-top__return')
   const before = label.textContent

@@ -16,11 +16,18 @@ describe('天问一号开伞与抛离时序', () => {
     expect(marsChuteSequence(1.8, 380, -4, 12000).deployChute).toBe(false)
   })
 
-  it('开伞后达到时长及马赫数条件才抛大底，在 1.35 km 抛背罩', () => {
-    expect(marsChuteSequence(0.5, 80, 0, 8000, 21).jettisonHeatshield).toBe(false)
-    expect(marsChuteSequence(0.6, 80, 0, 8000, 22).jettisonHeatshield).toBe(false)
-    expect(marsChuteSequence(0.55, 80, 0, 8000, 22)).toMatchObject({ jettisonHeatshield: true, separateBackshell: false })
-    expect(marsChuteSequence(0.3, 30, 0, 1350, 100).separateBackshell).toBe(true)
+  it('自动弹伞拒绝过低马赫数和椭球高低于 4 km 的状态，保留手动包络诊断', () => {
+    expect(marsChuteSequence(1.39, 380, 0, 12000)).toMatchObject({ deployChute: false, machOk: true })
+    expect(marsChuteSequence(1.4, 380, 0, 8099.3).deployChute).toBe(false)
+    expect(marsChuteSequence(1.4, 380, 0, 8099.4).deployChute).toBe(true)
+  })
+
+  it('抛大底受 17–28 s 保护窗与 320 m/s 速度增量控制，约 1.3 km 抛背罩', () => {
+    expect(marsChuteSequence(0.5, 80, 0, 8000, 16.99, 320).jettisonHeatshield).toBe(false)
+    expect(marsChuteSequence(0.5, 80, 0, 8000, 20, 319).jettisonHeatshield).toBe(false)
+    expect(marsChuteSequence(0.55, 80, 0, 8000, 20, 320)).toMatchObject({ jettisonHeatshield: true, separateBackshell: false })
+    expect(marsChuteSequence(0.5, 80, 0, 8000, 28, 319).jettisonHeatshield).toBe(true)
+    expect(marsChuteSequence(0.3, 30, 0, 1300, 100).separateBackshell).toBe(true)
   })
 
   it('低速或与落区重合才自动侧移，逆风和手选方位可覆盖', () => {
