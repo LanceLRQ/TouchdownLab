@@ -101,7 +101,7 @@ it('四组滚转喷口贴口扩散、匀速关阀、制动换向，弹盖后停�
   expect(jets.visible).toBe(true)
   const plume = jets.geometry.instanceCount / 4
   expect(plume).toBeGreaterThan(1)
-  for (let i = 0; i < positions.count; i += plume) {
+  for (let i = 0; i < jets.geometry.instanceCount; i += plume) {
     const tip = i + plume - 1
     expect(positions.getW(tip)).toBeGreaterThan(positions.getW(i))
     expect(colors.getW(tip)).toBeLessThan(colors.getW(i))

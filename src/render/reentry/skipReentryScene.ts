@@ -8,6 +8,7 @@ import { FloatingOrigin } from '../floatingOrigin'
 import { Change5OrbiterModel } from '../lunar/change5OrbiterModel'
 import { PostProcessingPipeline } from '../postprocessing'
 import { createSceneContext, type SceneContext } from '../scene'
+import { createSpacecraftPlume, updateSpacecraftPlume } from '../spacecraftPlume'
 import { SkyAtmosphere } from '../sky'
 import { WorldScenery } from '../world'
 import { Change5ReturnerModel } from './change5ReturnerModel'
@@ -93,24 +94,6 @@ class FlightPath {
   }
 }
 
-function avoidancePlume() {
-  const geometry = new THREE.LatheGeometry([[.29, 0], [.4, .46], [.56, 1.3], [.93, 3.7], [1.28, 6.4]]
-    .map(([r, y]) => new THREE.Vector2(r, y)), 24)
-  const colors = []
-  for (let i = 0; i < geometry.attributes.position.count; i++) {
-    const y = geometry.attributes.position.getY(i)
-    const hot = 1 - smoothstep(y, 0, 1.3)
-    colors.push(.5 + 3 * hot, 1 + 1.9 * hot, 2.6 - hot, (1 - y / 6.4) ** 3)
-  }
-  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4))
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, vertexColors: true,
-    depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }))
-  mesh.name = 'avoidance-plume'
-  mesh.position.y = 5.04
-  mesh.visible = false
-  return mesh
-}
-
 export class SkipReentryScene {
   readonly world = new WorldScenery({ recoveryMode: 'RTLS', droneShipSite: null, targetSite: SIZIWANG_LZ }, sunlight)
   readonly sky = new SkyAtmosphere(sunlight)
@@ -119,7 +102,7 @@ export class SkipReentryScene {
   readonly orbiter = new Change5OrbiterModel()
   readonly cameras = new SkipReentryCameraRig()
   readonly trajectory = new FlightPath()
-  private readonly plume = avoidancePlume()
+  private readonly plume = createSpacecraftPlume(this.returner.plasma.material.uniforms.uNoise.value)
   private readonly rescue = new THREE.SpotLight(0xfff1dc, 0, 54, .55, .52)
   private night = false
   private readonly context: SceneContext
@@ -142,6 +125,9 @@ export class SkipReentryScene {
     // 月轨交会模型还包含简化返回器、样品推杆和捕获爪。
     for (const child of object.children) child.visible = child === bus
     bus.getObjectByName('CE5_RETURNER')!.visible = false
+    this.plume.name = 'avoidance-plume'
+    this.plume.rotation.x = Math.PI
+    this.plume.position.y = 5.04
     bus.add(this.plume)
     // 阴影窗口跟随 1.26 m 返回器，收窄深度范围以保留喷口和环带的接触阴影。
     this.context.shadowRig.setConfig({ halfExtentMinM: 2, halfExtentMaxM: 22, lightDistanceM: 40,
@@ -195,7 +181,7 @@ export class SkipReentryScene {
     const { orbiter } = frame
     const { object, bus } = this.orbiter
     object.visible = !!orbiter && enuToThreeVector3(orbiter.relativePositionEnu, this.relative).length() < 5000
-    this.plume.visible = object.visible && !!orbiter && orbiter.thrustN > 0
+    this.plume.visible = false
     if (!object.visible || !orbiter) return
     object.position.copy(this.returner.object.position).add(this.relative)
     // 分离前以对接面为参考，推开后绕本体中心转向，喷流背向规避速度。
@@ -214,7 +200,8 @@ export class SkipReentryScene {
       this.burn.setFromUnitVectors(up, this.exhaust.normalize().negate())
       object.quaternion.slerp(this.burn, smoothstep(frame.t, 20, 35))
     }
-    this.plume.scale.y = .96 + .04 * Math.sin(frame.t * 29)
+    updateSpacecraftPlume(this.plume, { t: frame.t, throttle: orbiter.thrustN / 3000, radius: .37,
+      length: 6.4, ignitionS: 35, cutoffS: 95 })
   }
 
   render(frame: SkipReentryRenderFrame, wallDt = 0, reducedMotion = false) {
