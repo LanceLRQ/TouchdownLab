@@ -1,11 +1,14 @@
-import { clamp, lerp } from '@/core/math'
-import type { ActuatorState, VehicleId } from '@/types'
+import { TIMING } from '@/core/constants'
+import { clamp } from '@/core/math'
+import type { ActuatorState, GuidanceCommand, VehicleId } from '@/types'
 import { vehicleSpec } from '@/vehicle/spec'
 
 const IGNITION_REMAINING_S = 3
 const NEW_GLENN_IGNITION_REMAINING_S = 5.6
 const NEW_SHEPARD_IGNITION_REMAINING_S = 2
-const LIFTOFF_BLEND_S = 0.8
+// 默认箭型中超重建压最慢，约 T+2.55 s 达到 99.99%。超时也要显示实际推力。
+const LIFTOFF_HANDOFF_LIMIT_S = 3
+const FULL_THROTTLE = 0.9999
 const TIME_EPSILON_S = 1e-9
 export const MAX_COUNTDOWN_SECONDS = 99 * 3600 + 99 * 60 + 99
 
@@ -39,6 +42,7 @@ export class LaunchCountdown {
   private readonly ignitionRemainingS: number
   private timeRemainingS: number
   private currentStatus: CountdownStatus = 'idle'
+  private handedOff = false
 
   constructor(private readonly vehicle: VehicleId, durationS?: number) {
     this.durationS = clamp(durationS ?? defaultCountdownDurationS(vehicle), 0, MAX_COUNTDOWN_SECONDS)
@@ -89,22 +93,28 @@ export class LaunchCountdown {
   reset(): void {
     this.timeRemainingS = this.durationS
     this.currentStatus = 'idle'
+    this.handedOff = false
   }
 
-  applyToActuator(baseActuator: ActuatorState, flightTimeS = 0): ActuatorState {
-    if (this.vehicle === 'STARSHIP' || this.currentStatus === 'idle' || this.currentStatus === 'skipped') {
+  /** 每帧按整箭判断一次，交还物理工况后直接返回原作动器。 */
+  applyToActuator(
+    baseActuator: ActuatorState, flightTimeS = 0,
+    command?: Pick<GuidanceCommand, 'phase' | 'engineCount' | 'throttle'>,
+  ): ActuatorState {
+    if (this.vehicle === 'STARSHIP' || this.currentStatus === 'idle' || this.currentStatus === 'skipped' || this.handedOff) {
       return baseActuator
     }
 
     if (this.currentStatus === 'complete') {
-      // 起飞首帧延续满建压画面，随后接回仿真作动器。物理步仍使用自己的初始油门。
-      if (flightTimeS >= LIFTOFF_BLEND_S) return baseActuator
-      const t = flightTimeS / LIFTOFF_BLEND_S
-      return {
-        ...baseActuator,
-        throttleActual: lerp(1, baseActuator.throttleActual, t * t * (3 - 2 * t)),
-        enginesFiring: baseActuator.enginesFiring || this.fullEngineCount,
+      // 首个制导周期还保留待发指令。之后只在全机满推且物理发动机仍在建压时延续展示。
+      const awaitingGuidance = flightTimeS < 1 / TIMING.guidanceHz && (!command || command.phase === 'PRELAUNCH')
+      const building = command?.phase === 'LIFTOFF' && command.throttle === 1 && command.engineCount === this.fullEngineCount
+        && baseActuator.enginesFiring === this.fullEngineCount && baseActuator.throttleActual > 0
+      if ((!awaitingGuidance && !building) || baseActuator.throttleActual >= FULL_THROTTLE || flightTimeS >= LIFTOFF_HANDOFF_LIMIT_S) {
+        this.handedOff = true
+        return baseActuator
       }
+      return { ...baseActuator, throttleActual: 1, enginesFiring: this.fullEngineCount }
     }
 
     if (!this.ignitionStarted) return { ...baseActuator, throttleActual: 0, enginesFiring: 0 }

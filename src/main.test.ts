@@ -378,10 +378,13 @@ it('倒计时跟随超重分环点火，倒计时暂停、仿真暂停、切后�
 })
 
 it.each([
-  ['SH_CATCH', 33],
-  ['FH_TRIPLE', 27],
-] as const)('%s 起飞交接时灯图、姿态尾焰和推力保持建压显示', async (mission, count) => {
+  ['SH_CATCH', 33, false],
+  ['SH_CATCH', 33, true],
+  ['FH_TRIPLE', 27, false],
+] as const)('%s 起飞交接时 %i 台发动机的灯图、节流环、尾焰、音效和推力保持满建压（跳过 %s）', async (mission, count, skip) => {
   history.replaceState(null, '', '#sim/' + mission)
+  preview.getAudioListenerPose.mockReturnValue(listener)
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
   await import('./main')
   renderFrame()
   await vi.waitFor(() => expect(mission === 'FH_TRIPLE' ? preview.renderMulti : preview.render).toHaveBeenCalled())
@@ -389,18 +392,33 @@ it.each([
   get('[name="cornerOverlay"]').click()
   get('.ui-controlbar__play').click()
   renderFrame()
-  advanceFrames(5000)
+  advanceFrames(skip ? 4700 : 5000)
+  if (skip) {
+    get('.ui-countdown__skip').click()
+    renderFrame()
+  }
   const instruments = get('.ui-arcbar__instruments')
   const [thrust, twr] = document.querySelectorAll('.ui-enginediagram__stat-value')
   const initialThrust = parseFloat(thrust.textContent!)
+  const initialTwr = parseFloat(twr.textContent!)
   expect(initialThrust).toBeGreaterThan(0)
-  for (const dt of [15, 35, 45, 5]) {
-    renderFrame(dt)
+  expect(initialTwr).toBeGreaterThan(1)
+  for (const dt of [15, 35, 45, 5, 300, 315, 85, 200, 500, 500]) {
+    advanceFrames(dt)
     expect(instruments.querySelectorAll('.ui-broadcast-engine__dot--lit')).toHaveLength(count)
     expect(get('.ui-corner-hud .ui-broadcast-engine__count').textContent).toBe(`${count}/${count}`)
     expect(instruments.querySelector('.ui-broadcast-attitude__plume')!.getAttribute('visibility')).toBe('visible')
-    expect(parseFloat(thrust.textContent!)).toBeGreaterThan(initialThrust * 0.9)
-    expect(parseFloat(twr.textContent!)).toBeGreaterThan(1)
+    if (mission === 'FH_TRIPLE') {
+      const [boosters] = preview.renderMulti.mock.lastCall!
+      expect(Object.values(boosters).map(b => b.actuator.throttleActual)).toEqual([1, 1, 1])
+    } else {
+      expect(instruments.querySelector('.ui-broadcast-engine__throttle')!.getAttribute('stroke-dashoffset')).toBe('0')
+      expect(preview.render.mock.lastCall![2].throttleActual).toBe(1)
+    }
+    const [first, others = []] = audio.update.mock.lastCall!
+    expect([first, ...others].every(source => source.throttle === 1)).toBe(true)
+    expect(parseFloat(thrust.textContent!)).toBeGreaterThan(initialThrust * 0.999)
+    expect(parseFloat(twr.textContent!)).toBeGreaterThanOrEqual(initialTwr)
   }
 })
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createActuatorState } from '@/vehicle/actuators'
 import { defaultSimConfig } from '@/vehicle/falcon9'
+import { missionConfig } from '@/vehicle/missions'
+import { createFlightSession } from './multiSimulation'
 import { createSimulation } from './simulation'
 import { formatCountdownClock, LaunchCountdown, MAX_COUNTDOWN_SECONDS, parseCountdownInput } from './launchCountdown'
 
@@ -238,6 +240,70 @@ describe('LaunchCountdown', () => {
     countdown.update(vehicle === 'STARSHIP' ? 5 : 0.3)
     countdown.skip()
     expect(countdown.applyToActuator(base, 0.05)).toBe(base)
+  })
+
+  it.each([
+    'SH_CATCH', 'F9_RTLS', 'FH_TRIPLE', 'ZQ3_RTLS', 'CZ10B_NET_CATCH', 'NG_ASDS', 'NS_SUBORBITAL',
+  ] as const)('%s 归零后不重复建压，节流追上即交还物理工况', mission => {
+    const config = missionConfig(mission)
+    const sim = createFlightSession(config)
+    const countdown = new LaunchCountdown(config.vehicle)
+    countdown.start()
+    countdown.update(countdown.remainingS)
+    let handedOff = false
+    while (sim.state.t < 3) {
+      const { actuator, state, command } = sim
+      const actual = actuator.throttleActual
+      const shown = countdown.applyToActuator(actuator, state.t, command)
+      expect(actuator.throttleActual).toBe(actual)
+      if (handedOff) {
+        expect(shown).toBe(actuator)
+      } else if (shown === actuator) {
+        expect(actual).toBeGreaterThanOrEqual(0.9999)
+        handedOff = true
+      } else {
+        expect(shown.throttleActual).toBe(1)
+      }
+      sim.step()
+    }
+    expect(handedOff).toBe(true)
+  })
+
+  it('超重起飞中途降推、减机或关机立即结束展示过渡，恢复指令后也不再补推', () => {
+    const full = { phase: 'LIFTOFF', engineCount: 33, throttle: 1 } as const
+    const building = { ...createActuatorState(), enginesFiring: 33, throttleActual: 0.3 }
+    for (const [command, actual] of [
+      [{ ...full, throttle: 0.6 }, building],
+      [{ ...full, engineCount: 13 }, building],
+      [{ ...full, engineCount: 0, throttle: 0 }, building],
+      [full, { ...building, enginesFiring: 13 }],
+      [full, createActuatorState()],
+      [{ ...full, phase: 'PITCH_KICK' }, building],
+    ] as const) {
+      const countdown = new LaunchCountdown('SUPER_HEAVY')
+      countdown.start()
+      countdown.update(5)
+      expect(countdown.applyToActuator(building, 0.6, full).throttleActual).toBe(1)
+      expect(countdown.applyToActuator(actual, 0.7, command)).toBe(actual)
+      expect(countdown.applyToActuator(building, 0.75, full)).toBe(building)
+    }
+  })
+
+  it('展示过渡有时限，重新倒计时后可以再次衔接建压', () => {
+    const countdown = new LaunchCountdown('SUPER_HEAVY')
+    const full = { phase: 'LIFTOFF', engineCount: 33, throttle: 1 } as const
+    const actual = { ...createActuatorState(), enginesFiring: 33, throttleActual: 0.8 }
+    countdown.start()
+    countdown.update(5)
+    expect(countdown.applyToActuator(actual, 3, full)).toBe(actual)
+    countdown.reset()
+    countdown.start()
+    countdown.update(4.7)
+    countdown.skip()
+    expect(countdown.applyToActuator(actual, 1.2, full).throttleActual).toBe(1)
+    const ready = { ...actual, throttleActual: 0.99995 }
+    expect(countdown.applyToActuator(ready, 2, full)).toBe(ready)
+    expect(countdown.applyToActuator(actual, 2.1, full)).toBe(actual)
   })
 
   it('倒计时归零时衔接满建压画面，物理首步与直接起飞完全一致', () => {

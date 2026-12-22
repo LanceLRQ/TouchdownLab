@@ -49,7 +49,7 @@ import type { LobbySolver } from '@/ui/homeLobby'
 import { workerErrorText } from '@/ui/workerError'
 import { missionConfig, missionOf } from '@/vehicle/missions'
 import { vehicleSpec } from '@/vehicle/spec'
-import type { BoosterId, CompanionSnapshot, MissionId, Phase, SimConfig, Vec3, VehicleState } from '@/types'
+import type { ActuatorState, BoosterId, CompanionSnapshot, MissionId, Phase, SimConfig, Vec3, VehicleState } from '@/types'
 
 const TERMINAL_PHASES: readonly Phase[] = ['LANDING_BURN', 'LEG_DEPLOY', 'TOUCHDOWN', 'CATCH']
 
@@ -1072,10 +1072,12 @@ function stateAtAlarmBoundary(state: VehicleState, alarmLeadS?: number): Vehicle
     ? { ...state, t: alarmLeadS } : state
 }
 
-function boosterRenderInput(snapshot: BoosterSnapshot, coupled: boolean, alarmLeadS?: number): MultiBoosterRenderInput {
+function boosterRenderInput(snapshot: BoosterSnapshot, coupled: boolean, launch: ActuatorState | undefined, alarmLeadS?: number): MultiBoosterRenderInput {
   const { derived, worldEnuPosition, worldEnuVelocity, worldEnuFrame, renderInterpolation } = snapshot
   const state = stateAtAlarmBoundary(snapshot.state, alarmLeadS)
-  const actuator = countdown.applyToActuator(snapshot.actuator, state.t)
+  const actuator = launch
+    ? { ...snapshot.actuator, enginesFiring: Math.min(9, launch.enginesFiring), throttleActual: launch.throttleActual }
+    : snapshot.actuator
   let previous = renderInterpolation
   if (previous) {
     const pose = boosterWorldPose(previous.state, snapshot.id, coupled)
@@ -1083,8 +1085,7 @@ function boosterRenderInput(snapshot: BoosterSnapshot, coupled: boolean, alarmLe
       enuVelocity: pose.worldEnuVelocity, localEnuFrame: pose.worldEnuFrame, targetEnuFrame: pose.worldEnuFrame } }
   }
   const touchdownTimeS = coupled ? null : snapshot.telemetry.events().find(event => event.phase === 'TOUCHDOWN')?.t ?? null
-  return { state, derived, touchdownTimeS, worldEnuPosition, worldEnuVelocity, worldEnuFrame, previous,
-    actuator: actuator.enginesFiring > 9 ? { ...actuator, enginesFiring: 9 } : actuator }
+  return { state, derived, touchdownTimeS, worldEnuPosition, worldEnuVelocity, worldEnuFrame, previous, actuator }
 }
 
 function frame(nowMs: number): void {
@@ -1182,17 +1183,19 @@ function frame(nowMs: number): void {
   const { derived, actuator, command, telemetry, outcome, stopReason, paused, config: activeConfig } = simulation
   const state = stateAtAlarmBoundary(simulation.state, alarmLeadS)
   // 倒计时归零后仍有建压过渡，尾焰、音效和仪表共用同一份展示工况。
-  const renderedActuator = countdown.applyToActuator(actuator, state.t)
+  const renderedActuator = countdown.applyToActuator(actuator, state.t, command)
   let multiInputs: Record<BoosterId, MultiBoosterRenderInput> | undefined
   let multiBooster: UiSnapshot['multiBooster']
   let companionView: UiSnapshot['companion']
   if (view === 'SIMULATION' && isMultiVehicleSimulation(simulation)) {
     const { boosters, coupled, focusTarget } = simulation
+    // 三芯共享整箭建压进度，交接后各自使用本芯的实际节流。
+    const launch = coupled && renderedActuator !== actuator ? renderedActuator : undefined
     const separationTimeS = coupled ? null : boosters.sideLeft.telemetry.events().find(event => event.phase === 'SEPARATION')?.t ?? null
     multiInputs = {
-      core: boosterRenderInput(boosters.core, coupled, alarmLeadS),
-      sideLeft: boosterRenderInput(boosters.sideLeft, coupled, alarmLeadS),
-      sideRight: boosterRenderInput(boosters.sideRight, coupled, alarmLeadS),
+      core: boosterRenderInput(boosters.core, coupled, launch, alarmLeadS),
+      sideLeft: boosterRenderInput(boosters.sideLeft, coupled, launch, alarmLeadS),
+      sideRight: boosterRenderInput(boosters.sideRight, coupled, launch, alarmLeadS),
     }
     renderer.renderMulti(multiInputs, coupled, focusTarget, countdownRemainingS, wallDt, separationTimeS)
     const boosterStatus = (id: BoosterId) => {
