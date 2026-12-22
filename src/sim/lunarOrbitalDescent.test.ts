@@ -9,7 +9,7 @@ import { defaultLunarSimConfig } from '@/vehicle/change4'
 import { AlarmClock } from './alarmClock'
 import { AutoWarp } from './autoWarp'
 import { createLunarSimulation, LUNAR_PHYSICS_DT, ORBIT_COAST_DT } from './lunarSimulation'
-import { lunarAlarms, LUNAR_RATES } from './lunarWarp'
+import { lunarAlarms, lunarDefaultMaxRate, LUNAR_RATES } from './lunarWarp'
 
 const radius = MOON_BODY.equatorialRadius
 const descent = ['MAIN_BRAKING', 'PITCH_UP', 'COARSE_AVOIDANCE', 'APPROACH_DESCENT', 'HOVER_SCAN',
@@ -120,10 +120,11 @@ describe('嫦娥四号环月降轨', () => {
       expect(alarms[1].holdScale).toBe(.4)
     })
 
-  it('自动挡开场完整观察 15 秒，允许主动跳过，巡航上限为 64×', () => {
+  it('自动挡开场完整观察 15 秒，允许主动跳过，环月下降默认上限为 32×', () => {
     const clock = new AlarmClock()
     const alarms = clock.presetAlarms(lunarAlarms(createLunarSimulation(defaultLunarSimConfig()).estimatedSchedule))
-    const warp = new AutoWarp(LUNAR_RATES.CE4_ORBITAL_DESCENT, { enabled: true })
+    const warp = new AutoWarp(LUNAR_RATES.CE4_ORBITAL_DESCENT, { enabled: true, maxRate: lunarDefaultMaxRate('CE4_ORBITAL_DESCENT') })
+    expect(warp.snapshot.config.maxRate).toBe(32)
     const tick = (timeS: number) => warp.tick({ timeS, wallDt: .1, alarms, liftoffGraceSeconds: 15 })
     warp.onAlarmTriggered(clock.checkAlarmTrigger(0, 0, 1, 0, true)!, 0)
     for (let i = 0; i < 150; i++) {

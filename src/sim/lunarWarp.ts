@@ -21,7 +21,6 @@ export type LunarSchedule = {
 
 const hover = [0.25, 0.5, 1, 2, 4, 8, 16]
 const descent = [...hover, 32]
-// 月球及后续火星 EDL 等行星着陆任务统一以 64× 为最高加速上限。
 const approach = [...descent, 64]
 export const LUNAR_RATES: Record<LunarProfileId, readonly number[]> = {
   CE5_ORBITAL_RENDEZVOUS: approach, CE5_FULL_MISSION: approach,
@@ -30,6 +29,10 @@ export const LUNAR_RATES: Record<LunarProfileId, readonly number[]> = {
 }
 
 export const LUNAR_START_HOLD_S = 15
+
+export function lunarDefaultMaxRate(profile: LunarProfileId) {
+  return profile === 'CE4_ORBITAL_DESCENT' || profile === 'CE5_LUNAR_DESCENT' || profile === 'CE5_FULL_MISSION' ? 32 : 16
+}
 
 export function lunarApproachTiming(approachStartS: number, startM: 5000 | 100 = 100) {
   const plan = approachPlan(startM)

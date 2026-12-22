@@ -55,7 +55,7 @@ export function createSkipReentryMission(viewport: HTMLElement, initial: SkipRee
   const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)')
   const audio = createReentryAudio()
   const clock = new AlarmClock()
-  const warp = new AutoWarp(REENTRY_SPEEDS, { enabled: true, maxRate: 64, holdSeconds: 5 }, {
+  const warp = new AutoWarp(REENTRY_SPEEDS, { enabled: true, maxRate: 32, holdSeconds: 5 }, {
     leadInSeconds: 1, rampStepWallSeconds: .18, brakeStepWallSeconds: .18,
     minCruiseGapSeconds: 10, minCruiseWallSeconds: .5,
   })

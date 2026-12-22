@@ -65,7 +65,7 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
   let scene = createScene()
   const audio = createMarsAudio()
   const clock = new AlarmClock()
-  const warp = new AutoWarp(MARS_SPEEDS, { enabled: true, maxRate: 64, holdSeconds: 5 }, {
+  const warp = new AutoWarp(MARS_SPEEDS, { enabled: true, maxRate: 16, holdSeconds: 5 }, {
     leadInSeconds: 1, rampStepWallSeconds: .18, brakeStepWallSeconds: .18,
     minCruiseGapSeconds: 10, minCruiseWallSeconds: .5,
   })

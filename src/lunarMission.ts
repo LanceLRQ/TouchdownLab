@@ -10,7 +10,7 @@ import { lunarCameraStage } from '@/render/lunar/lunarCameras'
 import { advanceToAlarm, AlarmClock } from '@/sim/alarmClock'
 import { AutoWarp } from '@/sim/autoWarp'
 import { createLunarSimulation, LUNAR_PHYSICS_DT } from '@/sim/lunarSimulation'
-import { lunarAlarms, LUNAR_RATES, LUNAR_START_HOLD_S } from '@/sim/lunarWarp'
+import { lunarAlarms, lunarDefaultMaxRate, LUNAR_RATES, LUNAR_START_HOLD_S } from '@/sim/lunarWarp'
 import { alarmReachedText, MANUAL_WARP_EXIT_TOAST, type AutoWarpCallbacks } from '@/ui/autoWarpControls'
 import { playbackSpeedShortcut, STEP_SECONDS } from '@/ui/playback'
 import { createLunarHud } from '@/ui/lunarHud'
@@ -30,7 +30,7 @@ export function createLunarMission(
   let simulation = createLunarSimulation(initial)
   const audio = createLunarAudio()
   const clock = new AlarmClock()
-  const warp = new AutoWarp(LUNAR_RATES[initial.profile], {}, {
+  const warp = new AutoWarp(LUNAR_RATES[initial.profile], { maxRate: lunarDefaultMaxRate(initial.profile) }, {
     leadInSeconds: 1, rampStepWallSeconds: 0.15, brakeStepWallSeconds: 0.15,
     minCruiseGapSeconds: 10, minCruiseWallSeconds: 0.5,
   })
@@ -277,7 +277,7 @@ export function createLunarMission(
       config.rendezvousStartM === simulation.config.rendezvousStartM &&
       config.ascentGuidance === simulation.config.ascentGuidance && config.ascentThrustBiasPct === simulation.config.ascentThrustBiasPct
     simulation = createLunarSimulation(config)
-    warp.reset(LUNAR_RATES[config.profile])
+    warp.reset(LUNAR_RATES[config.profile], lunarDefaultMaxRate(config.profile))
     if (!sameRun) {
       warp.setEnabled(isOrbitalLunarProfile(config.profile))
       clock.presetAlarms(lunarAlarms(simulation.estimatedSchedule))

@@ -38,7 +38,7 @@ afterEach(() => {
   document.body.replaceChildren()
 })
 
-it('开局 15 秒保持 1×，巡航达到 64×，在所有节点前降速并触发闹钟', () => {
+it('开局 15 秒保持 1×，默认巡航达到 32×，在所有节点前降速并触发闹钟', () => {
   mission.start(config, true)
   expect(current().phase).toBe('ORBITER_SEPARATION')
   get('[name=profileInset]').click()
@@ -61,7 +61,7 @@ it('开局 15 秒保持 1×，巡航达到 64×，在所有节点前降速并触
     }
   }
   expect(observed).toBe(9)
-  expect(Math.max(...rates)).toBe(64)
+  expect(Math.max(...rates)).toBe(32)
   expect(current().outcome).toBe('SAFE_TOUCHDOWN')
   expect(get('.skip-result').dataset.verdict).toBe('SAFE_TOUCHDOWN')
 }, 15000)

@@ -104,7 +104,7 @@ it('完整下降默认自动加速，手动选择倍速后立即交还控制权'
   expect(Array.from(speed.options).map(option => Number(option.value))).toEqual([0.25, 0.5, 1, 2, 4, 8, 16, 32])
   root.querySelector<HTMLButtonElement>('.ui-alarm-toast__skip')!.click()
   for (let i = 0; i < 30; i++) mission.frame(0.1, 10)
-  expect(speed.value).toBe('32')
+  expect(speed.value).toBe('16')
   speed.value = '0.5'
   speed.dispatchEvent(new Event('change'))
   expect(auto.getAttribute('aria-pressed')).toBe('false')
@@ -229,7 +229,7 @@ it('开场观察固定 1×，工程面板的观察倍速从后续节点生效', 
   mission.dispose()
 })
 
-it.each([['CE4_ORBITAL_DESCENT', 64, 7], ['CE4_ELLIPTICAL_APPROACH', 64, 6]] as const)(
+it.each([['CE4_ORBITAL_DESCENT', 32, 7], ['CE4_ELLIPTICAL_APPROACH', 16, 6]] as const)(
   '%s 使用多节点闹钟，巡航达到 %i× 并在点火前降至 1×', (profile, maxRate, count) => {
     const { root, scene, mission, config } = mountMission(defaultLunarSimConfig(profile))
     mission.start(config, true)
@@ -242,7 +242,8 @@ it.each([['CE4_ORBITAL_DESCENT', 64, 7], ['CE4_ELLIPTICAL_APPROACH', 64, 6]] as 
     expect(alarms()[0].textContent).toContain('任务开始')
     expect(alarms()[0].querySelector('.ui-alarm__status')?.textContent).toBe('已触发')
     expect(alarms()[1].querySelector('.ui-alarm__status')?.textContent).toBe('等待中')
-    expect(Number(Array.from(speed.options).at(-1)?.value)).toBe(maxRate)
+    expect(Number(Array.from(speed.options).at(-1)?.value)).toBe(64)
+    expect(root.querySelector<HTMLSelectElement>('[name=maxRate]')!.value).toBe(String(maxRate))
     const toggle = root.querySelector<HTMLInputElement>('.ui-alarm__toggle')!
     toggle.click()
     expect(toggle.checked).toBe(false)
@@ -511,7 +512,7 @@ it('嫦娥五号以 1× 观察 15 秒，跳过停泊滑行及采样后显示起�
     mission.frame(.1, 10)
     peak = Math.max(peak, Number(speed.value))
   }
-  expect(peak).toBe(64)
+  expect(peak).toBe(32)
   expect(latest().sampling?.stage).toBe('DRILL')
   root.querySelector<HTMLButtonElement>('.lunar-sampling-notice .lunar-skip')!.click()
   expect(latest().phase).toBe('TOUCHDOWN')
@@ -522,7 +523,7 @@ it('嫦娥五号以 1× 观察 15 秒，跳过停泊滑行及采样后显示起�
   mission.dispose()
 }, 15_000)
 
-it('起飞 Auto-Warp 完整保护解锁、排焰和调平，巡航不超过 64×', () => {
+it('起飞 Auto-Warp 完整保护解锁、排焰和调平，默认巡航达到 16×', () => {
   const { root, mission, config, scene } = mountMission(defaultLunarSimConfig('CE5_SURFACE_ASCENT'))
   mission.start(config, true)
   const speed = root.querySelector<HTMLSelectElement>('select[data-speed]')!
@@ -539,13 +540,13 @@ it('起飞 Auto-Warp 完整保护解锁、排焰和调平，巡航不超过 64×
     mission.frame(.1, 10)
     peak = Math.max(peak, Number(speed.value))
   }
-  expect(peak).toBe(64)
+  expect(peak).toBe(16)
   expect(latest().phase).toBe('ASCENT_COAST')
   expect(speed.value).toBe('1')
   mission.dispose()
 })
 
-it.each(['CE5_ORBITAL_RENDEZVOUS', 'CE5_FULL_MISSION'] as const)('%s 开场 15 s 保护，交会装配与跳转保持 64× 上限', profile => {
+it.each([['CE5_ORBITAL_RENDEZVOUS', 16], ['CE5_FULL_MISSION', 32]] as const)('%s 开场 15 s 保护，交会装配与跳转保持 %i× 自动上限', (profile, maxRate) => {
   const { root, mission, config, scene } = mountMission(defaultLunarSimConfig(profile))
   mission.start(config, true)
   const speed = root.querySelector<HTMLSelectElement>('select[data-speed]')!
@@ -566,7 +567,7 @@ it.each(['CE5_ORBITAL_RENDEZVOUS', 'CE5_FULL_MISSION'] as const)('%s 开场 15 s
   }
   for (let i = 0; i < 3000 && latest().phase !== 'MISSION_COMPLETE'; i++) {
     mission.frame(.1, 10)
-    expect(Number(speed.value)).toBeLessThanOrEqual(64)
+    expect(Number(speed.value)).toBeLessThanOrEqual(maxRate)
   }
   expect(latest().rendezvous).toMatchObject({ stage: 'COMPLETE', transferMm: 626 })
   expect(root.querySelector<HTMLElement>('.lunar-result')!.dataset.verdict).toBe('DOCKING_COMPLETE')

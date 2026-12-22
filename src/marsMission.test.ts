@@ -91,7 +91,7 @@ it('大厅不推进，任务可暂停、单步、回退并恢复播放，切换�
   expect(scene.setCameraMode).not.toHaveBeenCalled()
 })
 
-it('分离剖面强制 15 秒 1×，闹钟后巡航达到 64× 上限，经过 EI 后回退重新同步', () => {
+it('分离剖面强制 15 秒 1×，闹钟后默认巡航达到 16×，经过 EI 后回退重新同步', () => {
   mission.start(defaultMarsConfig({ profile: 'TW1_ORBIT_SEP' }), true)
   const rates = new Set<number>()
   for (let i = 0; i < 800 && current().t < 616; i++) {
@@ -101,7 +101,7 @@ it('分离剖面强制 15 秒 1×，闹钟后巡航达到 64× 上限，经过 E
     if (Math.abs(current().t - 45) < .5 || Math.abs(current().t - 615) < .5) expect(speed()).toBe(1)
   }
   expect(current().phase).toBe('HYPERSONIC_ENTRY')
-  expect(Math.max(...rates)).toBe(64)
+  expect(Math.max(...rates)).toBe(16)
   mission.cameraInput.handleGamepadAction('rewind15s')
   expect(current().phase).toBe('ENTRY_COAST')
   const t = current().t
