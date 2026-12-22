@@ -75,6 +75,7 @@ const CAMERAS = [
   ['HAZARDS', ['避障', 'Hazards'], 'cameraSplit'], ['ORBIT', ['环火', 'Orbit'], 'cameraTower'],
 ] as const
 const LENSES: Partial<Record<MarsHudState['insetMode'], BilingualText>> = {
+  ORBITER: ['环绕器跟拍', 'Orbiter tracking'],
   TRIM: ['迎风配平相机', 'Aero / Trim Cam'], CHUTE: ['降落伞监视相机', 'Chute Monitor Cam'],
   LCAM: ['光学 / 激光下视 LCAM', 'Optical / LiDAR LCAM'], MAST: ['祝融号桅杆相机', 'Zhurong Mast Cam'],
 }
@@ -660,18 +661,20 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
   }, { signal })
   singlePanel?.addEventListener?.('change', renderVisibility, { signal })
   compact?.addEventListener?.('change', renderVisibility, { signal })
-  const insets = { top: 0, bottom: 0 }
+  const insets = { top: 0, bottom: 0, right: 0 }
   const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(entries => {
     for (const { target } of entries) {
       if (target === footer) element.style.setProperty('--footer-h', footer.offsetHeight + 'px')
       else if (target === result) element.style.setProperty('--skip-result-h', result.offsetHeight + 'px')
     }
     insets.top = header.offsetHeight + gameplay.gates.offsetHeight
+    insets.right = !compact?.matches && sidePanels.offsetHeight ? sidePanels.offsetWidth + 16 : 0
     // 给节点提示预留固定空间，避免提示出现或消失时镜头跳动。
     insets.bottom = footer.offsetHeight + (toast.element.hidden ? 0 : 56)
     if (!result.hidden) fitResultViewport()
   })
   resize?.observe(header)
+  resize?.observe(sidePanels)
   resize?.observe(gameplay.gates)
   resize?.observe(footer)
   resize?.observe(result)

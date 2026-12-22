@@ -9,13 +9,14 @@ import type { Viewport } from '../cameras'
 import { FloatingOrigin } from '../floatingOrigin'
 import { PostProcessingPipeline } from '../postprocessing'
 import { createSceneContext, type RenderQuality, type SceneOptions } from '../scene'
-import { MarsCameraRig, marsInsetMode, type MarsCameraMode, type MarsHudInsets } from './marsCameras'
+import { MarsCameraRig, marsInsetMode, ORBITER_PAIR_DISTANCE_M, type MarsCameraMode, type MarsHudInsets } from './marsCameras'
 import { MarsEffects } from './marsEffects'
 import { MarsSkyAtmosphere, MARS_SUN } from './marsSky'
 import { MarsWorld } from './marsWorld'
 import { Tianwen1Model } from './tianwen1Model'
 
 const capacity = 8192
+const orbiterShadowRadiusM = 7.5
 
 class MarsTrajectory {
   readonly group = new THREE.Group()
@@ -28,6 +29,7 @@ class MarsTrajectory {
   readonly marker = new THREE.Points(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3()]),
     new THREE.PointsMaterial({ size: 15, sizeAttenuation: false, color: new THREE.Color(2, 2, 1),
       transparent: true, depthWrite: false, fog: false }))
+  readonly orbiterMarker = new THREE.Points(this.marker.geometry, this.marker.material.clone())
   private readonly times = new Float64Array(capacity)
   private readonly start = new THREE.Vector3()
   private count = 0
@@ -41,13 +43,17 @@ class MarsTrajectory {
         #include <opaque_fragment>
       `)
     }
+    this.orbiterMarker.material.onBeforeCompile = this.marker.material.onBeforeCompile
+    this.orbiterMarker.material.color.setRGB(.24, 1.7, 2.2)
+    this.orbiterMarker.material.size = 13
+    this.orbiterMarker.visible = false
     this.ribbon.name = 'mars-flight-history'
     this.ribbon.geometry.setPositions(new Float32Array(capacity * 6))
     this.ribbon.geometry.setColors(new Float32Array(capacity * 6))
     this.ribbon.geometry.instanceCount = 0
     this.ribbon.frustumCulled = false
     this.prediction.name = 'mars-npc-prediction'
-    this.group.add(this.ribbon, this.prediction, this.marker)
+    this.group.add(this.ribbon, this.prediction, this.marker, this.orbiterMarker)
   }
 
   update(f: MarsRenderFrame) {
@@ -93,6 +99,7 @@ class MarsTrajectory {
   }
 
   dispose() {
+    this.orbiterMarker.material.dispose()
     for (const item of [this.marker, this.prediction, this.ribbon]) {
       item.geometry.dispose()
       item.material.dispose()
@@ -167,8 +174,14 @@ export class MarsSceneController {
       const q = frame.attitudeEnu
       p.addScaledVector(this.scratch.set(0, 1, 0).applyQuaternion(new THREE.Quaternion(q.x, q.z, -q.y, q.w)), 18 * wide)
     }
-    const stack = orbiter ? 1 - THREE.MathUtils.smoothstep(p.distanceTo(enuToThreeVector3(orbiter.positionEnu, this.scratch)), 12, 25) : 0
-    this.context.shadowRig.update(p, 4 + 46 * wide + 11 * stack + 5 * frame.legDeployRatio + span * rover.rolloff)
+    const separation = orbiter ? p.distanceTo(this.model.orbiter.position) : Infinity
+    if (separation <= ORBITER_PAIR_DISTANCE_M) {
+      // 同框时用两器中点和半间距包住整副太阳翼，避免转姿中途离开阴影贴图。
+      p.lerp(this.model.orbiter.position, .5)
+      this.context.shadowRig.updateWindow(p, separation / 2 + orbiterShadowRadiusM)
+    } else {
+      this.context.shadowRig.update(p, 4 + 46 * wide + 5 * frame.legDeployRatio + span * rover.rolloff)
+    }
     // 先在同一帧缓冲区拷贝小窗，再以主视口完整覆盖，避免额外 WebGL 上下文和同步读回。
     if (inset) this.renderInset(inset, inset.width, inset.height)
     this.draw(frame, camera, this.cameras.mode, this.viewport, 0)
@@ -182,19 +195,34 @@ export class MarsSceneController {
   }
 
   private draw(frame: MarsRenderFrame, camera: THREE.PerspectiveCamera, mode: MarsCameraMode, viewport: Viewport, slot: number) {
-    const { scene, sun } = this.context
+    const { scene, sun, shadowRig } = this.context
+    const onboard = mode === 'ONBOARD' ? marsInsetMode(frame) : undefined
+    const orbiterShadow = onboard === 'ORBITER' && frame.orbiter?.separated &&
+      this.model.orbiter.position.distanceToSquared(this.model.lander.position) > ORBITER_PAIR_DISTANCE_M ** 2
+    const half = sun.shadow.camera.right
     const { hda, plume } = this.effects
     const hdaVisible = hda.visible, plumeVisible = plume.visible
-    const track = this.trajectory.group, marker = this.trajectory.marker
+    const { group: track, marker, orbiterMarker } = this.trajectory
     const trackVisible = track.visible, markerVisible = marker.visible
     const tripod = this.model.selfieCamera, tripodVisible = tripod.visible
     try {
       if (mode === 'SELFIE') tripod.visible = false
       if (mode === 'ORBIT' || mode === 'SELFIE' || frame.phase === 'ROVER_EGRESS' ||
         mode === 'ONBOARD' && frame.manualSite.status !== 'AWAITING') hda.visible = false
-      if (mode === 'ONBOARD' && marsInsetMode(frame) === 'LCAM') plume.visible = false
-      track.visible = this.landedTrajectory ?? this.showTrajectory ?? (mode === 'ORBIT')
+      if (onboard === 'LCAM') plume.visible = false
+      // 两器远离后，只有跟拍环绕器的视口需要覆盖其约 13 m 翼展的独立阴影窗口。
+      if (orbiterShadow) shadowRig.updateWindow(this.model.orbiter.position, orbiterShadowRadiusM)
+      // 航迹属于进入舱，不在跟拍环绕器的近景中叠加。
+      track.visible = onboard !== 'ORBITER' && (this.landedTrajectory ?? this.showTrajectory ?? (mode === 'ORBIT'))
       marker.visible = mode === 'ORBIT'
+      if (track.visible && marker.visible && frame.orbiter?.separated) {
+        // 在浮动原点平移前按本视口换算像素间距。标记保留真实深度，由火星表面遮挡。
+        orbiterMarker.position.copy(this.model.orbiter.position)
+        const { x, y } = this.scratch.copy(marker.position).project(camera)
+        const p = this.scratch.copy(orbiterMarker.position).project(camera)
+        const gap = Math.hypot((p.x - x) * viewport.width, (p.y - y) * viewport.height) / 2
+        orbiterMarker.visible = gap >= (marker.material.size + orbiterMarker.material.size) / 2 + 2
+      }
       this.origin.render(camera, true, () => {
         const lighting = this.sky.update(camera, frame)
         sun.intensity = lighting.sunIntensity
@@ -208,10 +236,12 @@ export class MarsSceneController {
         this.pipeline.renderViewport(slot, camera, viewport, { lightweight: slot === 1 })
       })
     } finally {
+      if (orbiterShadow) shadowRig.updateWindow(this.focus, half)
       hda.visible = hdaVisible
       plume.visible = plumeVisible
       track.visible = trackVisible
       marker.visible = markerVisible
+      orbiterMarker.visible = false
       tripod.visible = tripodVisible
     }
   }

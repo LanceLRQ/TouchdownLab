@@ -4,13 +4,15 @@ import { TIANWEN1_SPEC, UTOPIA_LZ, type MarsRenderFrame, type MarsTerrainField }
 import { MARS_LEG_DELAY_S, MARS_LEG_DURATION_S } from '@/core/mars/types'
 import { enuToThreeVector3 } from '../adapters'
 import { MARS_AXIS, MARS_CENTER } from './marsWorld'
-import { LCAM_ORIGIN, type Tianwen1Model } from './tianwen1Model'
+import { LCAM_ORIGIN, placeOrbiter, type Tianwen1Model } from './tianwen1Model'
 
 export type MarsCameraMode = 'FOLLOW' | 'AERO_CHUTE' | 'ONBOARD' | 'SURFACE' | 'HAZARDS' | 'ORBIT' | 'SELFIE'
-export type MarsInsetMode = 'TRIM' | 'CHUTE' | 'LCAM' | 'MAST'
-export interface MarsHudInsets { top: number; bottom: number }
+export type MarsInsetMode = 'ORBITER' | 'TRIM' | 'CHUTE' | 'LCAM' | 'MAST'
+export interface MarsHudInsets { top: number; bottom: number; right?: number }
+export const ORBITER_PAIR_DISTANCE_M = 40
 
 export function marsInsetMode(f: MarsRenderFrame): MarsInsetMode {
+  if (f.orbiter && (f.phase === 'ORBIT_APPROACH' || f.phase === 'ORBITER_SEPARATION' || f.phase === 'ENTRY_COAST')) return 'ORBITER'
   if (f.touchdown || f.phase === 'TOUCHDOWN' || f.phase === 'ROVER_EGRESS') return 'MAST'
   if (!f.heatshieldAttached) return 'LCAM'
   return f.chuteAttached ? 'CHUTE' : 'TRIM'
@@ -44,6 +46,7 @@ export class MarsCameraRig {
   private readonly scratch = new THREE.Vector3()
   private readonly attitude = new THREE.Quaternion()
   private readonly head = new THREE.Quaternion()
+  private readonly orbiter = new THREE.Object3D()
 
   constructor(private readonly terrain: Pick<MarsTerrainField, 'heightAt'>,
     private readonly model?: Pick<Tianwen1Model, 'mastCamera'>) {}
@@ -101,6 +104,7 @@ export class MarsCameraRig {
     const q = frame.attitudeEnu
     this.attitude.set(q.x, q.z, -q.y, q.w)
     enuToThreeVector3(frame.positionEnu, this.center)
+    if (frame.orbiter) placeOrbiter(this.orbiter, frame)
     // 抛大底窗口最早在开伞后 17 s 开启。退镜以实际分离时刻为准，回拨也走同一条曲线。
     const lockedAt = frame.heatshieldDebris
       ? frame.heatshieldDebris.releasedAtS + MARS_LEG_DELAY_S + MARS_LEG_DURATION_S : Infinity
@@ -128,7 +132,8 @@ export class MarsCameraRig {
     camera.up.copy(up)
     focus.copy(center)
     let range: number
-    let lift = 0
+    const bars = camera === this.camera ? this.hudInsets : undefined
+    let lift = 0, shift = 0
     if (mode === 'ONBOARD') {
       this.onboard(camera, f)
       camera.rotateY(input.yaw)
@@ -193,9 +198,9 @@ export class MarsCameraRig {
       focus.addScaledVector(scratch.set(0, 1, 0).applyQuaternion(attitude), 20 * f.chuteInflation)
       let span = 7 + 47 * f.chuteInflation + 3 * rover.rampDeploy
       if (orbiter) {
-        const separation = enuToThreeVector3(orbiter.positionEnu, scratch).sub(center)
+        const separation = scratch.subVectors(this.orbiter.position, center)
         const distance = separation.length()
-        const stack = 1 - smoothstep(distance, 40, 150)
+        const stack = 1 - smoothstep(distance, ORBITER_PAIR_DISTANCE_M, 150)
         focus.addScaledVector(separation, stack * .5)
         span += stack * (10 + distance)
       }
@@ -235,12 +240,13 @@ export class MarsCameraRig {
       focus.y -= (1 - open) * (1.18 * burn + .45 * h * scan)
       const near = (inspect ? 5.5 : 6.7) + hot * (inspect ? 2.1 : 4) + 2 * f.legDeployRatio
       range = lerp(near + 3.7 * burn + 1.55 * h * scan, lerp(70, 7.2, this.chuteCloseup), chute)
+      let stack = 0
       if (orbiter) {
-        const delta = enuToThreeVector3(orbiter.positionEnu, scratch).sub(center)
+        const delta = scratch.subVectors(this.orbiter.position, center)
         const distance = delta.length()
-        const wide = 1 - smoothstep(distance, 40, 150)
-        focus.addScaledVector(delta, wide * .5)
-        range = lerp(range, 21.5 + 1.32 * distance, wide)
+        stack = 1 - smoothstep(distance, ORBITER_PAIR_DISTANCE_M, 150)
+        focus.addScaledVector(delta, stack * .5)
+        range = lerp(range, 14.5 + 1.32 * distance, stack)
       }
       if (rover.phase !== 'STOWED') {
         const delta = enuToThreeVector3(rover.positionEnu, scratch).sub(center)
@@ -248,12 +254,15 @@ export class MarsCameraRig {
         focus.addScaledVector(delta, .5 * drive)
         range += rover.rampDeploy * 1.2 + drive * delta.length() * .83
       }
-      // 主视口只用上下栏之间的可见高度构图，画中画与纯净模式仍使用完整画幅。
-      const bars = camera === this.camera && this.hudInsets
-      if (bars && chute) {
+      // 两器同框时还需避开右侧小窗。画中画与纯净模式使用完整画幅。
+      if (bars && (stack || chute)) {
         const height = Math.max(.2, 1 - (bars.top + bars.bottom) / this.height)
-        range *= lerp(fit, Math.max(1 / height, (1 - .4 * open) / camera.aspect), chute)
-        lift = .5 * chute * (bars.bottom - bars.top) / this.height
+        const side = (bars.right ?? 0) / this.height
+        const visible = stack ? Math.max(.92 / height, 1 / (camera.aspect - side))
+          : Math.max(1 / height, (1 - .4 * open) / camera.aspect)
+        range *= lerp(fit, visible, stack || chute)
+        lift = .5 * (stack || chute) * (bars.bottom - bars.top) / this.height
+        shift = .5 * stack * side
       } else range *= fit
     }
     const fixed = mode === 'SELFIE' && rover.selfieCameraEnu || mode === 'SURFACE'
@@ -265,7 +274,7 @@ export class MarsCameraRig {
     arm.applyAxisAngle(camera.up, input.yaw)
     right.crossVectors(camera.up, arm).normalize()
     const scale = range * 2 * Math.tan(degToRad(camera.fov / 2))
-    focus.addScaledVector(right, input.panX * scale)
+    focus.addScaledVector(right, (input.panX + shift) * scale)
       .addScaledVector(scratch.crossVectors(arm, right), (input.panY - lift) * scale)
     camera.position.copy(focus).addScaledVector(arm, range)
     if (mode !== 'ORBIT' && h < 3000) {
@@ -282,6 +291,31 @@ export class MarsCameraRig {
     const { center, attitude, focus, scratch, model } = this
     const p = camera.position
     switch (marsInsetMode(f)) {
+      case 'ORBITER': {
+        // 用本体坐标跟拍，进入舱离开后仍能观察环绕器调姿和抬轨。
+        const { position, quaternion } = this.orbiter
+        const bars = camera === this.camera ? this.hudInsets : undefined
+        const side = (bars?.right ?? 0) / this.height
+        const height = bars ? Math.max(.2, 1 - (bars.top + bars.bottom) / this.height) : 1
+        const distance = position.distanceTo(center)
+        const turn = smoothstep(distance, 6, 21)
+        // 点火前给主喷管上方的真空羽流留出空间，关机后平滑收回。
+        const cutoff = TIANWEN1_SPEC.orbiter.cutoffS
+        const burn = smoothstep(distance, 15, 22) * (1 - smoothstep(f.t, cutoff, cutoff + 4))
+        const range = Math.max(lerp(10.6, 13.5, burn) / height, 19.6 / (camera.aspect - side))
+        p.set(.22, lerp(.58, -.38, turn), .86).normalize().multiplyScalar(range)
+          .applyQuaternion(quaternion).add(position)
+        camera.up.applyQuaternion(quaternion)
+        camera.lookAt(position)
+        camera.fov = 46
+        camera.translateY(2.25 * burn)
+        if (bars) {
+          const half = range * Math.tan(degToRad(camera.fov / 2))
+          camera.translateX(half * side)
+          camera.translateY(half * (bars.top - bars.bottom) / this.height)
+        }
+        return
+      }
       case 'TRIM':
         p.set(2.6, -1.35, 3.2)
         focus.set(0, .24, .62)

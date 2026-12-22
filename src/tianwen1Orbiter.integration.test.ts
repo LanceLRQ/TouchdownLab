@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createMarsSimulation } from '@/sim/marsSimulation'
+import { MarsCameraRig } from './render/mars/marsCameras'
 import { MARS_SUN } from './render/mars/marsSky'
 import { Tianwen1Model } from './render/mars/tianwen1Model'
 
@@ -79,6 +80,7 @@ it('两器分离才加载 Blender 资产，翼阵对日、喷口对齐，回拨�
     expect(wings.children.filter(o => o.name.startsWith('TW1_Array_'))).toHaveLength(6)
     const plume = orbiter.getObjectByName('avoidance-plume')!
     expect(local.max.y).toBeCloseTo(plume.position.y, 4)
+    const rig = new MarsCameraRig(flight.terrain, model)
     const panelNormal = new THREE.Vector3(), sun = new THREE.Vector3()
     let last = 0
     for (const t of [0, 15, 15.05, 18, 22, 25, 30, 35, 40, 45, 48, 295.5]) {
@@ -94,6 +96,26 @@ it('两器分离才加载 Blender 资产，翼阵对日、喷口对齐，回拨�
       panelNormal.set(0, 1, 0).applyQuaternion(wings.quaternion)
       expect(panelNormal.dot(sun)).toBeCloseTo(1, 6)
       expect(plume.visible).toBe(t >= 45 && t < 295)
+      for (const [width, height, right] of [[1440, 900, 330], [390, 844, 0], [844, 390, 276]]) {
+        rig.resize(width, height)
+        const top = 54, bottom = height < 500 ? 154 : 220
+        rig.hudInsets = { top, bottom, right }
+        for (const mode of ['FOLLOW', 'ONBOARD'] as const) {
+          if (mode === 'FOLLOW' && distance > 40) continue
+          rig.setMode(mode)
+          const camera = rig.update(frame)
+          if (mode === 'ONBOARD' && frame.orbiter!.thrustN) {
+            const tip = new THREE.Vector3(0, -1, 0).applyMatrix4(plume.matrixWorld).project(camera)
+            expect((1 - tip.y) * height / 2).toBeGreaterThan(top)
+          }
+          for (const x of [-6.63, 6.63]) for (const z of [-.9, .9]) {
+            const p = new THREE.Vector3(x, 0, z).applyMatrix4(wings.matrixWorld).project(camera)
+            const px = (1 + p.x) * width / 2, py = (1 - p.y) * height / 2
+            expect(Math.min(px, width - right - px, py - top, height - bottom - py),
+              `${mode} T+${t} ${width}×${height} (${px}, ${py})`).toBeGreaterThan(0)
+          }
+        }
+      }
     }
     flight.rewindTo(0)
     model.update(flight.frame)

@@ -95,6 +95,8 @@ it('大厅不推进，任务可暂停、单步、回退并恢复播放，切换�
 
 it('分离剖面强制 15 秒 1×，闹钟后默认巡航达到 16×，经过 EI 后回退重新同步', () => {
   mission.start(defaultMarsConfig({ profile: 'TW1_ORBIT_SEP' }), true)
+  const lens = get('#mars-camera-inset summary')
+  expect(lens.textContent).toContain('环绕器跟拍')
   const rates = new Set<number>()
   for (let i = 0; i < 800 && current().t < 616; i++) {
     mission.frame(.1, 60)
@@ -103,9 +105,11 @@ it('分离剖面强制 15 秒 1×，闹钟后默认巡航达到 16×，经过 EI
     if (Math.abs(current().t - 45) < .5 || Math.abs(current().t - 615) < .5) expect(speed()).toBe(1)
   }
   expect(current().phase).toBe('HYPERSONIC_ENTRY')
+  expect(lens.textContent).toContain('迎风配平')
   expect(Math.max(...rates)).toBe(16)
   mission.cameraInput.handleGamepadAction('rewind15s')
   expect(current().phase).toBe('ENTRY_COAST')
+  expect(lens.textContent).toContain('环绕器跟拍')
   const t = current().t
   mission.frame(.1, 60)
   expect(current().t).toBe(t)

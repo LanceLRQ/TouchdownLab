@@ -89,6 +89,68 @@ it('实飞轨迹分段着色，NPC 预测对齐，动态阴影随开伞与抛罩
   scene.dispose()
 }, 20000)
 
+it('环绕器全景标记按主副视口投影分开显示，切镜、隐藏航迹与回拨时无残留', () => {
+  const scene = new MarsSceneController(document.createElement('div'))
+  scene.resize(1280, 720)
+  scene.setCameraMode('ORBIT')
+  const { marker, orbiterMarker } = scene.trajectory
+  const orbiter = { separated: true, positionEnu: { x: 200000, y: 0, z: 125000 },
+    velocityEnu: { x: -4500, y: 0, z: 0 }, thrustN: 0, burnDirectionEnu: { x: 0, y: 0, z: 1 } }
+  const far = marsFrame({ profile: 'TW1_ORBIT_SEP', phase: 'ENTRY_COAST', t: 600, orbiter })
+  const stack = { ...far, t: 12, phase: 'ORBIT_APPROACH' as const, orbiter: { ...orbiter, separated: false } }
+  const view = { ...inset, width: 1280, height: 720 }
+  const visible: boolean[] = []
+  gpu.draw.mockImplementation(() => visible.push(orbiterMarker.visible))
+  scene.update(stack)
+  scene.update({ ...far, t: 20, orbiter: { ...orbiter, positionEnu: { ...orbiter.positionEnu, x: 3 } } })
+  scene.update(far)
+  expect(visible).toEqual([false, false, true])
+  expect(orbiterMarker.position).toEqual(scene.model.orbiter.position)
+  expect(orbiterMarker.material.color).not.toEqual(marker.material.color)
+  expect(orbiterMarker.material.depthTest).toBe(true)
+  expect(orbiterMarker.material.depthWrite).toBe(false)
+  expect(orbiterMarker.visible).toBe(false)
+  const sun = scene.world.group.parent!.children.find(item => item instanceof THREE.DirectionalLight)!
+  const target = sun.target.position.clone(), half = sun.shadow.camera.right
+  // 分离约 13 秒后，环绕器中心距进入舱约 11.4 m，整个翼展仍在两器同框范围内。
+  const near = { ...far, t: 28, phase: 'ORBITER_SEPARATION' as const, orbiter: {
+    ...orbiter, positionEnu: { ...far.positionEnu, z: far.positionEnu.z + 8.45 },
+  } }
+  scene.update(near)
+  for (const [body, radius] of [[scene.model.orbiter, 6.7], [scene.model.lander, 2.3]] as const) {
+    expect(sun.target.position.distanceTo(body.position) + radius).toBeLessThan(sun.shadow.camera.right)
+  }
+  scene.update(far)
+  scene.setTrajectoryVisible(true)
+  gpu.draw.mockImplementationOnce(() => {
+    expect(scene.trajectory.group.visible).toBe(false)
+    expect(sun.target.position.distanceTo(scene.model.orbiter.position)).toBeLessThan(.02)
+    expect(sun.shadow.camera.right).toBeGreaterThan(6.4)
+    expect(orbiterMarker.visible).toBe(false)
+  })
+  scene.renderInset(inset)
+  expect(sun.target.position).toEqual(target)
+  expect(sun.shadow.camera.right).toBe(half)
+  scene.swapInsetCamera()
+  scene.update(far)
+  scene.renderInset(inset)
+  scene.renderInset(view)
+  expect(visible.slice(-3)).toEqual([false, false, true])
+  scene.setTrajectoryVisible(false)
+  scene.renderInset(view)
+  scene.setTrajectoryVisible(true)
+  scene.update(stack)
+  scene.renderInset(view)
+  scene.update(marsFrame())
+  scene.renderInset(view)
+  expect(visible.slice(-5)).toEqual([false, false, false, false, false])
+  const release = vi.spyOn(orbiterMarker.material, 'dispose')
+  const shared = vi.spyOn(marker.geometry, 'dispose')
+  scene.dispose()
+  expect(release).toHaveBeenCalledOnce()
+  expect(shared).toHaveBeenCalledOnce()
+}, 20000)
+
 it('真实 DEM 拾取、主副相机互换与图层还原，资源重复释放安全', () => {
   vi.clearAllMocks()
   const root = document.createElement('div')
