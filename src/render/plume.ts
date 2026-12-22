@@ -502,7 +502,10 @@ export class PlumeSystem {
     const diamondStrength = clamp(1 - expansion * 1.5, 0, 1) * (profile.propellant === 'HYDROGEN' ? 0.6 : kerosene ? 1 : 1.2)
     const mixing = profile.clustered ? smoothstep(3, 24, actuator.enginesFiring) : 0
     const spoolS = kerosene || shield ? 0.36 : 0.50
-    const flashS = catchLanding ? 0.36 : kerosene ? 0.22 : 0.20
+    const flashS = catchLanding ? (booster ? 0.72 : 0.36) : kerosene ? 0.22 : 0.20
+    const settledS = Math.max(spoolS, flashS)
+    // B23 观测已指定逐批切换时刻，不给 70 ms 的六机段再叠加单台点火延迟。
+    const replay = booster && actuator.activeNozzles !== undefined
     const staggerStepS = ((kerosene ? 0.14 : 0.18) - 0.03) / Math.max(1, this.plumeMeshes.length - 2)
     let lightPower = 0
     let flashTotal = 0
@@ -527,8 +530,10 @@ export class PlumeSystem {
         }
         if (wasLit && booster) {
           // 中环先灭，外环隔台分两批收束。返场结束时留一束较长的中心余焰。
-          const duration = meco && i >= 13 ? (i % 2 ? 0.72 : 1.18)
-            : coast && i === 2 ? 0.38 : SHUTDOWN_S
+          let duration = SHUTDOWN_S
+          if (replay) duration = 0.06
+          else if (meco && i >= 13) duration = i % 2 ? 0.72 : 1.18
+          else if (coast && i === 2) duration = 0.38
           this.shutdownDuration[i] = duration + 0.02 * Math.sin(i * 2.4)
         }
         const duration = this.shutdownDuration[i]!
@@ -557,12 +562,12 @@ export class PlumeSystem {
       this.ignitionAge[i] = snap ? Infinity : (wasLit ? this.ignitionAge[i]! : 0) + stepS
       // 返场先亮交错的十台外环机，再补齐另十台。沿用单机错峰，保留组内的细微差异。
       if (boostback && i >= 13 && !wasLit) this.ignitionAge[i]! -= i % 2 ? 0.49 : 0.99
-      const staggerS = shield ? HOT_STAGE_DELAY_S[i]! : i === 0 ? 0 : Math.fround(0.03 + (i - 1) * staggerStepS)
+      const staggerS = shield ? HOT_STAGE_DELAY_S[i]! : replay || i === 0 ? 0 : Math.fround(0.03 + (i - 1) * staggerStepS)
       const localT = this.ignitionAge[i]! - staggerS
       mesh.visible = localT >= 0
       if (!mesh.visible) continue
 
-      if (localT >= spoolS) this.ignitionAge[i] = Infinity
+      if (localT >= settledS) this.ignitionAge[i] = Infinity
       const progress = clamp(localT / spoolS, 0, 1)
       const ease = 1 - (1 - progress) * (1 - progress)
       const flash = localT < flashS ? Math.sin(localT / flashS * Math.PI) : 0

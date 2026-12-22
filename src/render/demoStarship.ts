@@ -250,13 +250,16 @@ export const superHeavyDemo: DemoScenario = {
   },
 }
 
-/** 仅复现图标稳定段。视频 06:50.8 全暗对齐脚本捕获，姿态和羽流强度均为示意。 */
+/** 复现 B23 着陆灯图，保留点火和减机时的短过渡。视频 06:50.8 全暗对齐脚本捕获，姿态和羽流强度均为示意。 */
 export const b23NozzleDemo: DemoScenario = {
   duration: SH_CATCH_T + 3,
   sample(t) {
     const sample = superHeavyDemo.sample(t)
-    const indices = t < SH_CATCH_T - 22.9 ? B23_NOZZLES[0]   // 06:27.9 前
-      : t < SH_CATCH_T - 17.3 ? B23_NOZZLES[12]              // 至 06:33.5
+    const indices = t < SH_CATCH_T - 23.1 ? B23_NOZZLES[0]   // 06:27.70 前
+      : t < SH_CATCH_T - 22.97 ? B23_NOZZLES[2]              // 至 06:27.83
+      : t < SH_CATCH_T - 22.9 ? B23_NOZZLES[6]               // 至 06:27.90
+      : t < SH_CATCH_T - 17.4 ? B23_NOZZLES[12]              // 至 06:33.40
+      : t < SH_CATCH_T - 17.3 ? B23_NOZZLES[7]               // 至 06:33.50
       : t < SH_CATCH_T - 3.4 ? B23_NOZZLES[5]                // 至 06:47.4
       : t < SH_CATCH_T ? B23_NOZZLES[2] : B23_NOZZLES[0]
     sample.actuator.activeNozzles = indices

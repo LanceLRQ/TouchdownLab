@@ -6,6 +6,7 @@ import { createActuatorState } from '@/vehicle/actuators'
 import { PlumeSystem, firingEngineIndices, perEngineIntensity, plumeExpansionFromDensity } from './plume'
 import { NewShepardModel } from './newShepard'
 import { SUPER_HEAVY_PLUME } from './superHeavy'
+import { b23NozzleDemo, SH_CATCH_T } from './demoStarship'
 import { STARSHIP_PLUME } from './starshipBody'
 import type { PlumeProfile } from './vehicleModel'
 
@@ -417,10 +418,15 @@ it('片元着色器不把零或负底数传给 pow，避免尾端出现 NaN 黑�
   plumes.dispose()
 })
 
-it('超重按实际切换分批熄灭和恢复外环，倒计时、暂停和回拨不触发返场序列', () => {
+function createBoosterPlumes() {
   const mounts = SUPER_HEAVY_PLUME.exitRadii.map(() => new THREE.Object3D())
   const system = new PlumeSystem({ plumeProfile: SUPER_HEAVY_PLUME, getEngineExhaustMounts: () => mounts })
   const jets = mounts.map(m => m.getObjectByName('engine-plume') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>)
+  return { system, jets }
+}
+
+it('超重按实际切换分批熄灭和恢复外环，倒计时、暂停和回拨不触发返场序列', () => {
+  const { system, jets } = createBoosterPlumes()
   const frame = (n: number, t: number) => {
     const actuator = Object.freeze({ ...createActuatorState(), enginesFiring: n, throttleActual: n ? 0.65 : 0 })
     system.update({ airDensity: 0.001 } as DerivedState, actuator, t)
@@ -453,5 +459,31 @@ it('超重按实际切换分批熄灭和恢复外环，倒计时、暂停和回�
   expect(frame(0, 40.5)).toHaveLength(0)
   system.reset()
   expect(frame(33, 31)).toHaveLength(33)
+  system.dispose()
+})
+
+it('B23 喷口跟上短暂的六机和七机灯图，喷流达到全长后暖光继续平滑消退', () => {
+  const { system, jets } = createBoosterPlumes()
+  const frame = (videoTime: number) => {
+    const { state, derived, actuator } = b23NozzleDemo.sample(SH_CATCH_T - 410.8 + videoTime)
+    system.update(derived, actuator, state.t, true)
+    return jets.flatMap((jet, i) => jet.visible ? [i] : [])
+  }
+  expect(frame(387.69)).toEqual([])
+  expect(frame(387.71)).toEqual([0, 1])
+  expect(frame(387.85)).toEqual([0, 1, 4, 8, 10, 12])
+  expect(frame(387.92)).toHaveLength(12)
+  const color = jets[0]!.material.uniforms.uBodyColor.value as THREE.Color
+  frame(388.20)
+  const warm = color.r
+  frame(388.24)
+  expect(color.r).toBeLessThan(warm)
+  expect(color.r).toBeGreaterThan(color.b)
+  frame(388.6)
+  expect(color.b).toBeGreaterThan(color.r)
+  frame(393.39)
+  frame(393.41)
+  expect(frame(393.49)).toEqual([0, 1, 3, 6, 7, 10, 11])
+  expect(frame(393.59)).toEqual([0, 1, 3, 6, 10])
   system.dispose()
 })

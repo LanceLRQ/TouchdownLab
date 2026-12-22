@@ -648,6 +648,18 @@ export class ParticleSystem {
           r: 0.96, g: 0.97, b: 1, alpha: 0.45, buoyancy: 0, drag: 1.5,
         }
       }, true)
+      // 喷流顶住迎面气流，先向下冲开，再从尾裙外侧折返。沿用白汽的箭底相对坐标。
+      this.emit('catchFlare', 360, dt, () => {
+        const angle = this.random() * 2 * Math.PI
+        const x = Math.cos(angle), z = Math.sin(angle)
+        const radial = 22 + this.random() * 13
+        const heat = this.random()
+        return {
+          x: x * 2, y: -2, z: z * 2, vx: x * radial, vy: -24 - heat * 12, vz: z * radial,
+          life: 0.56 + this.random() * 0.28, startSize: 3, endSize: 4.5 + heat * 4,
+          r: 2.1, g: 0.21 + heat * 0.47, b: 0.025, alpha: 0.35, buoyancy: 120 + heat * 55, drag: 4,
+        }
+      }, true)
     }
 
     // 着陆扬尘/水汽：箭底离着陆面 60 m 内。

@@ -25,6 +25,8 @@ export const RAPTOR_MOUNTS = RAPTOR_RINGS.flatMap(ring => Array.from({ length: r
 // 视频下方亮点按项目的发动机图下标记录，不代表真实编号或故障诊断。
 export const B23_NOZZLES = {
   12: [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  7: [0, 1, 3, 6, 7, 10, 11],
+  6: [0, 1, 4, 8, 10, 12],
   5: [0, 1, 3, 6, 10],
   2: [0, 1],
   0: [],

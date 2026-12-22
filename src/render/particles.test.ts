@@ -435,3 +435,42 @@ describe('ParticleSystem', () => {
     expect(positions(reused)).toEqual(positions(fresh))
   })
 })
+
+it('超重着陆点火的暖色气团先向下扩散，再从尾裙外侧回卷并消散', () => {
+  const system = new ParticleSystem()
+  system.setPropellant('METHANE')
+  const c = liftoffContext({
+    phase: 'LANDING_BURN', enginesFiring: 13, altitude: 2200, dt: 0.05,
+    rocketBase: new THREE.Vector3(0, 2200, 0), landingIgnition: true,
+  })
+  const colors = system.object.geometry.getAttribute('iColorAlpha')
+  const warm = () => {
+    const p = positions(system)
+    return Array.from({ length: system.liveCount }, (_, i) => i)
+      .filter(i => colors.getX(i) > colors.getZ(i) * 2)
+      .map(i => ({ y: p[i * 4 + 1]! - c.rocketBase.y, r: Math.hypot(p[i * 4]!, p[i * 4 + 2]!) }))
+  }
+  system.update(c)
+  const initial = warm()
+  expect(initial.length).toBeGreaterThan(0)
+  expect(initial.every(p => p.y < 0)).toBe(true)
+  c.landingIgnition = false
+  c.dt = 0
+  system.update(c)
+  expect(warm()).toEqual(initial)
+  c.dt = 0.05
+  for (let i = 0; i < 10; i++) {
+    c.rocketBase.y -= 12
+    system.update(c)
+  }
+  const curl = warm().filter(p => p.y > 0)
+  expect(curl.length).toBeGreaterThan(0)
+  expect(curl.every(p => p.r > 4.5)).toBe(true)
+  for (let i = 0; i < 15; i++) system.update(c)
+  expect(system.liveCount).toBe(0)
+  system.reset()
+  c.landingIgnition = true
+  system.update(c)
+  expect(warm()).toEqual(initial)
+  system.dispose()
+})
