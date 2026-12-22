@@ -99,7 +99,7 @@ export const PARAM_HELP = {
     summary: '点火后单台发动机保持运转所允许的最低节流比例。',
     effectUp: '最小可用推力抬高，近地低速时更容易出现制导请求低于发动机能力的情况。',
     effectDown: '允许更柔和的末段制动；着陆效果仍取决于点火时机和可用推力。',
-    nominal: '星舰飞船三机翻转下限估为 20%，减机后至少使用 30%。超重助推器默认 40%。',
+    nominal: '默认 40%。',
   },
   thrustScale: {
     title: '推力偏差系数',
@@ -286,7 +286,7 @@ const PARAM_HELP_EN = {
     summary: 'The lowest throttle setting allowed for each running engine.',
     effectUp: 'Raises minimum thrust, making it more likely that guidance requests less thrust than the engine can provide near the ground.',
     effectDown: 'Allows gentler terminal braking. The outcome also depends on ignition timing and available thrust.',
-    nominal: 'Starship uses an estimated 20% minimum during the three-engine flip and at least 30% after step-down. Super Heavy defaults to 40%.',
+    nominal: 'Defaults to 40%.',
   },
   thrustScale: {
     title: 'Thrust Scale',
@@ -480,10 +480,17 @@ const NG_HELP: HelpOverrides = {
   },
 }
 
+const STARSHIP_HELP: HelpOverrides = {
+  throttleMin: {
+    nominal: ['星舰飞船三机翻转下限估为 20%，减机后至少使用 30%。',
+      'Starship uses an estimated 20% minimum during the three-engine flip and at least 30% after step-down.'],
+  },
+}
+
 export function parameterHelp(id: ParameterId, vehicle?: VehicleId): ParameterHelp {
   const defaults = (getLocale() === 'en' ? PARAM_HELP_EN : PARAM_HELP)[id]
   const overrides = vehicle === 'zhuque3' ? ZQ3_HELP[id] : vehicle === 'CZ10B' ? CZ10B_HELP[id]
-    : vehicle === 'NEW_GLENN' ? NG_HELP[id] : undefined
+    : vehicle === 'NEW_GLENN' ? NG_HELP[id] : vehicle === 'STARSHIP' ? STARSHIP_HELP[id] : undefined
   if (!overrides) return defaults
   const help: ParameterHelp = { ...defaults }
   for (const key of ['title', 'summary', 'effectUp', 'effectDown', 'nominal'] as const) {
