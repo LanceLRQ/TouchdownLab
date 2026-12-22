@@ -21,7 +21,7 @@ import type { PlumePropellant, VehicleModel } from './vehicleModel'
 import { tileableNoiseTexture } from './textures'
 
 // 以下均为渲染层视觉参数，不引自任何文档
-const LENGTH_VACUUM_BOOST = 1.6
+export const LENGTH_VACUUM_BOOST = 1.6
 const SHUTDOWN_S = 0.18
 const TEA_TEB_CORE = new THREE.Color(0.48, 1.0, 0.62)
 const TEA_TEB_BODY = new THREE.Color(0.12, 0.92, 0.36)
@@ -55,7 +55,15 @@ export function plumeExpansionFromDensity(densityRatio: number): number {
   return lerp(logDepth, smoothstep(0, 1, logDepth), 0.4)
 }
 
-/** 尾焰系统只需要箭体的排气挂点与尾焰参数（超重顶上的飞船本体也能单独挂一套）。 */
+/** 仅堆叠飞船提供。原点和方向用助推器局部坐标，避免在高空相减大坐标。 */
+export interface PlumeShield {
+  envelope: THREE.Vector4
+  rotation: THREE.Matrix3
+  jets: { origin: THREE.Vector3; open: number }[]
+  open: number
+  transmission: number
+}
+
 export type PlumeSource = Pick<VehicleModel, 'plumeProfile' | 'getEngineExhaustMounts'>
 
 const PLUME_VERTEX_SHADER = /* glsl */ `
@@ -66,6 +74,12 @@ uniform float uShapeFraction;
 uniform float uExitRadius;
 uniform float uExpansion;
 uniform float uDiamondCount;
+#ifdef HOT_STAGE
+uniform mat3 uToBooster;
+uniform vec3 uOrigin;
+varying vec3 vStart;
+varying vec3 vRay;
+#endif
 #ifdef CLUSTERED
 uniform float uMixing;
 uniform float uTime;
@@ -108,6 +122,11 @@ void main() {
                    + baseShape * dSeaTaperDs * (1.0 - untaper);
   #endif
   vec3 p = vec3(position.x * uExitRadius * shape, position.y * uLength, position.z * uExitRadius * shape);
+#ifdef HOT_STAGE
+  vec3 exitPoint = vec3(position.x, 0.0, position.z) * uExitRadius;
+  vStart = uOrigin + uToBooster * exitPoint;
+  vRay = uToBooster * (p - exitPoint);
+#endif
 
   // 保持近喷口的亮芯，在受限焰长末端平滑淡出。
   vS = s + (1.0 - uShapeFraction) * smoothstep(0.35, 1.0, -position.y);
@@ -142,6 +161,31 @@ varying float vS;
 varying float vAngle;
 varying vec3 vViewNormal;
 varying vec3 vViewDir;
+
+#ifdef HOT_STAGE
+varying vec3 vStart;
+uniform vec4 uEnvelope; // 外半径、穹顶高度、上环高度、环内半径
+varying vec3 vRay;
+
+// 从喷口到着色点的有限线段。避开实体及其下游阴影，不能只做相机深度测试。
+float unblocked() {
+  float dy = abs(vRay.y) < 1e-5 ? 1e-5 : vRay.y;
+  vec3 t = (vec3(0.0, uEnvelope.yz) - vStart.y) / dy;
+  float start = max(0.0, min(t.x, t.z));
+  float end = min(1.0, max(t.x, t.z));
+  if (end < start) return 1.0;
+  float closest = clamp(-dot(vStart.xz, vRay.xz) / max(1e-8, dot(vRay.xz, vRay.xz)), start, end);
+  float radius = length(vStart.xz + closest * vRay.xz);
+  float outside = smoothstep(uEnvelope.x, uEnvelope.x + 0.55, radius);
+  // 上环内侧允许照亮级间空腔，越过环梁或穹顶后不可重新出现。
+  vec3 a = vStart + start * vRay;
+  vec3 b = vStart + end * vRay;
+  float inner = max(length(a.xz), length(b.xz));
+  float inside = (1.0 - smoothstep(uEnvelope.w - 0.10, uEnvelope.w, inner))
+               * smoothstep(uEnvelope.y, uEnvelope.y + 0.2, min(a.y, b.y));
+  return outside + inside;
+}
+#endif
 
 void main() {
   #include <logdepthbuf_fragment>
@@ -192,6 +236,9 @@ void main() {
     vec3 color = bodyTint * tail * (0.55 + 0.7 * turbulence)
                + uCoreColor * (core * 2.5 + diamonds * 2.0);
     gl_FragColor = vec4(color * body * uIntensity, 1.0);
+  #endif
+  #ifdef HOT_STAGE
+    gl_FragColor.rgb *= unblocked();
   #endif
 }
 `
@@ -287,7 +334,7 @@ export class PlumeSystem {
   private readonly engineLightBaseColor: THREE.Color
   private readonly vehicle: PlumeSource
 
-  constructor(vehicle: PlumeSource) {
+  constructor(vehicle: PlumeSource, private readonly shield?: PlumeShield) {
     this.vehicle = vehicle
     this.geometry = new THREE.CylinderGeometry(1, 1, 1, 20, 24, true)
     this.geometry.translate(0, -0.5, 0)
@@ -324,10 +371,16 @@ export class PlumeSystem {
     const maxSpread = vehicle.plumeProfile.clustered ? 10 : 5
     this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -halfLength, 0), Math.hypot(halfLength, maxSpread * maxExitRadius))
     const colors = PLUME_COLORS[propellant]
+    const shieldUniforms = (i: number): Record<string, THREE.IUniform> => shield ? {
+      uToBooster: { value: shield.rotation },
+      uEnvelope: { value: shield.envelope },
+      uOrigin: { value: shield.jets[i]!.origin },
+    } : {}
     this.plumeMeshes = []
     this.plumeMaterials = []
     exhaustMounts.forEach((mount, i) => {
       const uniforms: PlumeUniforms = {
+        ...shieldUniforms(i),
         uLength: { value: minLength },
         uShapeFraction: { value: 1 },
         uExitRadius: { value: exitRadii[i]! },
@@ -343,7 +396,7 @@ export class PlumeSystem {
       }
       if (vehicle.plumeProfile.clustered) uniforms.uMixing = { value: 0 }
       const material = new THREE.ShaderMaterial({
-        defines: vehicle.plumeProfile.clustered ? { CLUSTERED: 1 } : {},
+        defines: { ...(vehicle.plumeProfile.clustered && { CLUSTERED: 1 }), ...(shield && { HOT_STAGE: 1 }) },
         uniforms,
         vertexShader: PLUME_VERTEX_SHADER,
         fragmentShader: PLUME_FRAGMENT_SHADER,
@@ -363,8 +416,9 @@ export class PlumeSystem {
     const baseMount = exhaustMounts[0]!
     const baseRadius = maxExitRadius * Math.min(3.6, 1.25 + 0.35 * Math.sqrt(nozzleCount))
     this.outerBellMaterial = new THREE.ShaderMaterial({
-      defines: { OUTER_BELL: 1 },
+      defines: { OUTER_BELL: 1, ...(shield && { HOT_STAGE: 1 }) },
       uniforms: {
+        ...shieldUniforms(0),
         uLength: { value: minLength },
         uShapeFraction: { value: 1 },
         uExitRadius: { value: baseRadius },
@@ -423,6 +477,7 @@ export class PlumeSystem {
     const throttle = Number.isFinite(actuator.throttleActual) ? clamp(actuator.throttleActual, 0, 1) : 0
     const time = Number.isFinite(simTimeS) ? simTimeS % 1000 : 0
     const profile = this.vehicle.plumeProfile
+    const shield = this.shield
     const colors = catchLanding ? CATCH_PLUME_COLORS : PLUME_COLORS[profile.propellant]
     const length = lerp(profile.minLength, profile.maxLength, throttle) * lerp(LENGTH_VACUUM_BOOST, 1, densityRatio)
     const firingMask = this.firingMasks[actuator.enginesFiring]
@@ -493,6 +548,7 @@ export class PlumeSystem {
       const intensityScale = lerp(0.28, 1, ease) * (kerosene ? 1 + 0.22 * flash : 1)
       const freeLength = length * lerp(0.16, 1, ease)
       u.uLength.value = Math.min(freeLength, clearance)
+      if (shield) u.uLength.value = lerp(u.uLength.value, freeLength, smoothstep(0.01, 0.85, shield.jets[i]!.open))
       u.uShapeFraction.value = u.uLength.value / freeLength
       u.uExpansion.value = expansion
       u.uDiamondCount.value = diamondCount
@@ -538,12 +594,14 @@ export class PlumeSystem {
     if (kerosene && firingNozzles > 0) this.engineLight.color.lerp(TEA_TEB_BODY, flashTotal / firingNozzles)
     if (catchLanding && firingNozzles > 0) this.engineLight.color.lerp(CATCH_FLASH_BODY, flashTotal / firingNozzles)
 
-    this.outerBellMesh.visible = expansion > OUTER_BELL_START && lightPower > 1e-4 && clearance > profile.minLength
+    const opening = shield?.open ?? smoothstep(profile.minLength, profile.maxLength, clearance)
+    this.outerBellMesh.visible = expansion > OUTER_BELL_START && lightPower > 1e-4 && opening > 0
     if (this.outerBellMesh.visible) {
       const u = this.outerBellMaterial.uniforms
-      const bellVisibility = smoothstep(OUTER_BELL_START, 0.62, expansion) * smoothstep(profile.minLength, profile.maxLength, clearance)
+      const bellVisibility = smoothstep(OUTER_BELL_START, 0.62, expansion) * opening
       const freeLength = length * lerp(1.15, 1.55, expansion)
       u.uLength.value = Math.min(freeLength, clearance)
+      if (shield) u.uLength.value = lerp(u.uLength.value, freeLength, smoothstep(0.08, 0.95, shield.transmission))
       u.uShapeFraction.value = u.uLength.value / freeLength
       u.uIntensity.value = 0.68 * bellVisibility * Math.sqrt(lightPower / this.plumeMeshes.length) * luminosity
       u.uTime.value = time

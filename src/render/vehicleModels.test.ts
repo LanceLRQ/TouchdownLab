@@ -490,13 +490,29 @@ it('热分离时尾焰止于助推器穹顶，随两级净空恢复，回拨后�
   // 倾斜时，靠近喷口的一侧会进一步压缩净空。
   show('FLIP', 103, 0.06)
   expect(core.uLength.value).toBeLessThan(clearance + 16)
-  expect(bell.material.uniforms.uLength.value).toBe(core.uLength.value)
+  // 共用外焰会向空出的一侧展开，按与内焰相同的实体包络遮挡。
+  expect(bell.material.uniforms.uLength.value).toBeGreaterThan(core.uLength.value)
+  expect(bell.material.uniforms.uEnvelope.value).toBe(core.uEnvelope.value)
+  expect(core.uEnvelope.value.y).toBeCloseTo(dome.max.y, 5)
+  expect(core.uEnvelope.value.z).toBe(BOOSTER_LENGTH)
+  const truss = model.object.getObjectByName('hot-stage-ring') as THREE.Mesh
+  const vertices = truss.geometry.getAttribute('position')
+  for (let i = 0; i < vertices.count; i++) {
+    const r = Math.hypot(vertices.getX(i), vertices.getZ(i))
+    expect(r).toBeGreaterThanOrEqual(core.uEnvelope.value.w)
+    expect(r).toBeLessThanOrEqual(core.uEnvelope.value.x)
+  }
+  expect(core.uToBooster.value.elements[4]).toBeCloseTo(Math.cos(0.06), 6)
   // 轴向间距相同，横向错开后可延伸。若助推器另一端还横在喷流下方，仍须限长。
   show('FLIP', 103, 0, 18)
-  expect(core.uLength.value).toBeGreaterThan(clearance + 16)
-  expect(core.uLength.value).toBeLessThan(48 * 1.6)
+  expect(core.uLength.value).toBeCloseTo(48 * 1.6)
   show('FLIP', 103, 0.3)
-  expect(core.uLength.value).toBeLessThan(21)
+  // 近端已错开，但中心射线会打到筒身。外侧未命中的采样仍可延伸。
+  model.object.updateMatrixWorld(true)
+  const axis = new THREE.Raycaster(jets[0]!.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0, -1, 0))
+  expect(axis.intersectObject(model.object.getObjectByName('booster-body')!, false)).not.toHaveLength(0)
+  expect(core.uLength.value).toBeLessThan(jets[5]!.material.uniforms.uLength.value)
+  expect(core.uShapeFraction.value).toBeLessThan(0.5)
   show('FLIP', 107)
   expect(core.uLength.value).toBeCloseTo(48 * 1.6)
   expect(core.uShapeFraction.value).toBe(1)
@@ -506,6 +522,35 @@ it('热分离时尾焰止于助推器穹顶，随两级净空恢复，回拨后�
   expect(core.uLength.value).toBeCloseTo(clearance, 5)
   show('HOT_STAGING', 100)
   expect(core.uLength.value).toBeCloseTo(clearance, 5)
+  expect(bell.visible).toBe(false)
+  model.dispose()
+})
+
+it('热分离横移时先放开无遮挡喷口，侧喷与外焰交叠，回拨能恢复全部遮挡', () => {
+  const model = new SuperHeavyModel()
+  const jets = model.object.getObjectsByProperty('name', 'engine-plume') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>[]
+  const bell = model.object.getObjectByName('engine-plume-outer-bell')!
+  const vents = model.object.getObjectByName('hot-stage-vents')!
+  const show = (t: number, east: number) => {
+    const { state, derived, actuator } = sample(t < 101 ? 'HOT_STAGING' : 'FLIP', t)
+    derived.airDensity = 0
+    derived.enuPosition.x = east
+    model.update(state, derived, actuator, 0)
+    return jets.map(j => j.material.uniforms.uLength.value as number)
+  }
+  const attached = show(100, 0)
+  show(101, 0)
+  const split = show(102, 5)
+  expect(Math.max(...split)).toBeGreaterThan(60)
+  expect(Math.min(...split)).toBeLessThan(6)
+  expect(vents.visible).toBe(true)
+  expect(bell.visible).toBe(true)
+  expect(show(102, 5)).toEqual(split)
+  const reversed = show(102, -5)
+  expect(reversed[3]).toBeGreaterThan(split[3]!)
+  expect(reversed[4]).toBeLessThan(split[4]!)
+  expect(show(102, 0)).toEqual(jets.map(() => expect.closeTo(5.67, 4)))
+  expect(show(100, 0)).toEqual(attached)
   expect(bell.visible).toBe(false)
   model.dispose()
 })

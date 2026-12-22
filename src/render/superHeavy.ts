@@ -24,7 +24,7 @@ import {
 } from './rocketGeometry'
 import { beamGeometry, mergeAll } from './structureGeometry'
 import { createParticleBillboards } from './particles'
-import { PlumeSystem } from './plume'
+import { LENGTH_VACUUM_BOOST, PlumeSystem, type PlumeShield } from './plume'
 import { StarshipBody, STARSHIP_PLUME, stainlessMaterial } from './starshipBody'
 import { engineMetalMaterial } from './textures'
 import type { PlumeProfile, VehicleModel } from './vehicleModel'
@@ -39,6 +39,16 @@ const PUFFS_PER_WINDOW = 14
 const DOME_BASE_Y = BOOSTER_LENGTH - HOT_STAGE_RING_HEIGHT + 0.18
 const DOME_HEIGHT = 1.75
 const DOME_TOP_Y = DOME_BASE_Y + DOME_HEIGHT
+const TRUSS_RADIUS = BOOSTER_RADIUS - 0.18
+// 斜撑跨过圆周的一段弦，向内再留方梁半对角线。不能用上环梁内径代替窗口净空。
+const TRUSS_INSIDE = TRUSS_RADIUS * Math.cos(Math.PI / RING_BAYS) - 0.32 * Math.SQRT1_2
+const TRUSS_OUTSIDE = TRUSS_RADIUS + 0.34 * Math.SQRT1_2 + 0.01 // 含 1 cm 遮挡余量
+// 中心线及两圈错开的采样线。xy 为喷口截面坐标，z 为相对轴线的扩散斜率。
+const JET_RAYS = Array.from({ length: 13 }, (_, i) => {
+  const angle = i * Math.PI / 3 + (i > 6 ? Math.PI / 6 : 0)
+  const r = i === 0 ? 0 : i <= 6 ? 0.45 : 0.9
+  return new THREE.Vector3(r * Math.cos(angle), r * Math.sin(angle), 0.075)
+})
 export { BOOSTER_CATCH_PIN_HEIGHT }
 /** V3 栅格舵的渲染尺寸与方位，铰链在集成桁架下方。 */
 const GRIDFIN_MOUNT_Y = 67.45
@@ -94,6 +104,17 @@ export class SuperHeavyModel implements VehicleModel {
   private readonly upper = new StarshipBody(0)
   /** 上面级自己的尾焰：热分离时飞船点火，由本模型驱动，不经外层 PlumeSystem */
   private readonly upperPlume: PlumeSystem
+  private readonly shield: PlumeShield = {
+    envelope: new THREE.Vector4(TRUSS_OUTSIDE, DOME_TOP_Y, BOOSTER_LENGTH, TRUSS_INSIDE),
+    rotation: new THREE.Matrix3(),
+    jets: this.upper.engines.map(() => ({ origin: new THREE.Vector3(), open: 0 })),
+    open: 0,
+    transmission: 0,
+  }
+  private readonly inverseStage = new THREE.Quaternion()
+  private readonly relativeRotation = new THREE.Matrix4()
+  private readonly rayStart = new THREE.Vector3()
+  private readonly rayDirection = new THREE.Vector3()
   private readonly vents = createParticleBillboards(RING_BAYS * 2 * PUFFS_PER_WINDOW)
   private readonly upperActuator: ActuatorState = {
     throttleActual: 1,
@@ -133,9 +154,9 @@ export class SuperHeavyModel implements VehicleModel {
     this.object.add(this.upper.group)
     this.upper.setFlapAngles([0.18, 0.18, 0.22, 0.22])
     this.upperPlume = new PlumeSystem({
-      plumeProfile: STARSHIP_PLUME,
+      plumeProfile: { ...STARSHIP_PLUME, clustered: true },
       getEngineExhaustMounts: () => this.upper.engines.map((e) => e.exhaustExit),
-    })
+    }, this.shield)
   }
 
   private add(geometry: THREE.BufferGeometry, material: THREE.Material, name: string, parent: THREE.Object3D = this.stage): THREE.Mesh {
@@ -173,7 +194,7 @@ export class SuperHeavyModel implements VehicleModel {
 
     // 宽环梁与 16 组立柱、斜撑围成排气窗。
     const beamHeight = 0.48
-    const trussRadius = BOOSTER_RADIUS - 0.18
+    const trussRadius = TRUSS_RADIUS
     const ringParts = [
       annularCollarGeometry(BOOSTER_RADIUS - 0.43, BOOSTER_RADIUS + 0.05, ringBottom, ringBottom + beamHeight, 64),
       // 上环梁内缘对齐桁架中心线，给半径延伸至 4.25 m 的真空喷口留出净空。
@@ -369,8 +390,9 @@ export class SuperHeavyModel implements VehicleModel {
       this.upper.group.quaternion.copy(this.stage.quaternion)
       // 热分离：飞船在箭体相连时点火，尾焰从级间格栅环喷出
       const actuator = phase === 'HOT_STAGING' ? this.upperActuator : this.upperActuatorOff
+      if (phase === 'HOT_STAGING') this.updateShield(0)
       this.upperPlume.update(derived, actuator, t, false, BOOSTER_LENGTH - DOME_TOP_Y)
-      if (phase === 'HOT_STAGING') this.updateVents(t, 0)
+      if (phase === 'HOT_STAGING') this.updateVents(t)
       return
     }
     const elapsed = t - this.upperSeparationTime
@@ -387,23 +409,60 @@ export class SuperHeavyModel implements VehicleModel {
     const extent = DOME_TOP_Y * Math.max(0, cos) + BOOSTER_RADIUS * Math.sqrt(Math.max(0, 1 - cos * cos))
     const axial = offset.dot(this.upperNose) - extent
 
-    // 俯视飞船喷口平面，求喷流轴到助推器轴线段的最近距离。错开后按两级半径
-    // 和高空外焰的保守扩散斜率（每 4 m 增宽 1 m 半径）逐步放开焰长。
-    offset.addScaledVector(axis, -BOOSTER_LENGTH)
-    const gap = offset.length()
-    offset.addScaledVector(this.upperNose, -offset.dot(this.upperNose))
-    axis.addScaledVector(this.upperNose, -cos)
-    const along = THREE.MathUtils.clamp(-offset.dot(axis) / Math.max(1e-8, axis.lengthSq()), 0, BOOSTER_LENGTH)
-    const lateral = offset.addScaledVector(axis, along).length() - 2 * BOOSTER_RADIUS
-    this.upperPlume.update(derived, this.upperActuator, t, false, Math.max(0, axial, 4 * lateral))
-    if (phase === 'FLIP') this.updateVents(t, gap)
+    const gap = offset.addScaledVector(axis, -BOOSTER_LENGTH).length()
+    this.updateShield(gap)
+    this.upperPlume.update(derived, this.upperActuator, t, false, Math.max(0, axial))
+    if (phase === 'FLIP') this.updateVents(t)
+  }
+
+  /** 在助推器局部坐标裁切射线到箭体的高度区间，检查整段（包括翻转中的箭尾）。
+   * 采样控制每束焰长和排气分配，实际发光区域由片元逐方向遮挡。 */
+  private updateShield(gap: number): void {
+    const { rotation, jets, envelope } = this.shield
+    const inverse = this.inverseStage.copy(this.stage.quaternion).invert()
+    const offset = this.stageOffset.subVectors(this.upper.group.position, this.stage.position).applyQuaternion(inverse)
+    rotation.setFromMatrix4(this.relativeRotation.makeRotationFromQuaternion(inverse.multiply(this.upper.group.quaternion)))
+    const range = STARSHIP_PLUME.maxLength * LENGTH_VACUUM_BOOST
+    let total = 0
+    for (let i = 0; i < jets.length; i++) {
+      const jet = jets[i]!
+      const mount = this.upper.engines[i]!.exhaustExit
+      jet.origin.copy(mount.parent!.position).add(mount.position).applyMatrix3(rotation).add(offset)
+      if (gap === 0 || gap > BOOSTER_LENGTH + range + 10) {
+        jet.open = gap === 0 ? 0 : 1
+        total += jet.open
+        continue
+      }
+      const radius = STARSHIP_PLUME.exitRadii[i]!
+      let free = 0
+      for (const ray of JET_RAYS) {
+        const p = this.rayStart.set(ray.x * radius, 0, ray.y * radius).applyMatrix3(rotation).add(jet.origin)
+        const d = this.rayDirection.set(ray.x * ray.z, -1, ray.y * ray.z).applyMatrix3(rotation)
+        const dy = Math.abs(d.y) < 1e-8 ? 1e-8 : d.y
+        const a = -p.y / dy, b = (BOOSTER_LENGTH - p.y) / dy
+        const start = Math.max(0, Math.min(a, b))
+        const end = Math.min(range, Math.max(a, b))
+        if (start > end) {
+          free++
+          continue
+        }
+        const nearest = THREE.MathUtils.clamp(-(p.x * d.x + p.z * d.z) / Math.max(1e-8, d.x ** 2 + d.z ** 2), start, end)
+        const distance = Math.hypot(p.x + d.x * nearest, p.z + d.z * nearest)
+        free += THREE.MathUtils.smoothstep(distance, envelope.x, envelope.x + 0.8)
+      }
+      jet.open = free / JET_RAYS.length
+      total += jet.open
+    }
+    // 仍同轴时，拉开的缝隙也允许外焰展开，侧喷与外焰共用一组权重。
+    this.shield.transmission = total / jets.length
+    this.shield.open = 1 - (1 - this.shield.transmission) * (1 - THREE.MathUtils.smoothstep(gap, 0, 12))
   }
 
   /** 穹顶将喷流导向斜撑两侧的三角窗。两级拉开后，侧向排气和轴向长焰交叠过渡。 */
-  private updateVents(t: number, gap: number): void {
+  private updateVents(t: number): void {
     const { mesh, positionSize, colorAlpha } = this.vents
     const power = this.upperPlume.emissionLevel
-    const opening = THREE.MathUtils.smoothstep(gap, 0, BOOSTER_RADIUS)
+    const opening = this.shield.open
     const strength = power * (1 - opening)
     mesh.visible = strength > 0
     if (!mesh.visible) return
