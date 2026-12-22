@@ -483,6 +483,22 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
     }
   }
 
+  // 固定窗口以半塔高为中心。当前太阳方向下，塔顶避雷针、场坪和最外排储罐的
+  // 光空间偏移均小于 110 m。箭体离开窗口时，保留场站一侧的边界并向箭体扩展。
+  const siteShadowCenter = new THREE.Vector3()
+  const siteShadowHalf = 128
+  function updateSuperHeavyShadow(focus: THREE.Vector3): boolean {
+    siteShadowCenter.copy(world.launchPadPosition)
+    siteShadowCenter.y += TOWER.height / 2
+    const distance = siteShadowCenter.distanceTo(focus)
+    // 焦点在助推器中部，分离前须额外容纳船头。外留 4 m 覆盖喷管、舵尖及滤波边缘。
+    const boosterHalf = focus.distanceTo(rocket.getBasePosition())
+    const radius = (rocket.chaseSpanM === undefined ? boosterHalf : rocket.chaseSpanM - boosterHalf) + 4
+    const half = Math.max(siteShadowHalf, (siteShadowHalf + distance + radius) / 2)
+    if (half > siteShadowHalf) siteShadowCenter.lerp(focus, (half - siteShadowHalf) / distance)
+    return sceneContext.shadowRig.updateWindow(siteShadowCenter, half)
+  }
+
   function draw(sceneMoving = false): void {
     const { renderer, sun, shadowRig } = sceneContext
     if (renderer.getContext().isContextLost()) return
@@ -498,7 +514,9 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
         if (castShadow && !sun.castShadow) invalidateShadows()
         sun.castShadow = castShadow
       }
-      const rigChanged = sun.castShadow && shadowRig.update(focus, cameraWorldPosition.distanceTo(focus), !split && !sceneMoving)
+      const rigChanged = sun.castShadow && (setup.vehicle === 'SUPER_HEAVY'
+        ? updateSuperHeavyShadow(focus)
+        : shadowRig.update(focus, cameraWorldPosition.distanceTo(focus), !split && !sceneMoving))
       renderer.shadowMap.needsUpdate = sun.castShadow && (split || rigChanged || shadowSceneDirty)
       floatingOrigin.render(camera, rebase, () => {
         // 浮动原点只平移坐标系。复用贴图时，用当前视口的相对坐标更新采样矩阵。
@@ -556,10 +574,6 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
     }
     const localGroundY = world.gobiLanding || world.westTexasDesert
       ? world.surfaceHeightAt(derived.enuPosition.x, -derived.enuPosition.y) : undefined
-    const { sun } = sceneContext
-    const wasCastingShadow = sun.castShadow
-    setSunShadowForAltitude(sun, localGroundY === undefined ? derived.altitude : derived.enuPosition.z - localGroundY)
-    if (!wasCastingShadow && sun.castShadow) invalidateShadows()
     const dt = lastT === null ? 0 : Math.max(0, state.t - lastT)
     lastT = state.t
     // 建压时箭体和仿真时钟静止，尾焰与水汽仍随倒计时推进。归零后两套时间自然接续。
@@ -572,6 +586,17 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
     const modelDt = dt === 0 && sampledCompanion?.phase === 'TOUCHDOWN'
       ? THREE.MathUtils.clamp(wallDt, 0, TIMING.maxFrameTime) : dt
     rocket.update(state, derived, actuator, modelDt, netCatchMechanism)
+    const { sun } = sceneContext
+    const wasCastingShadow = sun.castShadow
+    if (setup.vehicle === 'SUPER_HEAVY') {
+      // 用实际位置而非时间插值，回拨、快进和切机位时阴影强度一致。
+      const distance = rocket.getBasePosition().distanceTo(world.launchPadPosition)
+      sun.shadow.intensity = 1 - THREE.MathUtils.smoothstep(distance, 600, 900)
+      sun.castShadow = sun.shadow.intensity > 0
+    } else {
+      setSunShadowForAltitude(sun, localGroundY === undefined ? derived.altitude : derived.enuPosition.z - localGroundY)
+    }
+    if (!wasCastingShadow && sun.castShadow) invalidateShadows()
     rocket.setDragBrakeDeploy?.(actuator.dragBrakeDeploy ?? 0)
     const capsule = rocket.setCompanionState?.(sampledCompanion)
     if (sides) {
@@ -898,6 +923,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
 
   function commitScene(nextConfig: SimConfig, nextSetup: RenderSetup, next: PendingScene): void {
     invalidateShadows()
+    sceneContext.sun.shadow.intensity = 1
     const old: PendingScene = {}
     const root = floatingOrigin.root
     if (next.rocket && next.plume) {

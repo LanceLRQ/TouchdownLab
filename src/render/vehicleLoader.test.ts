@@ -147,6 +147,78 @@ it('超重和星舰共用 Starbase，且非场景参数改动立即返回', asyn
   expect(root.children).toContain(world)
 })
 
+it('超重回收的箭体、塔架和储罐完整投影，近景缩放和回放不裁切静止塔影', async () => {
+  await loadVehicleFactory('SUPER_HEAVY')
+  const container = document.createElement('div')
+  Object.defineProperties(container, { clientWidth: { value: 1280 }, clientHeight: { value: 720 } })
+  const renderer = createRenderer(container, missionConfig('SH_CATCH'))
+  onTestFinished(() => renderer.dispose())
+  context.getContext.mockReturnValue({ isContextLost: () => false })
+  const scene = context.scene!
+  const sun = scene.getObjectByProperty('type', 'DirectionalLight') as THREE.DirectionalLight
+  renderer.setCameraMode('CHASE')
+  function render(t: number) {
+    const { state, derived, actuator, mechanism } = superHeavyDemo.sample(t)
+    renderer.setCatchMechanism(mechanism)
+    renderer.render(state, derived, actuator, undefined, null, 0.1)
+    scene.updateMatrixWorld(true)
+    sun.shadow.updateMatrices(sun)
+  }
+  for (const t of [382, 388, 393, 396, 400.8, 393, 0, 16]) {
+    render(t)
+    expect(sun.castShadow).toBe(true)
+    const bounds = new THREE.Box3()
+    scene.traverseVisible(object => {
+      if (!(object instanceof THREE.Mesh) || !object.castShadow) return
+      if (!object.geometry.boundingBox) object.geometry.computeBoundingBox()
+      const transform = new THREE.Matrix4().multiplyMatrices(sun.shadow.matrix, object.matrixWorld)
+      bounds.union(object.geometry.boundingBox!.clone().applyMatrix4(transform))
+    })
+    expect(bounds.isEmpty()).toBe(false)
+    for (const axis of ['x', 'y', 'z'] as const) {
+      expect(bounds.min[axis], `T+${t} ${axis} 下界`).toBeGreaterThan(0)
+      expect(bounds.max[axis], `T+${t} ${axis} 上界`).toBeLessThan(1)
+    }
+  }
+  render(398)
+  const near = sun.shadow.matrix.clone()
+  renderer.applyViewInput(0, 0, 2)
+  render(398)
+  expect(sun.shadow.matrix.equals(near)).toBe(true)
+  render(400.8)
+  expect(sun.shadow.matrix.equals(near)).toBe(true)
+})
+
+it('超重远处阴影连续过渡，回拨可复现，切换其他任务后恢复原光照', async () => {
+  await Promise.all([loadVehicleFactory('SUPER_HEAVY'), loadVehicleFactory('FALCON9')])
+  const renderer = createRenderer(document.createElement('div'), missionConfig('SH_CATCH'))
+  onTestFinished(() => renderer.dispose())
+  context.getContext.mockReturnValue({ isContextLost: () => false })
+  const sun = context.scene!.getObjectByProperty('type', 'DirectionalLight') as THREE.DirectionalLight
+  function strength(t: number) {
+    const { state, derived, actuator } = superHeavyDemo.sample(t)
+    renderer.render(state, derived, actuator, undefined, null, 0.05)
+    return sun.castShadow ? sun.shadow.intensity : 0
+  }
+  let previous = strength(377)
+  expect(previous).toBe(0)
+  for (let i = 1; i <= 120; i++) {
+    const current = strength(377 + i / 20)
+    expect(current).toBeGreaterThanOrEqual(previous)
+    expect(current - previous).toBeLessThan(0.04)
+    previous = current
+  }
+  expect(previous).toBe(1)
+  const partial = strength(380)
+  expect(partial).toBeGreaterThan(0)
+  expect(partial).toBeLessThan(1)
+  expect(strength(390)).toBe(1)
+  expect(strength(380)).toBe(partial)
+  context.getContext.mockReturnValue(undefined)
+  renderer.applyConfig(missionConfig('F9_RTLS'))
+  expect(sun.shadow.intensity).toBe(1)
+})
+
 it('超重捕获主动暂停时水汽冻结，结算后续升、消散，回退不留残影且保持手选侧景', async () => {
   await loadVehicleFactory('SUPER_HEAVY')
   const container = document.createElement('div')

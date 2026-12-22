@@ -207,14 +207,21 @@ export class ShadowRig {
    * @returns 阴影贴图是否需要按新的焦点或窗口重绘
    */
   update(focus: THREE.Vector3, cameraDistanceM: number, quantizeExtent = false): boolean {
-    const { shadow, target } = this.light
-    const camera = shadow.camera
-    const { halfExtentMinM, halfExtentMaxM, lightDistanceM, normalBiasTexels } = this.config
+    const { camera } = this.light.shadow
+    const { halfExtentMinM, halfExtentMaxM } = this.config
     let half = shadowHalfExtent(cameraDistanceM, halfExtentMinM, halfExtentMaxM)
     if (quantizeExtent && half > halfExtentMinM && half < halfExtentMaxM
       && Math.abs(camera.right - half) <= camera.right * HALF_EXTENT_DEADBAND) {
       half = camera.right
     }
+    return this.updateWindow(focus, half)
+  }
+
+  /** 由投影物范围直接确定窗口时，沿用相同的纹素吸附、偏移和缓存。 */
+  updateWindow(focus: THREE.Vector3, half: number): boolean {
+    const { shadow, target } = this.light
+    const camera = shadow.camera
+    const { lightDistanceM, normalBiasTexels } = this.config
     const extentChanged = Math.abs(camera.right - half) > SHADOW_CHANGE_EPSILON_M
     const texel = shadowTexelSize(extentChanged ? half : camera.right, shadow.mapSize.x)
 
