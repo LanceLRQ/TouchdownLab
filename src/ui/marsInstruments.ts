@@ -1,4 +1,4 @@
-import { TIANWEN1_SPEC } from '@/core/mars/tianwen1Spec'
+import { marsFootpadGeometry, TIANWEN1_SPEC } from '@/core/mars/tianwen1Spec'
 import type { MarsRenderFrame } from '@/core/mars/types'
 import { bi, type BilingualText } from '@/i18n'
 import { clockText, createDial, numberText, reading, svg } from './broadcastUi'
@@ -68,8 +68,8 @@ export function createMarsInstruments() {
   corner.append(telemetry)
 
   return { element, corner, update(f: MarsRenderFrame, phaseText: string) {
-    const clearance = f.outcome === 'SAFE_TOUCHDOWN' ? 0 :
-      Math.max(0, f.altitudeAglM - TIANWEN1_SPEC.legHeightM * f.legDeployRatio)
+    const offset = f.heatshieldAttached ? 0 : marsFootpadGeometry(f.legDeployRatio).heightM
+    const clearance = f.outcome === 'SAFE_TOUCHDOWN' ? 0 : Math.max(0, f.altitudeAglM - offset)
     const km = clearance >= 1000
     const value = km ? clearance / 1000 : clearance
     const height = numberText(value, value < 100 ? 2 : 1)

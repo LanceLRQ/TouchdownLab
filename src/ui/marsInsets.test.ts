@@ -49,6 +49,8 @@ it('高度表与极简角标均显示足垫净空，触地后归零并在盘内�
   const flight = createMarsSimulation({ profile: 'TW1_HOVER_HDA' })
   const { element, corner, update } = createMarsInstruments()
   const dial = element.querySelector('[data-reading="AGL"]')!
+  update({ ...flight.frame, altitudeAglM: 10, legDeployRatio: 0 }, '收拢')
+  expect(dial.querySelector('text')?.textContent).toBe('9.61')
   update(flight.frame, '进近')
   expect(dial.querySelector('text')?.textContent).toBe('198.8')
   flight.stepBy(100)

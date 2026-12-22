@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { V } from '@/core/math'
+import { Q, V } from '@/core/math'
 import { defaultMarsConfig } from '@/core/mars/tianwen1Spec'
 import type { MarsOrbiterState } from '@/core/mars/types'
 import { createFlatPadTerrain } from '@/core/terrain'
@@ -8,7 +8,7 @@ import { marsBackshellSeparation, predictMarsImpact, releaseMarsDebris, stepMars
 
 const config = defaultMarsConfig({ profile: 'TW1_ORBIT_SEP' })
 const ground = createFlatPadTerrain(-1.5)
-const pose = { positionEnu: V.create(0, 0, 1350), velocityEnu: V.create(0, 0, -64) }
+const pose = { positionEnu: V.create(0, 0, 1350), velocityEnu: V.create(0, 0, -64), attitudeEnu: Q.identity() }
 
 describe('火星分离体独立积分', () => {
   it('分离脉冲只施加一次，30 s 后独立抬轨', () => {
@@ -29,6 +29,7 @@ describe('火星分离体独立积分', () => {
       const forecast = predictMarsImpact(body, config, ground)
       for (let i = 1; i <= 4000 && !body.impactEnu; i++) body = stepMarsDebris(body, config, ground, 10 + i / 50, 0.02)
       expect(body.impactEnu?.z).toBe(-1.5)
+      expect(body.releaseAttitudeEnu).toEqual(pose.attitudeEnu)
       expect(body.impactTimeS! * 50 % 1).not.toBe(0)
       expect(V.distance(body.impactEnu!, forecast)).toBeLessThan(0.4)
       expect(stepMarsDebris(body, config, ground, 120, 0.02)).toBe(body)

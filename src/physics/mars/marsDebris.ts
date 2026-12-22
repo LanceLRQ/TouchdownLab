@@ -1,6 +1,6 @@
 import { V } from '@/core/math'
 import { TIANWEN1_SPEC as spec, UTOPIA_LZ } from '@/core/mars/tianwen1Spec'
-import type { MarsDebrisBody, MarsOrbiterState, MarsPose, MarsSimConfig } from '@/core/mars/types'
+import type { MarsDebrisBody, MarsLanderState, MarsOrbiterState, MarsPose, MarsSimConfig } from '@/core/mars/types'
 import type { TerrainField } from '@/core/terrain'
 import { stepSkipOrbit } from '../skipReentryDynamics'
 import { marsAtmosphereAt, marsWindAt } from './marsAtmosphere'
@@ -19,9 +19,10 @@ export function stepMarsOrbiter(body: MarsOrbiterState, elapsedS: number, dt: nu
   return { positionEnu: next.r, velocityEnu: next.v, separated: true, thrustN, burnDirectionEnu }
 }
 
-export function releaseMarsDebris(kind: MarsDebrisBody['kind'], pose: MarsPose, t: number): MarsDebrisBody {
+export function releaseMarsDebris(kind: MarsDebrisBody['kind'], pose: MarsPose & Pick<MarsLanderState, 'attitudeEnu'>, t: number): MarsDebrisBody {
   const kick = kind === 'HEATSHIELD' ? -2 : 1.5
-  return { kind, releasedAtS: t, positionEnu: pose.positionEnu, velocityEnu: V.add(pose.velocityEnu, V.create(0, 0, kick)) }
+  return { kind, releasedAtS: t, releaseAttitudeEnu: pose.attitudeEnu,
+    positionEnu: pose.positionEnu, velocityEnu: V.add(pose.velocityEnu, V.create(0, 0, kick)) }
 }
 
 export function stepMarsDebris(body: MarsDebrisBody, config: MarsSimConfig, terrain: TerrainField, t: number, dt: number): MarsDebrisBody {

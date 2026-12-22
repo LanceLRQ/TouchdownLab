@@ -21,6 +21,7 @@ export const LCAM_ORIGIN = new THREE.Vector3(.44, -.355, .31)
 const angle = degToRad(90 - spec.halfConeDeg), joinR = nose * Math.sin(angle)
 const joinY = SHIELD_TIP_Y + nose * (1 - Math.cos(angle))
 export const rimY = joinY + (radius - joinR) * Math.tan(angle)
+const lipY = rimY + .049
 
 function ports(layout: typeof SHELL_PORTS) {
   return layout.map(({ position, exhaust, ratedN }) => ({
@@ -121,6 +122,7 @@ export class Tianwen1Model {
   private readonly updateRover = this.buildRover()
   private readonly updateOrbiter = this.buildOrbiter()
   private readonly inverse = new THREE.Quaternion()
+  private readonly release = new THREE.Quaternion()
   private readonly point = new THREE.Vector3()
   private readonly axis = new THREE.Vector3()
   private disposed = false
@@ -197,18 +199,18 @@ export class Tianwen1Model {
     }
     const skin = this.heating(new THREE.MeshStandardMaterial(this.textures.heatshield))
     mesh(body, outer, skin).name = 'sphere-cone-TPS'
-    mesh(body, lathe([[radius, rimY], [radius, rimY + .067], [1.65, rimY + .067],
+    mesh(body, lathe([[radius, rimY], [radius, lipY], [1.65, lipY],
       ...profile.slice(0, -1).reverse().map(([r, y]) => [r, y + .078])], 64), this.silver)
     const ring = lathe([[.31, -1.003], [.31, -.92], [.265, -.92], [.265, -1.02]], 48)
     mesh(body, ring, gold).name = 'thermal-ring'
-    const rib = batch([new THREE.BoxGeometry(.032, .069, 1.41),
-      new THREE.BoxGeometry(.067, .012, 1.41).translate(0, .037, 0)])
+    const rib = batch([new THREE.BoxGeometry(.032, .069, 1.36),
+      new THREE.BoxGeometry(.067, .012, 1.36).translate(0, .037, 0)])
     for (let i = 0; i < 12; i++) {
       const sector = group(body, 'shield-rib-' + i)
       sector.rotation.y = i * tau / 12
-      mesh(sector, rib, steel, 0, -.71, .964).rotation.x = -angle
-      box(sector, gold, .115, .08, .13, 0, -.498, 1.6)
-      cylinder(sector, dark, .03, .072, 0, -.485, 1.6, 8)
+      mesh(sector, rib, steel, 0, -.719, .94).rotation.x = -angle
+      box(sector, gold, .115, .08, .13, 0, -.52, 1.54)
+      cylinder(sector, dark, .03, .072, 0, -.507, 1.54, 8)
     }
     return skin
   }
@@ -229,7 +231,7 @@ export class Tianwen1Model {
     }))
     mesh(shell, wall, skin).name = 'backshell-TPS'
     mesh(shell, lathe(profile.map(([r, h]) => [Math.max(0, r - .074), h - .018]).reverse(), 96), silver)
-    mesh(shell, lathe([[1.618, rimY + .049], [1.697, rimY + .049], [1.697, rimY + .093]], 96), dark)
+    mesh(shell, lathe([[1.618, lipY], [1.697, lipY], [1.697, rimY + .093]], 96), dark).name = 'backshell-rim'
     for (let i = 0; i < 3; i++) {
       const pod = group(shell, 'recessed-pod-' + i)
       pod.rotation.y = (i + .5) * tau / 3
@@ -359,10 +361,11 @@ export class Tianwen1Model {
       const rods = [0, -1, 1].map(side => {
         const rod = group(lander, (side ? 'brace-' + side : 'strut') + '-' + i)
         const r = side ? .033 : .065
-        const anchor = radial.clone().multiplyScalar(side ? .89 : 1.066)
+        // 主铰座装在平台底环，主支柱从背罩下口伸出，避开尚未分离的裙边。
+        const anchor = radial.clone().multiplyScalar(side ? .89 : .97)
         anchor.x -= .394 * radial.z * side
         anchor.z += .394 * radial.x * side
-        anchor.y = side ? -.127 : .35
+        anchor.y = side ? -.127 : -.185
         const clevis = mesh(lander, ball, dark)
         clevis.position.copy(anchor)
         cylinder(rod, side ? steel : gold, r, .63, 0, .315, 0)
@@ -734,12 +737,16 @@ export class Tianwen1Model {
             const normal = enuToThreeVector3(this.terrain.normalAt(landed.x, landed.y), this.axis)
             part.quaternion.setFromUnitVectors(up, normal)
             part.position.addScaledVector(normal, -SHIELD_TIP_Y)
-          } else part.position.y -= rimY + .049
+          } else part.position.y -= lipY
         } else {
-          const swing = part === heatshield ? 1 : .037
-          part.rotation.set(swing * age * .81, swing * age * .31, swing * .53 * Math.sin(age * 1.23))
-          if (part === backshell) part.rotation.x = swing * Math.sin(age * 1.6)
-          part.quaternion.slerp(lander.quaternion, 1 - smoothstep(age, 0, 1.2))
+          // 分离后的摆动和翻滚始终相对解锁姿态，回拨时也不再跟随平台。
+          const q = debris.releaseAttitudeEnu
+          if (part === heatshield) {
+            // 先沿分离方向退出止口，气动力矩再逐渐带起翻滚。
+            const spin = age * smoothstep(age, 0, 1.2)
+            part.rotation.set(spin * .81, spin * .31, .53 * Math.sin(spin * 1.23))
+          } else part.rotation.set(.037 * Math.sin(age * 1.6), .037 * age * .31, .037 * .53 * Math.sin(age * 1.23))
+          part.quaternion.multiplyQuaternions(this.release.set(q.x, q.z, -q.y, q.w), part.quaternion)
         }
       }
     }

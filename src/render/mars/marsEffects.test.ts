@@ -233,7 +233,7 @@ describe('火星进入与着陆特效', () => {
   it('大底、背罩两处尘柱独立按撞地绝对时刻升腾，35 秒后消散，回拨不残留', () => {
     const { effects, find } = rig = setup()
     const shield = find('heatshield-impact'), shell = find('backshell-impact')
-    const debris = { velocityEnu: zero, positionEnu: zero, releasedAtS: 1 }
+    const debris = { velocityEnu: zero, positionEnu: zero, releasedAtS: 1, releaseAttitudeEnu: powered.attitudeEnu }
     const frame = marsFrame({ t: 13, heatshieldDebris: { ...debris, kind: 'HEATSHIELD', impactTimeS: 10,
       impactEnu: { x: 22, y: -53, z: 1 } }, backshellDebris: { ...debris, kind: 'BACKSHELL', impactTimeS: 24,
       impactEnu: { x: 143, y: 257, z: 2 } } })

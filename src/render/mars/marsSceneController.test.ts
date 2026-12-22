@@ -67,7 +67,7 @@ it('实飞轨迹分段着色，NPC 预测对齐，动态阴影随开伞与抛罩
   const detail = marsFrame({ phase: 'HEATSHIELD_JETTISON', t: 265, positionEnu: { x: 920, y: 5, z: 5100 },
     chuteAttached: true, chuteInflation: 1, chuteTimeS: 232, heatshieldAttached: false, legDeployRatio: .5,
     heatshieldDebris: { kind: 'HEATSHIELD', releasedAtS: 253, positionEnu: { x: 910, y: 0, z: 4900 },
-      velocityEnu: { x: 1, y: 1, z: -120 } } })
+      velocityEnu: { x: 1, y: 1, z: -120 }, releaseAttitudeEnu: { x: 0, y: 0, z: 0, w: 1 } } })
   scene.update(detail, 0, undefined, { top: 58, bottom: 200 })
   expect(scene.cameras.hudInsets?.bottom).toBe(200)
   expect(sun.shadow.camera.right).toBeLessThan(9)

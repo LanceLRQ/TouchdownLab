@@ -105,9 +105,10 @@ it('伞盘投影随开伞力首峰扩张再回缩，回拨到同一伞龄得到�
 })
 
 it('大底和背罩按独立坐标落地，主伞在抛离后保持充气并在着陆后倒伏，回拨可复现', () => {
+  const releaseAttitudeEnu = { ...ground, w: 1 }
   const frame = marsFrame({ t: 30, heatshieldAttached: false, backshellAttached: false,
-    heatshieldDebris: { positionEnu: { x: 25, y: 3, z: 12 }, velocityEnu: ground, kind: 'HEATSHIELD', releasedAtS: 10 },
-    backshellDebris: { positionEnu: { x: 46, y: 7, z: 20 }, velocityEnu: ground, kind: 'BACKSHELL', releasedAtS: 20 } })
+    heatshieldDebris: { positionEnu: { x: 25, y: 3, z: 12 }, velocityEnu: ground, kind: 'HEATSHIELD', releasedAtS: 10, releaseAttitudeEnu },
+    backshellDebris: { positionEnu: { x: 46, y: 7, z: 20 }, velocityEnu: ground, kind: 'BACKSHELL', releasedAtS: 20, releaseAttitudeEnu } })
   model.update(frame)
   expect(model.heatshield.position.toArray()).toEqual([25, 12, -3])
   expect(model.backshell.position.toArray()).toEqual([46, 20, -7])
@@ -124,6 +125,51 @@ it('大底和背罩按独立坐标落地，主伞在抛离后保持充气并在�
   expect(rest.max.y).toBeLessThan(.5)
   model.update(frame)
   expect(disk.geometry.attributes.position.array).toEqual(start)
+})
+
+it('抛底后四腿穿过背罩下口，整个展开行程与罩沿留有净空', () => {
+  const lip = (surface('backshell-rim').geometry as THREE.LatheGeometry).parameters.points[0]
+  const a = new THREE.Vector3(), b = new THREE.Vector3()
+  let clearance = Infinity
+  for (let step = 0; step <= 40; step++) {
+    model.update(marsFrame({ positionEnu: ground, heatshieldAttached: false, legDeployRatio: step / 40 }))
+    model.group.updateMatrixWorld(true)
+    for (const leg of model.lander.children.filter(o => /^(footpad|strut|brace)-/.test(o.name))) {
+      leg.traverse(o => {
+        if (!(o instanceof THREE.Mesh)) return
+        const { index, attributes: { position } } = o.geometry
+        // 长杆的两个端点都可能避开罩沿，须在罩沿平面截取三角边。
+        for (let i = 0; i < index.count; i++) {
+          a.fromBufferAttribute(position, index.getX(i)).applyMatrix4(o.matrixWorld)
+          b.fromBufferAttribute(position, index.getX(i % 3 === 2 ? i - 2 : i + 1)).applyMatrix4(o.matrixWorld)
+          if (a.y < lip.y && b.y < lip.y) continue
+          if (a.y < lip.y) a.lerp(b, (lip.y - a.y) / (b.y - a.y))
+          if (b.y < lip.y) b.lerp(a, (lip.y - b.y) / (a.y - b.y))
+          clearance = Math.min(clearance, lip.x - Math.hypot(a.x, a.z), lip.x - Math.hypot(b.x, b.z))
+        }
+      })
+    }
+  }
+  expect(Number.isFinite(clearance)).toBe(true)
+  expect(clearance).toBeGreaterThan(.01)
+})
+
+it('大底与背罩从分离姿态继续转动，脱离后不跟着平台调姿，回拨可复现', () => {
+  const releaseAttitudeEnu = { x: 0, y: 0, z: 1, w: 0 }
+  const pose = { positionEnu: ground, velocityEnu: ground, releasedAtS: 30, releaseAttitudeEnu }
+  const frame = marsFrame({ t: 30, heatshieldAttached: false, backshellAttached: false,
+    heatshieldDebris: { ...pose, kind: 'HEATSHIELD' }, backshellDebris: { ...pose, kind: 'BACKSHELL' } })
+  for (const part of [model.heatshield, model.backshell]) {
+    model.update(frame)
+    const start = part.quaternion.clone()
+    expect(start.angleTo(new THREE.Quaternion(0, 1, 0, 0))).toBeCloseTo(0)
+    model.update({ ...frame, t: 30.5 })
+    const spin = part.quaternion.clone()
+    expect(spin.angleTo(start)).toBeLessThan(part === model.backshell ? .06 : .8)
+    model.update({ ...frame, t: 37 })
+    model.update({ ...frame, t: 30.5, attitudeEnu: releaseAttitudeEnu })
+    expect(part.quaternion.angleTo(spin)).toBeCloseTo(0)
+  }
 })
 
 it('多连杆的十二根杆件在展开、独立缓冲、回退时精确落在足垫球铰上', () => {

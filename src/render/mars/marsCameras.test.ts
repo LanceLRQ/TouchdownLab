@@ -38,7 +38,7 @@ it('相对风穿过竖直方向，开伞、摆动和抛罩时保持连续且不�
       }
     }
     const release = marsFrame({ t: 30, positionEnu: { x: 16000, y: 860, z: 11100 },
-      backshellAttached: false, heatshieldAttached: false, backshellDebris: { kind: 'BACKSHELL',
+      backshellAttached: false, heatshieldAttached: false, backshellDebris: { kind: 'BACKSHELL', releaseAttitudeEnu: landing.attitudeEnu,
         positionEnu: { x: 16000, y: 860, z: 11100 }, velocityEnu: { x: 0, y: 0, z: -45 }, releasedAtS: 30 } })
     expect(last!.angleTo(rig.update(release).quaternion)).toBeLessThan(.01)
   }
@@ -50,7 +50,7 @@ it('开伞前后保留全景，按实际抛底时刻从下方近看展腿，回�
   const release = 44
   const frame = (t: number) => marsFrame({ t, positionEnu, chuteTimeS: 20, chuteAttached: true, chuteInflation: 1,
     heatshieldAttached: t < release, legDeployRatio: THREE.MathUtils.smoothstep(t, release + 10, release + 14),
-    heatshieldDebris: t < release ? undefined : { kind: 'HEATSHIELD', releasedAtS: release,
+    heatshieldDebris: t < release ? undefined : { kind: 'HEATSHIELD', releasedAtS: release, releaseAttitudeEnu: landing.attitudeEnu,
       positionEnu, velocityEnu: { x: 0, y: 0, z: -80 } } })
   for (const mode of ['FOLLOW', 'AERO_CHUTE'] as const) {
     rig.setMode(mode)

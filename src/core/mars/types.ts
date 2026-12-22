@@ -43,6 +43,7 @@ export interface MarsPose { positionEnu: Vec3; velocityEnu: Vec3 }
 export interface MarsDebrisBody extends MarsPose {
   kind: 'HEATSHIELD' | 'BACKSHELL'
   releasedAtS: number
+  releaseAttitudeEnu: Quat
   impactTimeS?: number
   impactEnu?: Vec3
   predictedImpactEnu?: Vec3
