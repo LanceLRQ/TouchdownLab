@@ -208,6 +208,7 @@ it('Toy 整备分享读取私有参数和偏好，存档可单独重置，再从
   const share = vi.fn()
   const removeCloudStorage = vi.fn()
   const getCloudStorage = vi.fn(async () => ({
+    owner_v1: 'mock-account-A',
     prefs: JSON.stringify({ v: 1, data: { muted: true, volume: 0.4 } }),
     cfg_F9_ASDS: JSON.stringify({ v: 1, data: { payloadMass: 13900 } }),
     last: JSON.stringify({ v: 1, data: 'F9_ASDS' }),
@@ -228,14 +229,85 @@ it('Toy 整备分享读取私有参数和偏好，存档可单独重置，再从
   await vi.waitFor(() => expect(share).toHaveBeenCalledWith({ path: 'index.html?v=1&m=F9_ASDS&view=home' }))
   get('.home-lobby [aria-label="恢复默认"]').click()
   window.dispatchEvent(new Event('pagehide'))
-  expect(removeCloudStorage).toHaveBeenCalledWith(['cfg_F9_ASDS'])
+  await vi.waitFor(() => expect(removeCloudStorage).toHaveBeenCalledWith(['cfg_F9_ASDS']))
   get('.lobby-back').click()
   button.click()
   await vi.waitFor(() => expect(share).toHaveBeenLastCalledWith({ path: 'index.html' }))
   get('.lobby-masthead [aria-label="我的实验室"]').click()
   expect(get('.toy-lab').textContent).toContain('猎鹰 9 号')
   expect(get('.toy-lab').textContent).not.toContain('已存参数')
-  expect(getCloudStorage).toHaveBeenCalledOnce()
+  expect(getCloudStorage.mock.calls).toEqual([[], [['owner_v1']]])
+})
+
+it.each(['链接', '刷新'])('Toy 复盘%s定位到分享时间和机位，离开时保留个人书签', async source => {
+  vi.stubEnv('MODE', 'toy')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const point = { t: 8256, cam: 'NAV_CAMERA' }
+  vi.stubGlobal('toy', {
+    isSupport: async (name: string) => name.endsWith('CloudStorage'),
+    getCloudStorage: async () => ({
+      owner_v1: 'A', replay_TW2: JSON.stringify({ v: 1, data: { t: 1663, cam: 'NAV_CAMERA', rate: 16 } }),
+    }),
+    setCloudStorage: vi.fn(),
+  })
+  if (source === '链接') history.replaceState(null, '', '/?v=1&m=TW2_REHEARSAL_REPLAY&t=8256&cam=NAV_CAMERA')
+  else history.replaceState({ toyReplay: point }, '', '#/mission/TW2_REHEARSAL_REPLAY')
+  await import('./main')
+  renderFrame()
+  await vi.waitFor(() => expect(deepScene.render).toHaveBeenCalled(), { timeout: 3000 })
+  expect(location.hash).toBe('#/mission/TW2_REHEARSAL_REPLAY')
+  expect(get<HTMLInputElement>('.tw2-rehearsal-timeline input').valueAsNumber).toBe(point.t)
+  expect(deepScene.setCameraMode).toHaveBeenLastCalledWith(point.cam)
+  expect(history.state?.toyReplay).toEqual(point)
+  window.dispatchEvent(new Event('pagehide'))
+  const { toyStore } = await import('./toy/session')
+  expect(toyStore?.replay?.t).toBe(1663)
+})
+
+it('Toy 火星飞行内切换剖面使用目标剖面的存档，不会用原风速覆盖它', async () => {
+  vi.stubEnv('MODE', 'toy')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  vi.stubGlobal('toy', {
+    isSupport: async (name: string) => name.endsWith('CloudStorage'),
+    getCloudStorage: async () => ({
+      owner_v1: 'A', cfg_TW1_HOVER_HDA: JSON.stringify({ v: 1, data: { windSpeedMps: 12 } }),
+    }),
+  })
+  history.replaceState(null, '', '/?v=1&m=TW1_FULL_EDL')
+  await import('./main')
+  renderFrame()
+  await vi.waitFor(() => expect(marsScene.update).toHaveBeenCalled(), { timeout: 3000 })
+  get('.mars-hud .ui-top__drawer').click()
+  get('#mars-pane-settings-tab').click()
+  get('#mars-pane-settings .tw2-actions button').click()
+  const select = get<HTMLSelectElement>('.mars-settings [name=profile]')
+  select.value = 'TW1_HOVER_HDA'
+  select.dispatchEvent(new Event('change'))
+  expect(get<HTMLInputElement>('.mars-settings [name=windSpeedMps]').valueAsNumber).toBe(12)
+  get('.mars-settings .ui-button--primary').click()
+  expect(location.hash).toBe('#/mission/TW1_HOVER_HDA')
+  const { toyStore } = await import('./toy/session')
+  expect(toyStore?.drafts).toContain('TW1_HOVER_HDA')
+})
+
+it('Toy 实验室在慢读完成后显示记录，切号后清空并提示重开', async () => {
+  vi.stubEnv('MODE', 'toy')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const cloud = deferred<Record<string, string>>()
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+  vi.stubGlobal('toy', {
+    isSupport: async (name: string) => name.endsWith('CloudStorage'),
+    getCloudStorage: vi.fn().mockReturnValueOnce(cloud.promise).mockResolvedValue({ owner_v1: 'B' }),
+  })
+  await start()
+  get('.lobby-masthead [aria-label="我的实验室"]').click()
+  const lab = get('.toy-lab')
+  expect(lab.textContent).toContain('正在读取存档')
+  cloud.resolve({ owner_v1: 'A', last: JSON.stringify({ v: 1, data: 'F9_ASDS' }) })
+  await vi.waitFor(() => expect(lab.textContent).toContain('猎鹰 9 号'))
+  document.dispatchEvent(new Event('visibilitychange'))
+  await vi.waitFor(() => expect(lab.textContent).toContain('重新加载'))
+  expect(lab.textContent).not.toContain('猎鹰 9 号')
 })
 
 it('Toy 分享面板与后台重叠时只在两者都退出后继续，并保留原暂停状态', async () => {

@@ -248,6 +248,80 @@ it('大厅和模拟页打开同一个有名称的模态指南，关闭后焦点�
   expect(document.activeElement).toBe(simulation)
 })
 
+async function mountToy() {
+  vi.stubEnv('MODE', 'toy')
+  onTestFinished(() => { vi.unstubAllEnvs() })
+  const { createToyPanel } = await import('@/toy/panel')
+  const { createToyStorage } = await import('@/toy/storage')
+  const mounted = mount()
+  const { container, ui } = mounted
+  const resume = vi.fn()
+  const panel = createToyPanel(ui.viewportElement, ui.toy!.home, createToyStorage(), {
+    currentMission: () => 'F9_RTLS', replay: () => undefined,
+    suspendFlight: () => resume, rememberReplay: vi.fn(), open: vi.fn(), toggleJump: vi.fn(),
+  })
+  ui.toy!.registerDialogs(panel.dialogs)
+  const tools = container.querySelector<HTMLDetailsElement>('.ui-top__tools')!
+  const share = () => {
+    tools.open = true
+    tools.dispatchEvent(new Event('toggle'))
+    tools.querySelector<HTMLButtonElement>('.toy-tools button')!.click()
+  }
+  const links = container.querySelector<HTMLDialogElement>('.toy-links')!
+  return { ...mounted, share, links, resume }
+}
+
+it('Toy 实验室占用大厅输入，Esc 关闭且不能叠加指南', async () => {
+  const { container, ui, dialog } = await mountToy()
+  const lab = container.querySelector<HTMLDialogElement>('.toy-lab')!
+  container.querySelector<HTMLButtonElement>('[aria-label="我的实验室"]')!.click()
+  expect(lab.open).toBe(true)
+  press('F1')
+  expect(dialog.open).toBe(false)
+  expect(ui.cameraInput.getContext()).toBe('lobbyOverlay')
+  press('Escape')
+  expect(lab.open).toBe(false)
+})
+
+it('Toy 分享期间隔离飞行快捷键，保留链接输入框的复制和焦点导航', async () => {
+  const { container, callbacks, ui, share, links } = await mountToy()
+  ui.setView('SIMULATION')
+  share()
+  expect(document.activeElement).toBe(links.querySelector('h2'))
+  for (const key of [' ', '.', 'c', 'r', 'F1']) press(key)
+  expect(callbacks.onTogglePause).not.toHaveBeenCalled()
+  expect(callbacks.onStep).not.toHaveBeenCalled()
+  expect(callbacks.onCameraChange).not.toHaveBeenCalled()
+  expect(container.querySelectorAll('dialog[open]')).toHaveLength(1)
+  expect(ui.cameraInput.getContext()).toBe('overlay')
+  const input = links.querySelector('input')!
+  input.focus()
+  expect(press('c', { ctrlKey: true }).defaultPrevented).toBe(false)
+  expect(press('Tab').defaultPrevented).toBe(false)
+  press('Escape')
+  expect(links.open).toBe(false)
+  press(' ')
+  expect(callbacks.onTogglePause).toHaveBeenCalledOnce()
+})
+
+it('Toy 非原生分享弹窗复制或关闭后恢复飞行且允许再次分享', async () => {
+  const { ui, share, links, resume } = await mountToy()
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('navigator', { clipboard: { writeText } })
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  ui.setView('SIMULATION')
+  share()
+  const input = links.querySelector('input')!
+  links.querySelector<HTMLButtonElement>('.ui-info-modal__body button')!.click()
+  await vi.waitFor(() => expect(resume).toHaveBeenCalledOnce())
+  expect(writeText).toHaveBeenCalledWith(input.value)
+  expect(links.open).toBe(false)
+  share()
+  expect(links.open).toBe(true)
+  links.querySelector<HTMLButtonElement>('.ui-info-modal__close')!.click()
+  await vi.waitFor(() => expect(resume).toHaveBeenCalledTimes(2))
+})
+
 it.each(['HOME', 'SIMULATION'] as const)('%s 的 ?、Shift+/ 和 F1 可打开或关闭指南', view => {
   const { container, callbacks, dialog, ui } = mount()
   ui.setView(view)

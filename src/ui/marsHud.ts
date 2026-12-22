@@ -6,6 +6,7 @@ import type { MarsCameraMode, MarsInsetMode } from '@/render/mars/marsCameras'
 import type { TimelineAlarm } from '@/sim/alarmClock'
 import type { AutoWarpSnapshot } from '@/sim/autoWarp'
 import type { MarsSimulation } from '@/sim/marsSimulation'
+import { toyStore } from '@/toy/session'
 import { createBroadcastCameraInset } from './broadcastCameraInset'
 import { createAlarmPanel, type AlarmCallbacks } from './alarmPanel'
 import { createAlarmToast, type AutoWarpCallbacks } from './autoWarpControls'
@@ -225,7 +226,13 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
   const params = createInfoModal('mars-settings', ['参数配置', 'Parameters'], ['火星 EDL 参数', 'Mars EDL parameters'])
   params.element.classList.add('skip-settings')
   let draft: MarsSimConfig
-  const editor = createMarsParamEditor(patch => { draft = { ...draft, ...patch }; editor.update(draft) })
+  const editor = createMarsParamEditor(patch => {
+    const profile = patch.profile
+    draft = import.meta.env.MODE === 'toy' && toyStore && profile && profile !== draft.profile
+      ? toyStore.getDraft(profile, defaultMarsConfig({ profile }))
+      : { ...draft, ...patch }
+    editor.update(draft)
+  })
   const apply = button(['应用并重跑', 'Apply and restart'], () => { params.close(); callbacks.onRestart(draft) })
   apply.classList.add('ui-button--primary')
   const defaults = button(['恢复默认', 'Restore defaults'], () => {

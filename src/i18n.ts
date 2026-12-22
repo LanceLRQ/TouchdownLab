@@ -38,7 +38,7 @@ const STORAGE_KEY = 'landing-sim-locale'
 const listeners = new Set<(locale: Locale) => void>()
 
 function storedLocale(): Locale {
-  if (import.meta.env.MODE === 'toy' || typeof window === 'undefined') return 'zh'
+  if (typeof window === 'undefined' || import.meta.env.MODE === 'toy') return 'zh'
   try {
     return window.localStorage.getItem(STORAGE_KEY) === 'en' ? 'en' : 'zh'
   } catch {
@@ -65,7 +65,7 @@ function syncDocument(): void {
 syncDocument()
 
 function persist(locale: Locale | null): void {
-  if (import.meta.env.MODE === 'toy' || typeof window === 'undefined') return
+  if (typeof window === 'undefined' || import.meta.env.MODE === 'toy') return
   try {
     if (locale === null) window.localStorage.removeItem(STORAGE_KEY)
     else window.localStorage.setItem(STORAGE_KEY, locale)

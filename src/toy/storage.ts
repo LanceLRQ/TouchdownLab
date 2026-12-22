@@ -119,9 +119,13 @@ export function createToyStorage() {
   const prefix = 'tdl-toy:' + globalThis.location?.pathname.replace(/index\.html$/, '') + ':'
   const guest = prefix + 'guest'
   const pending = new Set<string>()
+  const loadingEdits = new Map<string, Set<string>>()
   const oversized = new Set<string>()
   let rows: Fields = {}
-  let mode: 'loading' | 'local' | 'cloud' = sdk ? 'loading' : 'local'
+  let mode: 'loading' | 'local' | 'cloud' | 'expired' = sdk ? 'loading' : 'local'
+  let owner: string | undefined
+  let checking: Promise<void> | undefined
+  let onExpired: (() => void) | undefined
   let limited = false
   let unsynced = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -141,6 +145,7 @@ export function createToyStorage() {
     timer = setTimeout(() => { timer = undefined; void flush() }, delay)
   }
   function put(key: string, data?: unknown) {
+    if (mode === 'expired') return
     if (JSON.stringify(rows[key]) === JSON.stringify(data)) return
     if (data === undefined) delete rows[key]
     else rows[key] = data
@@ -149,20 +154,56 @@ export function createToyStorage() {
     if (mode === 'cloud' && !retries) queue()
   }
 
+  // 已打开的任务仍含原账号参数，身份失效后必须整页重开，不能再转存到访客区。
+  function expire() {
+    if (mode === 'expired') return
+    mode = 'expired'
+    clearTimeout(timer)
+    rows = {}
+    pending.clear()
+    loadingEdits.clear()
+    oversized.clear()
+    owner = undefined
+    onExpired?.()
+  }
+
+  function verifyOwner() {
+    if (!sdk || mode !== 'cloud') return
+    checking ??= sdk.getCloudStorage(['owner_v1']).then(result => {
+      if (result.owner_v1 !== owner) expire()
+    }).finally(() => { checking = undefined })
+    return checking
+  }
+
+  async function checkOwner() {
+    if (writing && !checking) return
+    try { await verifyOwner() } catch (error) {
+      if (isObject(error) && error.type === 'not_logged_in') expire()
+    }
+  }
+
   async function load(): Promise<void> {
-    if (!sdk) return
+    if (!sdk || mode !== 'loading') return
     let incoming: Fields = {}
     try {
       if (await sdk.isSupport('getCloudStorage') && await sdk.isSupport('setCloudStorage')
         && await sdk.isSupport('removeCloudStorage')) {
-        const cloud = await sdk.getCloudStorage()
+        let cloud = await sdk.getCloudStorage()
+        if (!cloud.owner_v1) {
+          // 首次初始化只写随机归属标记，不申请用户资料。回读确认后才使用该账号的记录。
+          const marker = crypto.randomUUID()
+          await sdk.setCloudStorage({ owner_v1: marker })
+          cloud = await sdk.getCloudStorage()
+          if (cloud.owner_v1 !== marker) return expire()
+        }
+        owner = cloud.owner_v1
         for (const [key, text] of Object.entries(cloud)) {
           if (key !== 'prefs' && key !== 'last' && key !== 'replay_TW2' && !(key.startsWith('cfg_') && isMission(key.slice(4)))) continue
           const row = parse(text)
           if (row.v !== 1) continue
           if (row.localAt) {
             oversized.add(key)
-            const local = read(prefix + key)
+            const local = read(prefix + owner + ':' + key)
             if (local.localAt === row.localAt) incoming[key] = local.data
           } else incoming[key] = row.data
         }
@@ -182,7 +223,17 @@ export function createToyStorage() {
       incoming = read(guest)
     }
     if (isObject(incoming.prefs) && isObject(rows.prefs)) rows.prefs = { ...incoming.prefs, ...rows.prefs }
-    for (const [key, data] of Object.entries(incoming)) if (!pending.has(key)) rows[key] = data
+    for (const [key, data] of Object.entries(incoming)) {
+      if (!pending.has(key)) rows[key] = data
+      const edited = loadingEdits.get(key)
+      if (!edited || !isObject(data)) continue
+      // 云读期间撤回到默认值的字段也算已改动，不能被旧值覆盖。
+      const merged = { ...data }
+      for (const name of edited) delete merged[name]
+      if (isObject(rows[key])) Object.assign(merged, rows[key])
+      if (Object.keys(merged).length) rows[key] = merged
+    }
+    loadingEdits.clear()
     if (pending.size) {
       if (mode === 'local') write(guest, rows)
       else await flush()
@@ -193,6 +244,7 @@ export function createToyStorage() {
     if (!pending.size || writing || !sdk || mode !== 'cloud' || (timer && retries)) return
     clearTimeout(timer)
     const set: Record<string, string> = {}, remove: string[] = []
+    const local = new Map<string, Fields>()
     for (const key of pending) {
       oversized.delete(key)
       if (!(key in rows)) { remove.push(key); continue }
@@ -203,7 +255,7 @@ export function createToyStorage() {
         // 超长手工布障只存本机，另一台设备不能加载失去布障条件的草稿。
         oversized.add(key)
         const localAt = Date.now()
-        write(prefix + key, { localAt, data: record.data })
+        local.set(prefix + owner + ':' + key, { localAt, data: record.data })
         set[key] = JSON.stringify({ v: 1, localAt })
       }
     }
@@ -211,33 +263,35 @@ export function createToyStorage() {
     pending.clear()
     writing = true
     try {
+      await verifyOwner()
+      if (mode !== 'cloud') return
       if (Object.keys(set).length) await sdk.setCloudStorage(set)
+      for (const [key, value] of local) write(key, value)
       if (remove.length) await sdk.removeCloudStorage(remove)
       if (!oversized.size) unsynced = false
       limited = false
       retries = 0
       if (pending.size) queue()
     } catch (error) {
+      if (isObject(error) && error.type === 'not_logged_in') return expire()
+      if (mode !== 'cloud') return
       for (const key of batch) pending.add(key)
       limited = isObject(error) && error.code === 307044
-      if (isObject(error) && error.type === 'not_logged_in') {
-        pending.clear()
-        oversized.clear()
-        rows = read(guest)
-        mode = 'local'
-        unsynced = false
-      } else {
-        unsynced = true
-        if (retries < 3) queue(1000 * 2 ** retries++)
-        else retries = 0
-      }
+      unsynced = true
+      if (retries < 3) queue(1000 * 2 ** retries++)
+      else retries = 0
     } finally { writing = false }
   }
 
   const prefs = () => preferences(isObject(rows.prefs) ? rows.prefs : {})
   return {
-    load, flush,
-    get status(): 'cloud' | 'local' | 'limited' | 'oversize' | 'unsynced' | 'loading' {
+    load, flush, checkOwner,
+    onExpired(listener: () => void) {
+      onExpired = listener
+      if (mode === 'expired') listener()
+    },
+    get status(): 'cloud' | 'local' | 'limited' | 'oversize' | 'unsynced' | 'loading' | 'expired' {
+      if (mode === 'expired') return mode
       if (limited) return 'limited'
       if (unsynced) return 'unsynced'
       return oversized.size ? 'oversize' : mode
@@ -268,16 +322,31 @@ export function createToyStorage() {
       }
       return result
     },
-    saveDraft<T extends Draft>(id: RoutedMission, config: T, defaults: T) {
+    saveDraft<T extends Draft>(id: RoutedMission, config: T, defaults: T, previous?: T) {
+      const key = 'cfg_' + id
       const base = draftValues(defaults)
-      const patch = Object.fromEntries(Object.entries(draftValues(config)).filter(([name, value]) =>
-        name !== 'timeScale' && name !== 'profile' && JSON.stringify(value) !== JSON.stringify(base[name])))
-      put('cfg_' + id, Object.keys(patch).length ? patch : undefined)
+      const current = draftValues(config)
+      const before = previous ? draftValues(previous) : base
+      // 只对比 UI 实际编辑前后的可见字段，保留迟到云读中尚未展示的其他参数。
+      const patch: Fields = previous && isObject(rows[key]) ? { ...rows[key] } : {}
+      if (mode === 'loading' && !pending.has(key)) loadingEdits.set(key, new Set())
+      for (const name of Object.keys({ ...before, ...current })) {
+        const value = current[name]
+        if (name === 'timeScale' || name === 'profile' || JSON.stringify(value) === JSON.stringify(before[name])) continue
+        loadingEdits.get(key)?.add(name)
+        if (value === undefined || JSON.stringify(value) === JSON.stringify(base[name])) delete patch[name]
+        else patch[name] = value
+      }
+      if (loadingEdits.get(key)?.size) pending.add(key)
+      put(key, Object.keys(patch).length ? patch : undefined)
     },
     resetDraft(id: RoutedMission) {
       const key = 'cfg_' + id
       // 用户在首次云读返回前按「恢复默认」也应清除旧值。
-      if (mode === 'loading') pending.add(key)
+      if (mode === 'loading') {
+        pending.add(key)
+        loadingEdits.delete(key)
+      }
       put(key)
     },
   }

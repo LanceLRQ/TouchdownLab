@@ -190,6 +190,7 @@ export interface UiCallbacks {
 export type { ExportKind }
 
 type ViewMode = 'HOME' | 'SIMULATION' | 'ASTEROID' | 'LUNAR' | 'MARS'
+type InfoDialog = Pick<ReturnType<typeof createInfoModal>, 'element' | 'dismiss'>
 const CLEAN_CONTROLS_HIDE_MS = 3000
 const TOPBAR_AUTO_HIDE_MS = 3000
 const TOPBAR_HOTSPOT_PX = 60
@@ -202,7 +203,11 @@ export interface UiRoot {
    * 3D 视口容器。UI 负责整页布局（含为视口预留的区域），装配层把它交给
    * createRenderer 挂载 canvas。这样布局只有一处实现，不会 UI 与渲染各画一半。
    */
-  readonly toy?: { home: ReturnType<typeof createHomeLobby>; setPreferences(patch: Partial<ViewPreferences>): void }
+  readonly toy?: {
+    home: ReturnType<typeof createHomeLobby>
+    setPreferences(patch: Partial<ViewPreferences>): void
+    registerDialogs(dialogs: readonly InfoDialog[]): void
+  }
   readonly preferences: Readonly<ViewPreferences>
   toggleNightMode(): void
   toggleQuality(): void
@@ -553,7 +558,7 @@ export function createUi(
   root.append(resetDialog.element)
   const disclaimer = createDisclaimerModal()
   const specs = createVehicleSpecModal()
-  const infoDialogs = [disclaimer, specs, help, monteCarloModal]
+  const infoDialogs: InfoDialog[] = [disclaimer, specs, help, monteCarloModal]
   const getVehicle = () => currentConfig.vehicle
   const simulatorDisclaimer = disclaimer.createTrigger('ui-button')
   const lobbyDisclaimer = homeOptions ? disclaimer.createTrigger('lobby-preview__button') : undefined
@@ -1573,7 +1578,10 @@ export function createUi(
 
   return {
     viewportElement,
-    toy: import.meta.env.MODE === 'toy' && home ? { home, setPreferences } : undefined,
+    toy: import.meta.env.MODE === 'toy' && home ? {
+      home, setPreferences,
+      registerDialogs(dialogs) { infoDialogs.push(...dialogs) },
+    } : undefined,
     get preferences() { return preferences },
     toggleNightMode: () => onNightModeChange(!preferences.night),
     toggleQuality: () => onRenderQualityChange(preferences.quality === 'high' ? 'balanced' : 'high'),

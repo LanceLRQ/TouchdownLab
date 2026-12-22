@@ -58,6 +58,7 @@ export function createInfoModal(className: string, titleCopy: BilingualText, con
       element.open = false
       previousFocus?.focus({ preventScroll: true })
       previousFocus = null
+      if (import.meta.env.MODE === 'toy') element.dispatchEvent(new Event('close'))
     }
   }
 

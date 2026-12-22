@@ -1,5 +1,6 @@
 @media (max-width: 767px) {
   .ui-info-modal .ui-info-modal__body { padding-bottom: calc(16px + var(--safe-bottom)); }
+  .ui-disclaimer-modal .ui-disclaimer-modal__footer { padding-bottom: calc(10px + var(--safe-bottom)); }
 }
 @media (min-width: 768px) {
   .ui-root { --topbar-h: calc(54px + var(--safe-top)); }

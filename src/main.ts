@@ -60,11 +60,12 @@ const app = document.querySelector<HTMLDivElement>('#app')
 if (!app) throw new Error('缺少挂载点 #app')
 
 const initialHash = location.hash
-const share = import.meta.env.MODE === 'toy' ? await initToyEntry(location.search) : undefined
+const toyEntry = import.meta.env.MODE === 'toy' ? await initToyEntry(location.search) : undefined
+const share = toyEntry?.share
 const toyStore = import.meta.env.MODE === 'toy' ? activeToyStore : undefined
 const initialLocation = share?.route ?? readViewLocation(initialHash)
 let toyPanel: ReturnType<typeof createToyPanel> | undefined
-let sharedReplay = !!share?.replay
+let sharedReplay = false
 let jumping = false
 let suspended = false
 let booting = true
@@ -276,7 +277,7 @@ function earthDraft(mission: MissionId) {
 
 function updateLobbyDraft(next: SimConfig): void {
   const mission = missionOf(next)
-  toyStore?.saveDraft(mission, next, missionConfig(mission))
+  toyStore?.saveDraft(mission, next, missionConfig(mission), config)
   if (offshoreSitesEqual(next, config)) {
     renderer?.applyConfig(next)
     updateDraft(next)
@@ -626,9 +627,10 @@ const ui = createUi(app, config, {
     },
     onAsteroidConfigChange(patch) {
       if (!asteroid || changingDomain) return
-      const draft = { ...asteroidDrafts.get(asteroidProfile)!, ...patch }
+      const previous = asteroidDrafts.get(asteroidProfile)!
+      const draft = { ...previous, ...patch }
       asteroidDrafts.set(asteroidProfile, draft)
-      toyStore?.saveDraft(asteroidProfile, draft, asteroid.defaults(asteroidProfile))
+      toyStore?.saveDraft(asteroidProfile, draft, asteroid.defaults(asteroidProfile), previous)
       void ui.setAsteroidConfig(draft)
     },
     onMissionChange(mission) {
@@ -779,8 +781,12 @@ function showAsteroidFlight() {
 }
 
 function updateMarsDraft(draft: MarsSimConfig) {
+  if (toyStore && mars && !changingDomain) {
+    const defaults = mars.defaults({ profile: draft.profile })
+    const previous = marsDraft?.profile === draft.profile ? marsDraft : toyStore.getDraft(draft.profile, defaults)
+    toyStore.saveDraft(draft.profile, draft, defaults, previous)
+  }
   marsDraft = draft
-  if (toyStore && mars && !changingDomain) toyStore.saveDraft(draft.profile, draft, mars.defaults({ profile: draft.profile }))
   void ui.setMarsConfig(draft)
 }
 
@@ -799,14 +805,14 @@ function showMarsFlight() {
 }
 
 function updateLunarDraft(draft: LunarSimConfig) {
+  if (toyStore && lunar && !changingDomain) toyStore.saveDraft(draft.profile, draft, lunar.defaults(draft.profile), lunarDraft)
   lunarDraft = draft
-  if (toyStore && lunar && !changingDomain) toyStore.saveDraft(draft.profile, draft, lunar.defaults(draft.profile))
   void ui.setLunarConfig(draft)
 }
 
 function updateSkipDraft(reentry: SkipReentryConfig) {
+  if (toyStore && skipReentry && !changingDomain) toyStore.saveDraft(SKIP_REENTRY_PROFILE, reentry, skipReentry.defaults(), skipDraft)
   skipDraft = reentry
-  if (toyStore && skipReentry && !changingDomain) toyStore.saveDraft(SKIP_REENTRY_PROFILE, reentry, skipReentry.defaults())
   void ui.setLunarConfig({ profile: SKIP_REENTRY_PROFILE, reentry })
 }
 
@@ -974,8 +980,14 @@ function navigateDomain(mission: RoutedMission, destination: AppView, replace = 
       await ui.setAsteroidConfig(draft)
       if (revision !== domainRevision) return
       asteroidProfile = mission
-      if (destination === 'SIMULATION') asteroid.start(draft, false)
-      else showAsteroidHome()
+      if (destination === 'SIMULATION') {
+        asteroid.start(draft, false)
+        if (toyEntry && mission === 'TW2_REHEARSAL_REPLAY') {
+          const point = booting && share ? share.replay : replace && toyEntry.historyReplay()
+          sharedReplay = !!point
+          if (point) asteroid.seekReplay?.(point)
+        }
+      } else showAsteroidHome()
     } else {
       asteroid?.dispose()
       asteroid = undefined
@@ -1097,8 +1109,9 @@ async function boot(): Promise<void> {
     await yieldToNextFrame()
     if (import.meta.env.MODE === 'toy' && toyStore && ui.toy) {
       // 慢网络下先允许操作。迟到的存档留到下次选任务，避免重置当前实验。
+      const loading = toyStore.load()
       const [{ createToyPanel }] = await Promise.all([
-        import('./toy/panel'), Promise.race([toyStore.load(), new Promise(resolve => setTimeout(resolve, 600))]),
+        import('./toy/panel'), Promise.race([loading, new Promise(resolve => setTimeout(resolve, 600))]),
       ])
       applyToyPreferences()
       onLocaleChange(locale => toyStore?.savePrefs({ locale }))
@@ -1122,6 +1135,8 @@ async function boot(): Promise<void> {
           jumping = true
         },
       })
+      ui.toy.registerDialogs(toyPanel.dialogs)
+      void loading.then(toyPanel.refreshLab)
     }
     if (isMarsProfile(initialLocation.mission) || isAsteroidProfile(initialLocation.mission) || isLunarProfile(initialLocation.mission) || isSkipReentryProfile(initialLocation.mission)) {
       await navigateDomain(initialLocation.mission, initialLocation.view, true)
@@ -1139,14 +1154,17 @@ async function boot(): Promise<void> {
     for (const key of ['v', 'm', 'view', 't', 'cam', 'stage']) url.searchParams.delete(key)
     history.replaceState(null, '', url)
     if (share.route.mission === currentMission() && location.hash === initialHash) {
-      if (share.replay) asteroid?.seekReplay?.(share.replay)
       if (share.tower) towerView()
     }
   }
   booting = false
   window.addEventListener('hashchange', readNavigation)
   if (location.hash !== initialHash) await readNavigation()
-  else writeHash(true)
+  else {
+    writeHash(true)
+    // 分享参数从地址栏清除后，刷新或前进后退仍只恢复此历史条目的分享点。
+    if (share?.replay && sharedReplay) history.replaceState({ toyReplay: share.replay }, '')
+  }
   frame(performance.now())
   lastFrameMs = null
   ui.setLobbyLoading(false)

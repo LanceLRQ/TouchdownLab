@@ -51,6 +51,7 @@ export function createToyPanel(viewport: HTMLElement, home: ReturnType<typeof cr
     timer = setTimeout(() => { status.textContent = '' }, 3200)
   }
 
+  const expired: BilingualText = ['登录状态已变化，请重新打开 Toy', 'Sign-in changed. Reopen Toy to continue saving.']
   function renderLab() {
     const { last, drafts, replay } = store
     const body = lab.body
@@ -70,6 +71,10 @@ export function createToyPanel(viewport: HTMLElement, home: ReturnType<typeof cr
     if (drafts.length) {
       body.append(el('h3', undefined, ['已存参数', 'Saved parameters']))
       for (const id of drafts) entry(id, SlidersHorizontal)
+    }
+    if (store.status === 'expired') {
+      body.append(el('p', undefined, expired), broadcastButton(['重新加载', 'Reload'], () => location.reload()))
+      return
     }
     if (!last && !drafts.length && !replay) {
       body.append(el('p', undefined, ['调整任务参数或启动模拟后，记录会出现在这里。', 'Configure or start a mission to see it here.']))
@@ -96,10 +101,15 @@ export function createToyPanel(viewport: HTMLElement, home: ReturnType<typeof cr
     actions.rememberReplay()
     void store.flush()
   }
+  store.onExpired(() => {
+    if (lab.element.open) renderLab()
+    else notify(expired)
+  })
   watchContainer(root, flush)
   window.addEventListener('pagehide', flush)
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) flush()
+    else void store.checkOwner()
     syncPlayback()
   })
 
@@ -190,6 +200,8 @@ export function createToyPanel(viewport: HTMLElement, home: ReturnType<typeof cr
   })
   let state = 'hidden'
   return {
+    dialogs: [lab, links],
+    refreshLab() { if (lab.element.open) renderLab() },
     savePhoto: () => savePhoto('Tianwen-1-Zhurong'),
     setJump(next: 'start' | 'cancel' | 'hidden') {
       if (next === state) return

@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { execFileSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const storageKey = 'landing-sim-locale'
@@ -10,8 +13,33 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   const { resetLocaleForTests } = await import('./i18n')
   resetLocaleForTests()
+})
+
+it('Node 直接加载和切换语言不依赖 Vite 注入', () => {
+  const output = execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { getLocale, toggleLocale } from './src/i18n.ts'
+    console.log(getLocale(), toggleLocale())
+  `], { encoding: 'utf8' })
+  expect(output.trim()).toBe('zh en')
+})
+
+it.each(['production', 'toy'])('%s 的首屏和应用使用相同的语言存储策略', async mode => {
+  vi.stubEnv('MODE', mode)
+  localStorage.setItem(storageKey, 'en')
+  const getItem = vi.spyOn(Storage.prototype, 'getItem')
+  const html = readFileSync('index.html', 'utf8').replaceAll('%MODE%', mode)
+  const page = new DOMParser().parseFromString(html, 'text/html')
+  const script = [...page.scripts].find(node => node.textContent.includes(storageKey))!
+  runInNewContext(script.textContent, { document: page, localStorage })
+  expect(page.documentElement.lang).toBe(mode === 'toy' ? 'zh-CN' : 'en')
+  const { getLocale, setLocale } = await import('./i18n')
+  expect(getLocale()).toBe(mode === 'toy' ? 'zh' : 'en')
+  if (mode === 'toy') expect(getItem).not.toHaveBeenCalledWith(storageKey)
+  setLocale('zh')
+  expect(localStorage.getItem(storageKey)).toBe(mode === 'toy' ? 'en' : 'zh')
 })
 
 it('默认使用简体中文并忽略无效的存储值', async () => {

@@ -9,6 +9,13 @@ export interface ToyEntry {
   tower?: boolean
 }
 
+export function replayPoint(t: unknown, cam: unknown): NonNullable<ToyEntry['replay']> {
+  return {
+    t: typeof t === 'number' && Number.isFinite(t) ? Math.min(HO3_REHEARSAL_DURATION_S, Math.max(0, t)) : 0,
+    cam: isReplayCamera(cam) ? cam : 'ASTEROID_CHASE',
+  }
+}
+
 export function readShare(search: string): ToyEntry | undefined {
   const query = new URLSearchParams(search)
   const id = query.get('m') ?? ''
@@ -20,8 +27,7 @@ export function readShare(search: string): ToyEntry | undefined {
   if (home) return { route }
   const cam = query.get('cam')
   if (mission === 'TW2_REHEARSAL_REPLAY') {
-    const t = Number(query.get('t'))
-    return { route, replay: { t: Number.isFinite(t) ? Math.min(HO3_REHEARSAL_DURATION_S, Math.max(0, t)) : 0, cam: isReplayCamera(cam) ? cam : 'ASTEROID_CHASE' } }
+    return { route, replay: replayPoint(Number(query.get('t')), cam) }
   }
   return { route, tower: mission === 'SH_CATCH' && query.get('stage') === 'catch' && cam === 'TOWER' }
 }

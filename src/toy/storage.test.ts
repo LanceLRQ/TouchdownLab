@@ -14,7 +14,8 @@ const base = missionConfig(id)
 const cloud: Record<string, string> = {}
 const sdk = {
   isSupport: vi.fn(async () => true),
-  getCloudStorage: vi.fn(async () => ({ ...cloud })),
+  getCloudStorage: vi.fn(async (keys?: string[]) => keys
+    ? Object.fromEntries(keys.filter(key => key in cloud).map(key => [key, cloud[key]])) : { ...cloud }),
   setCloudStorage: vi.fn(async (items: Record<string, string>) => { Object.assign(cloud, items) }),
   removeCloudStorage: vi.fn(async (keys: string[]) => { for (const key of keys) delete cloud[key] }),
 }
@@ -23,6 +24,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
   for (const key of Object.keys(cloud)) delete cloud[key]
+  cloud.owner_v1 = 'account-a'
   vi.stubGlobal('toy', sdk)
 })
 afterEach(() => {
@@ -54,7 +56,7 @@ it('访客立刻落盘，登录后不导入访客数据或跨账号恢复', asyn
   expect(local.last).toBe(id)
 })
 
-it('一次云读，合并多次调整，只保存改动字段并按任务恢复默认', async () => {
+it('只在初始化读取全部存档，合并多次调整，只保存改动字段并按任务恢复默认', async () => {
   const store = createToyStorage()
   await store.load()
   expect(sdk.getCloudStorage).toHaveBeenCalledTimes(1)
@@ -66,6 +68,7 @@ it('一次云读，合并多次调整，只保存改动字段并按任务恢复�
   expect(sdk.setCloudStorage).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(1000)
   expect(sdk.setCloudStorage).toHaveBeenCalledTimes(1)
+  expect(sdk.getCloudStorage).toHaveBeenLastCalledWith(['owner_v1'])
   expect(JSON.parse(cloud.cfg_F9_RTLS).data).toEqual({ windSpeed: 8 })
   const other = createToyStorage()
   await other.load()
@@ -115,6 +118,38 @@ it('云读期间的操作优先，未修改偏好仍取自云端', async () => {
   expect(store.prefs).toEqual({ night: true, volume: 0.4 })
   expect(store.getDraft(id, base).windSpeed).toBe(4)
   expect(cloud.cfg_F9_ASDS).toBeUndefined()
+})
+
+it('迟到的云数据保留未编辑字段，UI 继续用旧快照修改参数时仍逐项合并', async () => {
+  cloud.cfg_F9_RTLS = record({ payloadMass: 13900, windEnabled: true, windSpeed: 18, attitudeKd: 7 })
+  cloud.cfg_F9_ASDS = record({ payloadMass: 12800 })
+  const store = createToyStorage()
+  const loaded = store.load()
+  const first = { ...base, windSpeed: 4 }
+  store.saveDraft(id, first, base, base)
+  const second = { ...first, windSpeed: base.windSpeed, dryMass: 26000 }
+  store.saveDraft(id, second, base, first)
+  await loaded
+  expect(JSON.parse(cloud.cfg_F9_RTLS).data).toEqual({ payloadMass: 13900, windEnabled: true, dryMass: 26000, attitudeKd: 7 })
+  const gains = { ...second.gains, attitudeKp: { ...second.gains.attitudeKp, default: 2 } }
+  store.saveDraft(id, { ...second, gains }, base, second)
+  const other = missionConfig('F9_ASDS')
+  store.saveDraft('F9_ASDS', { ...other, windEnabled: !other.windEnabled }, other, other)
+  await store.flush()
+  expect(JSON.parse(cloud.cfg_F9_RTLS).data).toEqual({ payloadMass: 13900, windEnabled: true, dryMass: 26000, attitudeKd: 7, attitudeKp: 2 })
+  expect(store.getDraft('F9_ASDS', other).payloadMass).toBe(12800)
+})
+
+it('读取期间明确恢复默认会清掉整个旧方案，随后修改只保留新字段', async () => {
+  const mars = defaultMarsConfig()
+  cloud['cfg_' + mars.profile] = record({ windSpeedMps: 16, manualEdlGates: true })
+  const store = createToyStorage()
+  const loaded = store.load()
+  store.saveDraft(mars.profile, { ...mars, seed: 21 }, mars, mars)
+  store.resetDraft(mars.profile)
+  store.saveDraft(mars.profile, { ...mars, seed: 22 }, mars, mars)
+  await loaded
+  expect(store.getDraft(mars.profile, mars)).toEqual({ ...mars, seed: 22 })
 })
 
 it('忽略损坏记录、异常参数、错误任务和非同步字段', async () => {
@@ -178,7 +213,7 @@ it('网络异常时保留当前会话修改，切换账号不会沿用访客或�
   await vi.advanceTimersByTimeAsync(1000)
   expect(store.status).toBe('cloud')
   expect(cloud.last).toBe(record('F9_ASDS'))
-  sdk.getCloudStorage.mockResolvedValueOnce({})
+  sdk.getCloudStorage.mockResolvedValueOnce({ owner_v1: 'account-b' })
   const other = createToyStorage()
   await other.load()
   expect(other.last).toBeUndefined()
@@ -196,4 +231,126 @@ it('SDK 读写能力不齐时只使用本地，不申请账户资料', async () 
   expect(sdk.setCloudStorage).not.toHaveBeenCalled()
   vi.stubGlobal('toy', undefined)
   expect(createToyStorage().replay?.t).toBe(0)
+})
+
+it('首次云读成功后才建立不含用户信息的随机归属标记，写入失败时不开启云同步', async () => {
+  delete cloud.owner_v1
+  sdk.getCloudStorage.mockRejectedValueOnce(new Error('offline'))
+  const offline = createToyStorage()
+  await offline.load()
+  expect(offline.status).toBe('local')
+  expect(sdk.setCloudStorage).not.toHaveBeenCalled()
+  sdk.setCloudStorage.mockRejectedValueOnce(new Error('offline'))
+  const denied = createToyStorage()
+  await denied.load()
+  denied.saveLast(id)
+  await denied.flush()
+  expect(denied.status).toBe('local')
+  expect(cloud).toEqual({})
+  const first = createToyStorage()
+  await first.load()
+  expect(first.status).toBe('cloud')
+  expect(cloud).toEqual({ owner_v1: expect.any(String) })
+  expect(first.last).toBeUndefined()
+  first.saveLast('F9_ASDS')
+  await first.flush()
+  expect(cloud.last).toBe(record('F9_ASDS'))
+})
+
+it('首次写入归属标记后必须确认仍在原账号，失效后注册监听器也能收到提示', async () => {
+  delete cloud.owner_v1
+  sdk.getCloudStorage.mockResolvedValueOnce({ last: record(id) }).mockResolvedValueOnce({ owner_v1: 'account-b' })
+  const store = createToyStorage()
+  await store.load()
+  const expired = vi.fn()
+  store.onExpired(expired)
+  expect(expired).toHaveBeenCalledOnce()
+  expect(store.status).toBe('expired')
+  expect(store.last).toBeUndefined()
+})
+
+it('私有账号在写入中登出后冻结读写，页面残留的参数不会落入访客区', async () => {
+  cloud.cfg_F9_RTLS = record({ windSpeed: 9 })
+  cloud.replay_TW2 = record(replay)
+  cloud.prefs = record({ volume: 0.9 })
+  const store = createToyStorage()
+  await store.load()
+  const expired = vi.fn()
+  store.onExpired(expired)
+  const oldConfig = store.getDraft(id, base)
+  sdk.setCloudStorage.mockRejectedValueOnce({ type: 'not_logged_in' })
+  store.saveLast(id)
+  await store.flush()
+  expect(store.status).toBe('expired')
+  expect(expired).toHaveBeenCalledOnce()
+  store.saveDraft(id, { ...oldConfig, payloadMass: 13900 }, base, oldConfig)
+  store.saveReplay(replay)
+  store.saveLast(id)
+  store.savePrefs({ volume: 0.3 })
+  await store.load()
+  await store.flush()
+  expect(store.drafts).toEqual([])
+  expect(store.prefs).toEqual({})
+  expect(store.last).toBeUndefined()
+  expect(store.replay).toBeUndefined()
+  expect(store.getDraft(id, base)).toEqual(base)
+  expect(localStorage.length).toBe(0)
+})
+
+it('切换账号后同时阻止覆盖和删除，恢复前台与待写批次共用一次归属核验', async () => {
+  cloud.cfg_F9_RTLS = record({ windSpeed: 18 })
+  const store = createToyStorage()
+  await store.load()
+  store.resetDraft(id)
+  store.saveLast(id)
+  cloud.owner_v1 = 'account-b'
+  cloud.cfg_F9_RTLS = record({ windSpeed: 4 })
+  await Promise.all([store.flush(), store.checkOwner(), store.checkOwner()])
+  expect(sdk.getCloudStorage).toHaveBeenCalledTimes(2)
+  expect(sdk.setCloudStorage).not.toHaveBeenCalled()
+  expect(sdk.removeCloudStorage).not.toHaveBeenCalled()
+  expect(store.status).toBe('expired')
+  expect(store.drafts).toEqual([])
+  expect(cloud.cfg_F9_RTLS).toEqual(record({ windSpeed: 4 }))
+})
+
+it('归属核验遭遇断网时禁止上传并退避，重试前再次核验', async () => {
+  const store = createToyStorage()
+  await store.load()
+  store.saveLast(id)
+  sdk.getCloudStorage.mockRejectedValueOnce(new Error('offline'))
+  await store.flush()
+  expect(store.status).toBe('unsynced')
+  expect(sdk.setCloudStorage).not.toHaveBeenCalled()
+  sdk.getCloudStorage.mockRejectedValueOnce({ type: 'not_logged_in' })
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(store.status).toBe('expired')
+  expect(sdk.setCloudStorage).not.toHaveBeenCalled()
+})
+
+it('同一设备切换账号，超长布障各自恢复，失败的云写不会提前覆盖上一份本机副本', async () => {
+  const mars = defaultMarsConfig()
+  const obstacles = (x: number) => Array.from({ length: 17 }, (_, i) => ({
+    id: 'rock-' + i, kind: 'BOULDER' as const, radiusM: 1, x: x + i, y: 1, heightM: 1,
+  }))
+  const a = createToyStorage()
+  await a.load()
+  a.saveDraft(mars.profile, { ...mars, customObstacles: obstacles(1) }, mars)
+  await a.flush()
+  const key = 'cfg_' + mars.profile
+  const original = cloud[key]
+  a.saveDraft(mars.profile, { ...mars, customObstacles: obstacles(3) }, mars)
+  sdk.setCloudStorage.mockRejectedValueOnce(new Error('offline'))
+  await a.flush()
+  cloud.owner_v1 = 'account-b'
+  delete cloud[key]
+  const b = createToyStorage()
+  await b.load()
+  b.saveDraft(mars.profile, { ...mars, customObstacles: obstacles(2) }, mars)
+  await b.flush()
+  cloud.owner_v1 = 'account-a'
+  cloud[key] = original
+  const restored = createToyStorage()
+  await restored.load()
+  expect(restored.getDraft(mars.profile, mars).customObstacles).toEqual(obstacles(1))
 })

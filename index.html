@@ -21,7 +21,7 @@
     <title>TouchdownLab · 航天着陆实验室</title>
     <script>
       try {
-        if (localStorage.getItem('landing-sim-locale') === 'en') {
+        if ('%MODE%' !== 'toy' && localStorage.getItem('landing-sim-locale') === 'en') {
           document.documentElement.lang = 'en'
           document.title = 'TouchdownLab — Spacecraft Landing & Recovery Simulator'
         }
