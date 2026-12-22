@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import type { AsteroidActuatorState, ProbeDerivedState, ProbeState } from '@/core/asteroid/types'
 import { TIANWEN2_SPEC } from '@/vehicle/tianwen2'
 import { mergeAll, pipeGeometry } from '../structureGeometry'
-import { hash2 } from '../textures'
+import { RcsExhaust } from '../rcsExhaust'
+import { hash2, tileableNoiseTexture } from '../textures'
 import { createFlagTexture, createMliFoilTextures, createSolarFanTexture } from './asteroidTextures'
 import { aciQuatToThree, aciToThreeVec3, probeBodyToLocalVec3 } from './coords'
 
@@ -43,7 +44,9 @@ export class Tianwen2Model {
   private readonly midSleeve: THREE.Mesh
   private readonly links: THREE.InstancedMesh
   private readonly pivots: THREE.InstancedMesh
-  private readonly plumes: THREE.Mesh[] = []
+  private readonly plumes: { mesh: THREE.Mesh; position: THREE.Vector3; direction: THREE.Vector3 }[] = []
+  private readonly noise = tileableNoiseTexture({ size: 128, seed: 0x20250529 })
+  private readonly exhaust = new RcsExhaust('tianwen2-rcs', TIANWEN2_SPEC.thrusters.length, this.noise)
   private readonly dust: THREE.Points
   private readonly grains = Array.from({length: 36}, (_, i) => ({
     angle: hash2(i, 0, 77) * Math.PI * 2, phase: hash2(i, 1, 77), speed: 0.12 + 0.15 * hash2(i, 2, 77),
@@ -67,6 +70,7 @@ export class Tianwen2Model {
     this.buildBus(gold, silver, aluminium, graphite, white)
     this.buildArrays(aluminium, graphite)
     this.buildJets(graphite, aluminium)
+    this.object.add(this.exhaust.mesh)
     // 星载近距采样照明 LED（短程平方反比衰减，不投阴影）：避免采样臂进入探测器自身投影区时全黑不可辨。
     const samplerLamp = new THREE.PointLight(0xf3f7ff, 2.8, 7.5, 2)
     samplerLamp.name = 'sampler-led-lamp'
@@ -230,11 +234,11 @@ export class Tianwen2Model {
   private buildJets(graphite: THREE.Material, aluminium: THREE.Material) {
     // 喷口唇缘平面为安装点，局部 +Y 表示废气流向。
     const bell = shell([[0.022,-0.115],[0.025,-0.075],[0.045,-0.035],[0.058,0],[0.052,0],[0.019,-0.066]],16)
-    const plume = shell([[0.049,0],[0.074,0.09],[0.098,0.25],[0.115,0.44],[0.126,0.62]],16)
+    const plume = shell([[.049,0],[.053,.035],[.063,.095],[.075,.18]],16)
     const colors: number[] = []
     const positions = plume.getAttribute('position')
     for (let i = 0; i < positions.count; i++) {
-      const glow = (1 - Math.min(1,positions.getY(i)/0.62)) ** 2
+      const glow = (1 - Math.min(1,positions.getY(i)/.18)) ** 2
       colors.push(0.42*glow,0.69*glow,glow)
     }
     plume.setAttribute('color',new THREE.Float32BufferAttribute(colors,3))
@@ -251,7 +255,7 @@ export class Tianwen2Model {
       mounts.push(pipeGeometry(base, throat, 0.032))
       const exhaust = part(nozzle,'plume-'+i,plume,gas)
       exhaust.castShadow = exhaust.receiveShadow = exhaust.visible = false
-      this.plumes.push(exhaust)
+      this.plumes.push({ mesh: exhaust, position: nozzle.position, direction: exhaustAxis })
     })
     part(this.object, 'thruster-mounts', mergeAll(mounts), aluminium)
   }
@@ -288,7 +292,7 @@ export class Tianwen2Model {
     }
   }
 
-  update(state: Pick<ProbeState,'t'|'r'|'q'>,
+  update(state: Pick<ProbeState,'t'|'r'|'q'> & Partial<Pick<ProbeState,'v'|'w'>>,
     derived: Pick<ProbeDerivedState,'boomCompressionM'|'solarArrayGimbalRad'|'contactForceN'>,
     actuator: Pick<AsteroidActuatorState,'thrusterDuty'>): void {
     aciToThreeVec3(state.r,this.object.position)
@@ -296,11 +300,14 @@ export class Tianwen2Model {
     // BODY +Y = 局部 −Z：翼面上的 +X 分量转至 (cos g, −sin g, 0)。
     this.arrayAxle.rotation.z = -derived.solarArrayGimbalRad
     this.setCompression(derived.boomCompressionM)
-    this.plumes.forEach((mesh,i) => {
+    this.exhaust.begin(state.t, state.r, state.q, state.v, state.w)
+    this.plumes.forEach(({ mesh, position, direction }, i) => {
       const duty = actuator.thrusterDuty[i] ?? 0
       mesh.visible = duty > 0
       mesh.scale.set(0.6+0.4*duty, duty, 0.6+0.4*duty)
+      if (mesh.visible) this.exhaust.emit(i, position, direction, duty, .098)
     })
+    this.exhaust.end(1)
     this.dust.visible = derived.contactForceN > 1
     if (this.dust.visible) {
       const positions = this.dust.geometry.getAttribute('position')
@@ -345,6 +352,7 @@ export class Tianwen2Model {
         for (const value of Object.values(mat)) if (value instanceof THREE.Texture) resources.add(value)
       }
     })
+    this.noise.dispose()
     for (const item of resources) item.dispose()
     this.object.clear()
     this.object.removeFromParent()

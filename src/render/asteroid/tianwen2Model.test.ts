@@ -69,6 +69,21 @@ describe('Tianwen2Model', () => {
     })
   })
 
+  it('逐阀喷气在关阀后继续膨胀，静态预览和倒带不保留将来的射流', () => {
+    const jet = mesh('tianwen2-rcs') as THREE.Mesh<THREE.InstancedBufferGeometry>
+    const duty = TIANWEN2_SPEC.thrusters.map((_, i) => Number(i === 7))
+    model.update(state, base, { thrusterDuty: duty })
+    const p = jet.geometry.attributes.iPositionSize
+    expect(new THREE.Vector3().fromBufferAttribute(p, 0).distanceTo(mesh('thruster-7').position)).toBeLessThan(1e-6)
+    const width = p.getW(0)
+    model.update({ ...state, t: state.t + .06 }, base, off)
+    expect(mesh('plume-7').visible).toBe(false)
+    expect(jet.visible).toBe(true)
+    expect(p.getW(0)).toBeGreaterThan(width)
+    model.update({ ...state, t: state.t - .5 }, base, off)
+    expect(jet.visible).toBe(false)
+  })
+
   it.each([0, TIANWEN2_SPEC.boomStrokeM])('压缩 %s m 时监视相机沿镜筒固定光轴拍到完整裙边', compression => {
     model.update(state, { ...base, boomCompressionM: compression }, off)
     const pose = model.getSamplerCameraPose()
