@@ -68,6 +68,7 @@ const UPPER_STAGE_ACCELERATION = 8
 
 export const SUPER_HEAVY_PLUME: PlumeProfile = {
   propellant: 'METHANE',
+  clustered: true,
   exitRadii: Array.from({ length: 33 }, () => EXIT_RADIUS),
   minLength: 8,
   maxLength: 60,

@@ -16,6 +16,8 @@ export type PlumePropellant = PropellantType
 /** 尾焰外形参数，由箭体按自己的发动机给出。 */
 export interface PlumeProfile {
   propellant: PlumePropellant
+  /** 密集喷管的近场激波和下游混合层。 */
+  clustered?: boolean
   /** 每个排气挂点的喷口半径 (m)，与 `getEngineExhaustMounts()` 一一对应 */
   exitRadii: readonly number[]
   /** 节流最低 / 满节流时的尾焰长度 (m) */

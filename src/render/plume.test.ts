@@ -5,6 +5,8 @@ import { ATMOSPHERE } from '@/core/constants'
 import { createActuatorState } from '@/vehicle/actuators'
 import { PlumeSystem, firingEngineIndices, perEngineIntensity, plumeExpansionFromDensity } from './plume'
 import { NewShepardModel } from './newShepard'
+import { SUPER_HEAVY_PLUME } from './superHeavy'
+import { STARSHIP_PLUME } from './starshipBody'
 import type { PlumeProfile } from './vehicleModel'
 
 it.each([
@@ -127,6 +129,41 @@ it('氢氧内外焰在稀薄大气中趋于通透蓝紫，海平面也比煤油�
   expect(outer(hydrogen).material.uniforms.uIntensity.value).toBeLessThan(outer(kerosene).material.uniforms.uIntensity.value * 0.5)
   hydrogen.plumes.dispose()
   kerosene.plumes.dispose()
+})
+
+it('超重激波间距主要随喷口尺度变化，多机融合减弱亮带，不影响独立飞船', () => {
+  for (const profile of [SUPER_HEAVY_PLUME, STARSHIP_PLUME]) {
+    const mounts = profile.exitRadii.map(() => new THREE.Object3D())
+    const system = new PlumeSystem({ plumeProfile: profile, getEngineExhaustMounts: () => mounts })
+    const jets = mounts.map(m => m.getObjectByName('engine-plume') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>)
+    const { uniforms, defines } = jets[0]!.material
+    const derived = { airDensity: ATMOSPHERE.seaLevelDensity } as DerivedState
+    const actuator = { ...createActuatorState(), enginesFiring: 3, throttleActual: 1 }
+    system.update(derived, actuator, 0)
+    if (profile === STARSHIP_PLUME) {
+      expect(defines.CLUSTERED).toBeUndefined()
+      expect(uniforms.uDiamondCount.value).toBe(6)
+    } else {
+      expect(defines.CLUSTERED).toBeDefined()
+      const spacing = uniforms.uLength.value / uniforms.uDiamondCount.value
+      const strength = uniforms.uDiamondStrength.value
+      expect(strength).toBeGreaterThan(0)
+      actuator.throttleActual = 0.5
+      system.update(derived, actuator, 1)
+      expect(uniforms.uLength.value / uniforms.uDiamondCount.value).toBeGreaterThan(spacing * 0.85)
+      actuator.enginesFiring = 33
+      system.update(derived, actuator, 3)
+      const counts = jets.map(jet => jet.material.uniforms.uDiamondCount.value)
+      expect(new Set(counts).size).toBe(33)
+      expect(Math.max(...counts) / Math.min(...counts)).toBeLessThan(1.12)
+      expect(uniforms.uDiamondStrength.value).toBeLessThan(strength * 0.2)
+      system.update(derived, actuator, 3)
+      expect(jets.map(jet => jet.material.uniforms.uDiamondCount.value)).toEqual(counts)
+      system.update({ ...derived, airDensity: 0 }, actuator, 4)
+      expect(uniforms.uDiamondStrength.value).toBe(0)
+    }
+    system.dispose()
+  }
 })
 
 it('新谢泼德的单个可摆动喷口挂接氢氧材质，关机后内外焰均熄灭', () => {

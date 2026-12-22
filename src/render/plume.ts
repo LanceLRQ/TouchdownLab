@@ -66,6 +66,11 @@ uniform float uShapeFraction;
 uniform float uExitRadius;
 uniform float uExpansion;
 uniform float uDiamondCount;
+#ifdef CLUSTERED
+uniform float uMixing;
+uniform float uTime;
+uniform sampler2D uNoise;
+#endif
 varying float vS;
 varying float vAngle;
 varying vec3 vViewNormal;
@@ -78,6 +83,12 @@ void main() {
   #ifdef OUTER_BELL
     float shape = 1.0 + 2.8 * s + 4.8 * s * s;
     float dShapeDs = 2.8 + 9.6 * s;
+  #elif defined(CLUSTERED)
+    // 喷口固定，下游剪切层随气流起伏。噪声在周向整周期重复。
+    float spread = 1.2 + 1.8 * uMixing + 2.5 * uExpansion;
+    float eddy = texture2D(uNoise, vec2(uv.x, s * 1.9 - uTime * 1.3)).r - 0.5;
+    float shape = (1.0 + s * spread) * (1.0 + eddy * smoothstep(0.02, 0.8, s));
+    float dShapeDs = spread;
   #else
     float frequency = 6.2831853 * uDiamondCount;
     float phase = s * frequency;
@@ -119,6 +130,9 @@ uniform float uIntensity;
 uniform float uExpansion;
 uniform float uDiamondCount;
 uniform float uDiamondStrength;
+#ifdef CLUSTERED
+uniform float uMixing;
+#endif
 uniform float uTime;
 uniform vec3 uCoreColor;
 uniform vec3 uBodyColor;
@@ -142,6 +156,22 @@ void main() {
     if (alpha < 1e-4) discard;
     vec3 color = mix(uCoreColor, uRimColor, 1.0 - facing);
     gl_FragColor = vec4(color * alpha, 1.0);
+  #elif defined(CLUSTERED)
+    // 圆柱朝向近似视线到轴心的归一化距离。压缩区的两条斜边在轴上交汇。
+    float radius = sqrt(max(0.0, 1.0 - facing * facing));
+    vec3 flow = texture2D(uNoise, vec2(vAngle * 2.0, vS * 2.1 - uTime * 1.3)).rgb - 0.5;
+    float cell = vS * uDiamondCount;
+    float phase = abs(fract(cell + 0.08 * flow.r) - 0.5);
+    float ridge = phase - 0.36 * radius;
+    float shock = exp(-85.0 * ridge * ridge) * exp(-0.62 * cell) * uDiamondStrength;
+    float shear = smoothstep(0.02, 0.52, vS);
+    float edge = smoothstep(0.0, 0.75, facing + (flow.g + flow.b * 0.5) * shear);
+    float core = exp(-radius * radius * 3.2 - vS * 8.0);
+    float tail = (1.0 - smoothstep(0.42, 1.0, vS)) * exp(-vS * (2.4 + 1.8 * uMixing));
+    float wisps = max(0.0, 0.76 + (flow.r + flow.g + flow.b * 0.6) * (0.45 + shear));
+    vec3 tint = mix(uBodyColor, uRimColor, min(1.0, radius * 0.64 + shear * 0.75));
+    vec3 color = uCoreColor * (core * 2.4 + shock) + tint * wisps * tail;
+    gl_FragColor = vec4(color * edge * uIntensity, 1.0);
   #else
     float body = pow(facing, mix(1.4, 2.0, uExpansion));
     // 噪声沿轴向流动，随仿真时间暂停。
@@ -291,7 +321,8 @@ export class PlumeSystem {
     // 用最大真空焰长和半径包住顶点着色器拉伸后的内焰，供视锥裁剪。
     const halfLength = vehicle.plumeProfile.maxLength * LENGTH_VACUUM_BOOST / 2
     const maxExitRadius = Math.max(...exitRadii)
-    this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -halfLength, 0), Math.hypot(halfLength, 5 * maxExitRadius))
+    const maxSpread = vehicle.plumeProfile.clustered ? 10 : 5
+    this.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -halfLength, 0), Math.hypot(halfLength, maxSpread * maxExitRadius))
     const colors = PLUME_COLORS[propellant]
     this.plumeMeshes = []
     this.plumeMaterials = []
@@ -310,7 +341,9 @@ export class PlumeSystem {
         uRimColor: { value: colors.seaRim.clone() },
         uNoise: { value: this.noise },
       }
+      if (vehicle.plumeProfile.clustered) uniforms.uMixing = { value: 0 }
       const material = new THREE.ShaderMaterial({
+        defines: vehicle.plumeProfile.clustered ? { CLUSTERED: 1 } : {},
         uniforms,
         vertexShader: PLUME_VERTEX_SHADER,
         fragmentShader: PLUME_FRAGMENT_SHADER,
@@ -399,6 +432,7 @@ export class PlumeSystem {
     const kerosene = profile.propellant === 'KEROSENE'
     const diamondCount = lerp(MACH_DIAMOND_COUNT, 2.5, expansion)
     const diamondStrength = clamp(1 - expansion * 1.5, 0, 1) * (profile.propellant === 'HYDROGEN' ? 0.6 : kerosene ? 1 : 1.2)
+    const mixing = profile.clustered ? smoothstep(3, 24, actuator.enginesFiring) : 0
     const spoolS = kerosene ? 0.36 : 0.50
     const flashS = catchLanding ? 0.36 : kerosene ? 0.22 : 0.20
     const staggerStepS = ((kerosene ? 0.14 : 0.18) - 0.03) / Math.max(1, this.plumeMeshes.length - 2)
@@ -463,6 +497,14 @@ export class PlumeSystem {
       u.uExpansion.value = expansion
       u.uDiamondCount.value = diamondCount
       u.uDiamondStrength.value = diamondStrength
+      if (profile.clustered) {
+        // 以喷管直径为尺度，节流和空气稀薄度只改变局部周期，不随整束长度伸缩。
+        const variation = Math.sin(i * 2.4)
+        const pitch = profile.exitRadii[i]! * 2 * (3.3 + 0.7 * throttle + 4 * expansion)
+        u.uMixing.value = mixing
+        u.uDiamondCount.value = freeLength / (pitch * (1 + 0.05 * variation))
+        u.uDiamondStrength.value *= (1 - 0.94 * mixing) * (1 + 0.1 * variation)
+      }
       u.uTime.value = phase
       const x = phase * 0.7 * this.flickerRow.length - 0.5
       const left = Math.floor(x)
