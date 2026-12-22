@@ -14,6 +14,7 @@
 
 import type { ActuatorState, DerivedState, EngineCount, Phase, SimConfig, VehicleState } from '@/types'
 import { PHASES } from '@/types'
+import { MISSION_MILESTONE_TIMES } from '@/core/missionMilestones'
 import { defaultSimConfig } from '@/vehicle/falcon9'
 import { superHeavyCatchConfig } from '@/vehicle/superHeavy'
 import { createRendererAsync } from './index'
@@ -298,6 +299,7 @@ const config: SimConfig = vehicleParam === 'SUPER_HEAVY'
   ? superHeavyCatchConfig()
   : { ...defaultSimConfig(), recoveryMode: 'RTLS' }
 const b23 = vehicleParam === 'SUPER_HEAVY' && params.get('profile') === 'b23'
+const b23Start = SH_CATCH_T - 25
 const scenario: { demo: DemoScenario; setup?: RenderSetup } =
   vehicleParam === 'SUPER_HEAVY'
     ? { demo: b23 ? b23NozzleDemo : superHeavyDemo, setup: { vehicle: 'SUPER_HEAVY', site: 'STARBASE' } }
@@ -316,7 +318,10 @@ for (const mode of modes) {
   const button = document.createElement('button')
   button.textContent = mode
   button.style.cssText = 'font:inherit;padding:3px 8px;cursor:pointer;'
-  button.addEventListener('click', () => renderer.setCameraMode(mode))
+  button.addEventListener('click', () => {
+    renderer.setCameraMode(mode)
+    if (vehicleParam === 'SUPER_HEAVY') params.set('camera', mode)
+  })
   modeRow.appendChild(button)
 }
 renderer.setCameraMode(modes.find(mode => mode === params.get('camera')) ?? 'CHASE')
@@ -343,7 +348,7 @@ if (vehicleParam === 'SUPER_HEAVY') {
   toggle.addEventListener('click', () => {
     if (b23) params.delete('profile')
     else params.set('profile', 'b23')
-    params.set('t', String(SH_CATCH_T - 25))
+    params.set('t', String(b23 ? MISSION_MILESTONE_TIMES.SH_CATCH.LANDING_BURN - 1 : b23Start))
     params.set('speed', '1')
     window.location.search = params.toString()
   })
@@ -374,7 +379,7 @@ window.addEventListener('resize', () => renderer.resize())
 // 播放循环
 // ============================================================
 
-const startTime = b23 ? SH_CATCH_T - 25 : 0
+const startTime = b23 ? b23Start : 0
 let missionTime = Number(params.get('t')) || startTime
 if (b23) missionTime = Math.max(startTime, missionTime)
 let lastNowMs: number | null = null
