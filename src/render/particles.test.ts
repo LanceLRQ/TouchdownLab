@@ -376,6 +376,32 @@ describe('ParticleSystem', () => {
     system.dispose()
   })
 
+  it('弱点喷粒子更少、更细、更淡、消散更快，暂停冻结，默认喷口保持全强度', () => {
+    const plume = (intensity?: number) => {
+      const system = new ParticleSystem()
+      const nozzle = { position: new THREE.Vector3(0, 10, 0), direction: new THREE.Vector3(1, 0, 0), intensity }
+      const context = liftoffContext({ phase: 'COAST', enginesFiring: 0, altitude: 80_000, rcsFiring: true, rcsNozzles: [nozzle] })
+      system.update(context)
+      const particles = positions(system)
+      const alpha = system.object.geometry.getAttribute('iColorAlpha').getW(0)
+      system.update({ ...context, dt: 0 })
+      expect(positions(system)).toEqual(particles)
+      for (let i = 0; i < 4; i++) system.update({ ...context, rcsFiring: false })
+      const remaining = system.liveCount
+      system.dispose()
+      return { particles, alpha, remaining }
+    }
+    const weak = plume(0.1)
+    const strong = plume(1)
+    expect(plume()).toEqual(strong)
+    expect(weak.particles.length).toBeGreaterThan(0)
+    expect(weak.particles.length).toBeLessThan(strong.particles.length)
+    expect(weak.particles[3]).toBeLessThan(strong.particles[3]!)
+    expect(weak.alpha).toBeLessThan(strong.alpha)
+    expect(weak.remaining).toBe(0)
+    expect(strong.remaining).toBeGreaterThan(0)
+  })
+
   it('高速平移时 RCS 短羽流仍接在喷口附近，关阀后消散', () => {
     const system = new ParticleSystem()
     const nozzle = { position: new THREE.Vector3(0, 11, 0), direction: new THREE.Vector3(1, 0, 0) }

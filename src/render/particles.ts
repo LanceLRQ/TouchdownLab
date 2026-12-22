@@ -720,13 +720,17 @@ export class ParticleSystem {
       const coneSpread = lerp(0.04, 0.18, highAlt)
       const drag = lerp(2.5, 1.6, highAlt)
       c.rcsNozzles.forEach((nozzle, k) => {
-        if (nozzle.intensity === 0) return
-        const { direction, position } = nozzle
+        const { direction, position, intensity = 1 } = nozzle
+        if (intensity === 0) return
+        // 弱修正的冷气更细、更淡，缩短寿命让相邻点喷之间有清晰的间隔。
+        const opacity = Math.sqrt(intensity)
+        const scale = 0.4 + 0.6 * opacity
+        const lifetime = 0.35 + 0.65 * intensity
         const right = this.rcsRight.set(0, 1, 0)
         if (Math.abs(direction.y) > 0.9) right.set(1, 0, 0)
         right.cross(direction).normalize()
         const up = this.rcsUp.crossVectors(direction, right)
-        this.emit(`rcs${k}`, rate, dt, () => {
+        this.emit(`rcs${k}`, rate * scale, dt, () => {
           const speed = speedMin + this.random() * 12
           const angle = this.random() * Math.PI * 2
           const spread = Math.sqrt(this.random()) * speed * coneSpread
@@ -739,13 +743,13 @@ export class ParticleSystem {
             vx: direction.x * speed + right.x * lateral + up.x * vertical,
             vy: direction.y * speed + right.y * lateral + up.y * vertical,
             vz: direction.z * speed + right.z * lateral + up.z * vertical,
-            life: lifeMin + this.random() * lifeVariation,
-            startSize,
-            endSize,
+            life: (lifeMin + this.random() * lifeVariation) * lifetime,
+            startSize: startSize * scale,
+            endSize: endSize * scale,
             r: 0.95,
             g: 0.97,
             b: 1,
-            alpha,
+            alpha: alpha * opacity,
             buoyancy: 0,
             drag,
           }
