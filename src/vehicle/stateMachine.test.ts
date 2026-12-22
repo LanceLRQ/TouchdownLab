@@ -417,13 +417,13 @@ describe('V.angleBetween 辅助校验（FLIP 判据依赖）', () => {
 describe('超重转移表（docs/13 §4.3）', () => {
   const config = superHeavyCatchConfig()
 
-  it('MECO 保持 7 s 后热分离，热分离 1 s 后翻转', () => {
+  it('MECO 保持 2 s 后热分离，热分离 1 s 后翻转', () => {
     const sm = createStateMachine(config)
     expect(sm.update(makeState({ phase: 'MECO', t: 100 }), makeDerived({ altitude: 40_000 })).phase).toBe('MECO')
-    expect(sm.update(makeState({ phase: 'MECO', t: 106.9 }), makeDerived({ altitude: 40_000 })).phase).toBe('MECO')
-    expect(sm.update(makeState({ phase: 'MECO', t: 107 }), makeDerived({ altitude: 40_000 })).phase).toBe('HOT_STAGING')
-    expect(sm.update(makeState({ phase: 'HOT_STAGING', t: 107 }), makeDerived({ altitude: 40_000 })).phase).toBe('HOT_STAGING')
-    expect(sm.update(makeState({ phase: 'HOT_STAGING', t: 108 }), makeDerived({ altitude: 40_000 })).phase).toBe('FLIP')
+    expect(sm.update(makeState({ phase: 'MECO', t: 101.9 }), makeDerived({ altitude: 40_000 })).phase).toBe('MECO')
+    expect(sm.update(makeState({ phase: 'MECO', t: 102 }), makeDerived({ altitude: 40_000 })).phase).toBe('HOT_STAGING')
+    expect(sm.update(makeState({ phase: 'HOT_STAGING', t: 102 }), makeDerived({ altitude: 40_000 })).phase).toBe('HOT_STAGING')
+    expect(sm.update(makeState({ phase: 'HOT_STAGING', t: 103 }), makeDerived({ altitude: 40_000 })).phase).toBe('FLIP')
   })
 
   it('滑行段不打再入点火：下降段动压过 2 kPa 直接进气动下降', () => {

@@ -240,8 +240,8 @@ export function createGuidance(ctx: GuidanceContext, openEntry = false): Guidanc
       case 'MECO':
         return hotStaging
           ? hotStagingCommand(state, spec.engineUsage.flip, ctx.config.throttleMin, [
-            '主关机：外环与中环关机，中心台保持节流下限守住顺向姿态',
-            'Main engine cutoff: outer and middle rings shut down. Center engines hold prograde at minimum throttle',
+            '主关机：中心三机与中环对向两机低节流维持顺向姿态',
+            'Main engine cutoff: five engines hold prograde at minimum throttle',
           ])
           : idleCommand(state.phase, state, ['一级关机，等待级间分离', 'Booster engines off, awaiting stage separation'])
 
@@ -255,8 +255,11 @@ export function createGuidance(ctx: GuidanceContext, openEntry = false): Guidanc
         if (spec.id === 'NEW_GLENN') return idleCommand(state.phase, state, ['级间分离，前气动舵接管可用', 'Stages separated, forward aero fins available'])
         return idleCommand(state.phase, state, ['级间分离，栅格翼展开', 'Stages separated, grid fins deploying'])
 
-      case 'FLIP':
-        return flipCommand(state, spec.engineUsage.flip, ctx.config.throttleMin)
+      case 'FLIP': {
+        // 推力开始抵消去程速度时启动内圈，姿态和角速度稳定后才交给返场求解器。
+        const braking = hotStaging && V.dot(Q.rotate(state.q, V.create(1, 0, 0)), state.v) < 0
+        return flipCommand(state, braking ? spec.engineUsage.boostback : spec.engineUsage.flip, ctx.config.throttleMin)
+      }
 
       case 'COAST':
         return coastCommand(state, derived, ctx)

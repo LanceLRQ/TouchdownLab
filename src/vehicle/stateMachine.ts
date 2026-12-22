@@ -104,12 +104,8 @@ const OMEGA_LIMIT = 5 * DEG
 const SEPARATION_DELAY = 4 // s，固定延时，文档明确允许
 const LEG_DEPLOY_ALTITUDE = 1_000 // m
 
-/**
- * 超重主关机到热分离点火的间隔 (s) [遥测]：Flight 5 / 7 的时间线都是 MECO 后约 8 s
- * 热分离（docs/13 §3.6 参考时间线），这段里外环与中环已关机、中心 3 台稳住姿态。
- * 与猎鹰 9 号的分离延时一样是真实时序里的固定延时；加上热分离段 1 s 正好 8 s。
- */
-const SUPER_HEAVY_MECO_DURATION = 7
+/** 第 16 飞主关机至热分离点火间隔 (s) [近似]，随后仍有带推力的共飞段。 */
+const SUPER_HEAVY_MECO_DURATION = 2
 /**
  * 热分离段时长 (s) [近似]：飞船点火后 1 s 内上面级仍压在箭顶，段末移除其质量
  * （docs/13 §7.3；方案草图写的 2 s 含了上面这 1 s 的主关机过渡）。

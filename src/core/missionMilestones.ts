@@ -62,21 +62,17 @@ export const MISSION_MILESTONE_TIMES = {
   },
 
   /**
-   * 超重塔臂捕获标称 T+ (s)。
-   *
-   * 来源：`superHeavyCatchConfig()`（`src/vehicle/superHeavy.ts`，未加风扰）跑一次完整
-   * 仿真。判决 CAUGHT：偏差 0.28 m、竖速 0.69 m/s、横速 0.06 m/s，捕获时余料 32.6 t；
-   * 捕获后滑车执行 1.2 s 的液压缓冲，再原位锁止。
+   * 超重 V3 无风标称 T+ (s)，docs/25 §8。显示预估，实际事件由状态机给出。
    */
   SH_CATCH: {
     LIFTOFF: 0,
-    MECO: 125.56,
-    HOT_STAGING: 132.57,
-    BOOSTBACK: 152.41,
-    COAST: 190,
-    AERO_DESCENT: 419.35,
-    LANDING_BURN: 461.33,
-    CATCH: 496.19,
+    MECO: 135.86,
+    HOT_STAGING: 137.87,
+    BOOSTBACK: 157.70,
+    COAST: 187.20,
+    AERO_DESCENT: 320.61,
+    LANDING_BURN: 369.90,
+    CATCH: 405.05,
   },
 
   /**

@@ -99,12 +99,8 @@ const LANDING_DELTA_V = 425 // m/s，区间 350~500
  */
 export const CATCH_LANDING_DELTA_V = 550
 const MECO_MARGIN_FRACTION = 0.05
-/**
- * 超重的 MECO 预算余量 [近似]。猎鹰 9 号的 5% 用在超重上 MECO 偏晚：主关机时速度
- * 2.35 km/s、只剩 6% 推进剂，返场烧不完就撞上燃料闸，远地点飞到 184 km，带着 1.9 km/s
- * 冲进稠密大气。30% 时 MECO 剩约 12%（[遥测] 量级 8~12%），返场能收敛、远地点约 130 km。
- */
-const CATCH_MECO_MARGIN_FRACTION = 0.3
+/** 超重留给五机翻转、分段返场和横移的预算裕度 [近似]，见 docs/25 §8。 */
+const CATCH_MECO_MARGIN_FRACTION = 0.34
 
 export interface MecoBudgetResult {
   /** 需要保留的回收推进剂预算（含安全裕度），MECO 判据：mProp <= budget */
@@ -426,7 +422,7 @@ export function createAscentGuidance(ctx: GuidanceContext): AscentGuidance {
     const thrustAtThrottle = engineCount * perEngineThrust * throttle
     const axialAccelG = (thrustAtThrottle - dragForce) / mass / G0
     // 给节流响应与 10 Hz 指令步长留出不到 1% 的过载余量。
-    const loadLimit = suborbital ? 2.98 : newGlenn ? 3.12 : MAX_AXIAL_LOAD_G
+    const loadLimit = suborbital ? 2.98 : newGlenn ? 3.12 : ctx.config.vehicle === 'SUPER_HEAVY' ? 2.25 : MAX_AXIAL_LOAD_G
     if (axialAccelG > loadLimit) {
       throttle = (loadLimit * G0 * mass + dragForce) / (engineCount * perEngineThrust)
       throttle = clamp(throttle, ctx.config.throttleMin, 1.0)

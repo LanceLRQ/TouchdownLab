@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { SUPER_HEAVY_SPEC } from './superHeavy'
 import { FALCON9_SPEC } from './falcon9'
 import { createEngineState, updateEngine, type EngineActuatorState } from './engine'
 
@@ -13,6 +14,17 @@ describe('createEngineState', () => {
       gimbalYaw: 0,
     })
   })
+})
+
+it('猛禽重新点火经历完整建推斜坡，减机时保持已点燃的推力', () => {
+  const spec = SUPER_HEAVY_SPEC
+  let state = createEngineState()
+  for (let i = 1; i <= 8; i++) {
+    state = updateEngine(state, { ...baseCmd, engineCount: 13 }, spec.engine.ignitionDelay / 8, spec)
+    expect(state.throttleActual).toBeCloseTo(i * spec.engine.throttleMin / 8)
+  }
+  const five = updateEngine(state, { ...baseCmd, engineCount: 5 }, 0.01, spec)
+  expect(five.throttleActual).toBeGreaterThanOrEqual(spec.engine.throttleMin)
 })
 
 describe('节流一阶滞后', () => {

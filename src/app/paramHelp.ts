@@ -155,7 +155,7 @@ export const PARAM_HELP = {
     summary: '起飞初期主动偏离竖直的姿态指令，决定引力转弯开始前的速度方向。',
     effectUp: '水平速度更快积累，上升弹道更平，分离高度可能下降。',
     effectDown: '箭体更接近竖直，可能达不到引力转弯触发角而等到超时。',
-    nominal: '猎鹰 10°；超重 18°。',
+    nominal: '猎鹰 10°；超重 13.75°。',
   },
   gravityTurnTrigger: {
     title: '引力转弯触发角',
@@ -342,7 +342,7 @@ const PARAM_HELP_EN = {
     summary: 'Commands an early tilt away from vertical to set the velocity direction before the gravity turn.',
     effectUp: 'Builds horizontal speed faster and flattens ascent, which may lower the separation altitude.',
     effectDown: 'Keeps the vehicle closer to vertical. The gravity turn may begin at the timeout if its trigger angle is never reached.',
-    nominal: 'Falcon 9 uses 10° and Super Heavy uses 18°.',
+    nominal: 'Falcon 9 uses 10° and Super Heavy uses 13.75°.',
   },
   gravityTurnTrigger: {
     title: 'Gravity Turn Trigger Angle',

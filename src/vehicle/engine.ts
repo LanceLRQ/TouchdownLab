@@ -60,7 +60,7 @@ export function updateEngine(
   let enginesFiring: EngineCount
 
   const igniting = current.enginesFiring === 0
-    || ((spec.id === 'NEW_GLENN' || spec.id === 'NEW_SHEPARD') && current.throttleActual < throttleMin)
+    || ((spec.id === 'SUPER_HEAVY' || spec.id === 'NEW_GLENN' || spec.id === 'NEW_SHEPARD') && current.throttleActual < throttleMin)
   if (cmd.engineCount > 0 && igniting) {
     // 点火斜坡：从零线性爬升到节流下限，尚未达到下限前不进入正常滞后跟踪
     const rampRate = throttleMin / ignitionDelay

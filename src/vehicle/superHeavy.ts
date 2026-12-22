@@ -1,8 +1,7 @@
 /**
  * 超重助推器 V3（Block 3）参数表与默认配置。
  *
- * 唯一数据来源是 docs/13 §3（2026-10 查阅），本文件不得出现该文档未记录的数值；
- * 可信度分级（官方 / 遥测 / 估算 / 近似）见文档。按箭型取值的通用公式在 `spec.ts`。
+ * 参数来源与近似说明见 docs/13 §3 和 docs/25 §8。
  */
 
 import type { ControlGains, SimConfig } from '@/types'
@@ -10,7 +9,14 @@ import type { VehicleSpec } from './spec'
 import { BOOSTER_CATCH_PIN_HEIGHT, PHASE_TRIGGERS } from '@/core/constants'
 import { DEG } from '@/core/math'
 
-const RAPTOR_NOZZLES = Array.from({ length: 33 }, (_, i) => i)
+// V3 标称编组。五机在中心三机外加中环一对径向相反的喷口，轴向合力通过中心。
+const RAPTOR_GROUPS: Record<number, readonly number[]> = {
+  0: [],
+  3: [0, 1, 2],
+  5: [0, 1, 2, 3, 8],
+  13: Array.from({ length: 13 }, (_, i) => i),
+  33: Array.from({ length: 33 }, (_, i) => i),
+}
 
 export const SUPER_HEAVY_SPEC: VehicleSpec = {
   id: 'SUPER_HEAVY',
@@ -60,10 +66,10 @@ export const SUPER_HEAVY_SPEC: VehicleSpec = {
     /** 关机后推力衰减到零的时间 (s) [近似] */
     shutdownDelay: 0.3,
   },
-  /** 上升 33 台；返场、着陆高速段 13 台（中心 3 + 中环 10）；翻转与着陆末段中心 3 台 */
-  engineCounts: [33, 13, 3],
-  engineUsage: { ascent: 33, flip: 3, boostback: 13, entry: 13, landingLow: 3, landingHigh: 13 },
-  firingNozzles: count => RAPTOR_NOZZLES.slice(0, Math.max(0, count)),
+  /** 翻转留五机，内圈建推后全机返场，再分级关机。 */
+  engineCounts: [33, 13, 5, 3],
+  engineUsage: { ascent: 33, flip: 5, boostback: 13, entry: 13, landingLow: 3, landingHigh: 13 },
+  firingNozzles: count => RAPTOR_GROUPS[count] ?? [],
   engineDisplay: { name: ['猛禽 · 三环', 'Raptor · Three Rings'], tvc: ['内、中环 TVC', 'Inner & Middle Ring TVC'] },
   /** 中心 3 / 中环 10 / 外环 20 [官方]，半径和偏角与渲染层尾部模型对齐。 */
   engineLayout: [
@@ -199,12 +205,8 @@ export function superHeavyCatchConfig(): SimConfig {
     windSpeed: 0,
     windEstimateScale: 1,
     j2Enabled: false,
-    /**
-     * 程序转弯偏置 [近似]：比猎鹰 9 号的 10° 压平得多。10° 时 MECO 竖速约 1.1 km/s，
-     * 返场后远地点飞到 170~185 km，下降段比 Flight 5 长两分钟以上；18° 时着陆点火与捕获
-     * 时刻落进参考时间线 ±20%（docs/13 §7.10），代价是 MECO 高度只有约 40 km。
-     */
-    pitchKickAngle: 18 * DEG,
+    /** 第 16 飞上升剖面校准 [近似]，与轴向限载和返场预算配套。 */
+    pitchKickAngle: 13.75 * DEG,
     /** 东偏南出湾 [近似]，docs/13 §3.5 */
     launchAzimuth: 97 * DEG,
     droneShipSite: null,

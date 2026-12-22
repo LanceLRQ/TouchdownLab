@@ -81,7 +81,7 @@ describe('AlarmClock', () => {
   it.each([
     ['F9_RTLS', 150.31, '返场点火'],
     ['F9_ASDS', 432.55, '再入点火'],
-    ['SH_CATCH', 132.57, '热分离'],
+    ['SH_CATCH', 137.87, '热分离'],
     ['SHIP_CATCH', 1051.61, '着陆翻转'],
   ] as const)('%s 装入对应任务的标称节点', (mission: MissionId, timeS, label) => {
     const clock = new AlarmClock()
@@ -90,6 +90,8 @@ describe('AlarmClock', () => {
 
     expect(presets.map(alarm => alarm.id)).not.toContain(previous.id)
     expect(presets).toContainEqual(expect.objectContaining({ timeS, label, enabled: true, triggered: false }))
+    // 两个预警仅相隔 2.01 s，按播放顺序先消费 MECO。
+    if (mission === 'SH_CATCH') expect(clock.checkAlarmTrigger(133.8, 133.9, 8)?.label).toBe('主机关机')
     expect(clock.checkAlarmTrigger(timeS - 2.1, timeS - 2, 8)?.label).toBe(label)
   })
 

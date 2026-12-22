@@ -51,6 +51,18 @@ const DELTA_PSI = 0.5 * DEG
 // 调整量收敛"。相对量级取值见 newtonStep 注释。
 const LM_DAMPING_RELATIVE = 1e-3
 
+// 以求解器给出的剩余燃烧时长分段，与任务时钟无关。预报步在每个减机边界截断。
+const RETURN_STAGES = [
+  { count: 33, throttle: 0.8, until: 21 },
+  { count: 13, throttle: 1, until: 10 },
+  { count: 3, throttle: 1, until: 0 },
+] as const
+
+function returnStage(remaining: number) {
+  const [full, inner, center] = RETURN_STAGES
+  return remaining > full.until ? full : remaining > inner.until ? inner : center
+}
+
 export interface BoostbackSolution {
   /** 剩余燃烧时长 (s) */
   tBurn: number
@@ -97,7 +109,7 @@ function thrustDirection(r: Vec3, thetaBb: number, psiBb: number): Vec3 {
 }
 
 /**
- * 燃烧 tBurn 秒（3 台机满推，方向由 thetaBb 决定），返回燃烧结束时的弹道状态。
+ * 燃烧 tBurn 秒（按载具编组，方向由 thetaBb 决定），返回燃烧结束时的弹道状态。
  * 燃烧段用简单欧拉步（BURN_STEP_DT 已经比较细，且燃烧段远短于预报器 600s 的
  * 时间尺度，无需 RK2 的额外精度）。
  */
@@ -127,13 +139,15 @@ function simulateBoostbackBurn(
   const dy = dir.y
   const dz = dir.z
 
+  const sh = spec.id === 'SUPER_HEAVY'
   while (remaining > 0) {
     if (m <= dryMass) break // 燃料已耗尽：候选解本身不可行，交给残差把牛顿迭代拉回可行区间
 
-    const dt = remaining < BURN_STEP_DT ? remaining : BURN_STEP_DT
+    const stage = sh ? returnStage(remaining) : null
+    const dt = Math.min(BURN_STEP_DT, remaining - (stage?.until ?? 0))
     const altitude = Math.max(0, pz + referenceElevation)
     const pressure = env.atmosphere(altitude).pressure
-    const thrust = engineCount * engineThrust(spec, pressure, thrustScale)
+    const thrust = (stage ? stage.count * stage.throttle : engineCount) * engineThrust(spec, pressure, thrustScale)
     const isp = engineIsp(spec, pressure)
     const g = env.gravityMagnitude(altitude)
     const w = env.wind(altitude)
@@ -228,7 +242,7 @@ function newtonStep(
   if (residual < CONVERGE_THRESHOLD) return { next: x, residual, offset: f0 }
 
   const f1 = predictBurnImpactPoint(r, v, mass, { ...x, tBurn: x.tBurn + DELTA_T_BURN }, entryBurnDuration, ctx)
-  const f2 = predictBurnImpactPoint(r, v, mass, { ...x, thetaBb: x.thetaBb + DELTA_THETA }, entryBurnDuration, ctx)
+  const f2 = ctx.config.vehicle === 'SUPER_HEAVY' ? f0 : predictBurnImpactPoint(r, v, mass, { ...x, thetaBb: x.thetaBb + DELTA_THETA }, entryBurnDuration, ctx)
   const f3 = predictBurnImpactPoint(r, v, mass, { ...x, psiBb: x.psiBb + DELTA_PSI }, entryBurnDuration, ctx)
 
   // J = [[dFx/dTBurn, dFx/dTheta, dFx/dPsi], [dFy/dTBurn, dFy/dTheta, dFy/dPsi]]
@@ -301,6 +315,14 @@ export function createBoostbackGuidance(ctx: GuidanceContext): BoostbackGuidance
   let lastT: number | null = null
 
   function initialGuess(derived: DerivedState): BoostbackSolution {
+    if (spec.id === 'SUPER_HEAVY') {
+      // V3 把俯仰自由度用于限制返场后的上升能量，牛顿迭代只解时长和方位。
+      // 在 68 km、670 m/s 附近标定。高度差按 60 s 折为速度差，按 5 km/s 缩放为小角修正。
+      // 28 s 只是迭代初值，避免以 13 机推力估算全机段而在预报内提前耗尽。
+      const correction = (670 - derived.verticalSpeed) + (68_000 - derived.altitude) / 60
+      const thetaBb = clamp(3 * DEG + correction / 5000, -10 * DEG, 14 * DEG)
+      return { tBurn: 28, thetaBb, psiBb: 0 }
+    }
     const deltaV = estimateBoostbackDeltaV(derived, ctx.config.recoveryMode)
     const perEngineThrust = engineThrust(spec, 0, ctx.config.thrustScale) // 高空段用真空推力近似
     const thrust = spec.engineUsage.boostback * perEngineThrust
@@ -381,7 +403,8 @@ export function createBoostbackGuidance(ctx: GuidanceContext): BoostbackGuidance
     // 正确的量是且只是 `tBurn`。
     const burnComplete = solution.tBurn <= T_BURN_MIN + 1e-6
     const dir = thrustDirection(r, solution.thetaBb, solution.psiBb)
-    const throttle = burnComplete ? 0 : 1.0
+    const stage = spec.id === 'SUPER_HEAVY' ? returnStage(solution.tBurn) : null
+    const throttle = burnComplete ? 0 : stage?.throttle ?? 1.0
     const qCmd = attitudeFromEnuThrustDirection(dir, ctx.targetSite, state.t, ctx.frames)
 
     const converged = residual < CONVERGE_THRESHOLD
@@ -407,16 +430,16 @@ export function createBoostbackGuidance(ctx: GuidanceContext): BoostbackGuidance
       saturated: [],
       iterations,
       reason: burnComplete ? `返场燃烧完成，落点误差 ${error}m，转入滑行`
-        : `θ_bb=${pitch}°，ψ_bb=${yaw}°，剩余燃烧 ${burn}s，落点误差 ${error}m（${converged ? '已收敛' : '迭代中'}）`,
+        : `${stage ? stage.count + ' 台，' : ''}θ_bb=${pitch}°，ψ_bb=${yaw}°，剩余燃烧 ${burn}s，落点误差 ${error}m（${converged ? '已收敛' : '迭代中'}）`,
       reasonEn: burnComplete ? `Boostback complete, landing error ${error} m, transitioning to coast`
-        : `θ_bb=${pitch}°, ψ_bb=${yaw}°, burn remaining ${burn} s, landing error ${error} m (${converged ? 'converged' : 'iterating'})`,
+        : `${stage ? stage.count + ' engines, ' : ''}θ_bb=${pitch}°, ψ_bb=${yaw}°, burn remaining ${burn} s, landing error ${error} m (${converged ? 'converged' : 'iterating'})`,
     }
 
     return {
       phase: 'BOOSTBACK',
       aCmd: V.zero(),
       qCmd,
-      engineCount: burnComplete ? 0 : spec.engineUsage.boostback,
+      engineCount: burnComplete ? 0 : stage?.count ?? spec.engineUsage.boostback,
       throttle,
       debug,
     }
