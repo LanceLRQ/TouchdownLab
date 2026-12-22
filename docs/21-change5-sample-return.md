@@ -164,7 +164,7 @@ ORBIT_COAST (200 km) → DEORBIT_BURN → TRANSFER_COAST (15×200 km + 停泊期
 新增两个严格解耦的模块：
 
 1. **动力学层 `src/physics/lunar/rendezvousDynamics.ts`**：
-   - **远程导引段（`LOR_FAR_PHASING`）**：在月心轨道坐标系内同步传播**上升器**与**200 km 轨返组合体**两颗星的二体轨道，按真实工程节奏执行 4 次有限推力脉冲变轨（霍曼抬高 + 调相 + 圆化 + 轨道面微调），在压缩时间线（支持 64× 自动加速，附真实约 54 小时远程导引耗时提示）中抵达轨返前方 50 km、上方 10 km 交班点。
+   - **远程导引段（`LOR_FAR_PHASING`）**：在月心轨道坐标系内同步传播**上升器**与**200 km 轨返组合体**两颗星的二体轨道，按真实工程节奏执行 4 次有限推力脉冲变轨（霍曼抬高 + 调相 + 圆化 + 轨道面微调），在压缩时间线（独立交会任务自动加速默认最高 16×，完整任务默认最高 32×，附真实约 54 小时远程导引耗时提示）中抵达轨返前方 50 km、上方 10 km 交班点。
    - **近程自主段（`LOR_APPROACH` → `LOR_CLAW_LOCK`）**：切换至以轨返组合体为原点的 **LVLH 相对坐标系（Clohessy-Wiltshire / Hill 方程 + 6-DOF 相对姿态动力学）**，以 200 Hz 积分上升器相对位置 $\boldsymbol{\rho} = (x_{\text{along}}, y_{\text{cross}}, z_{\text{radial}})$、相对速度 $\dot{\boldsymbol{\rho}}$ 与相对四元数 $\mathbf{q}_{\text{rel}}$；真实包含科里奥利力与轨道潮汐重力梯度项（$n = \sqrt{\mu_M / r_0^3} \approx 8.21 \times 10^{-4}\text{ rad/s}$）。
    - **敏感器接力模型**：按距离分段切换测量源与确定性噪声水平（`> 1 km` 微波雷达 → `100 m–1 km` 激光雷达 → `< 100 m` 光学成像敏感器三点合作靶标），输出到 HUD 遥测与决策日志。
 2. **制导层 `src/guidance/lunar/rendezvousGuidance.ts`**：
@@ -218,7 +218,7 @@ ORBIT_COAST (200 km) → DEORBIT_BURN → TRANSFER_COAST (15×200 km + 停泊期
    - 将 [homeLobbyDomains.ts](file:///Volumes/Data/github/playground/landing-simulate/src/ui/homeLobbyDomains.ts#L140-L155) 中已有的 `CHANGE5` 卡片从 `PLANNED` 升级为正式可启动载具，配置 4 个剖面入口与专属扁平工程插画 [change5.svg](file:///Volumes/Data/github/playground/landing-simulate/src/assets/vehicles/change5.svg)。
    - 保持 `LUNAR_LANDING` 域双载具并列选择（嫦娥四号 / 嫦娥五号），URL hash 路由（`src/app/viewState.ts`）识别全部 `CE5_*` 剖面。
 2. **严格遵守项目既有行星 UX 规范**：
-   - 时间倍率上限 **`64×`**（绝不出现 128×/256×）；
+   - 月面下降与完整任务的自动加速默认上限为 **`32×`**，月面起飞与交会对接为 **`16×`**，手动播放最高 **`64×`**。
    - Auto-Warp 起始处包含 **`T+00:00` 起始节点 + 开场 ≥ 15 s `1×` 观察保护**；
    - 全部 3D 视口支持鼠标拖拽旋转与滚轮缩放；
    - 结局横幅**固定顶部**（不遮挡探测器/抱爪特写）；

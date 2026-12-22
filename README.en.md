@@ -173,7 +173,7 @@ pnpm preview      # Preview production build
 
 ### 3. Aerospace Broadcast UI (Bilingual ZH / EN)
 
-- **Full-Width Broadcast Footer & MechJeb-Style Auto-Warp** includes playback controls (Start / Pause / Single-Step +0.5 s / Reset / `0.25×–16×` Earth speeds, up to `64×` for lunar and Mars missions and up to `512×` for Tianwen-2 replay), mission event arc (or 4h replay chart), post-flight quick actions, and camera selection. Enabling **Auto-Warp** automatically accelerates across long coasts, smoothly steps down before upcoming alarm milestones into a timed observation window (with countdown toast, one-click `Skip wait`, and terminal-phase hold protection), and immediately yields control on any manual speed change.
+- **Full-Width Broadcast Footer & MechJeb-Style Auto-Warp** includes playback controls (Start / Pause / Single-Step +0.5 s / Reset / `0.25×–16×` Earth speeds, manual speeds up to `64×` for lunar and Mars missions and up to `512×` for Tianwen-2 replay), mission event arc (or 4h replay chart), post-flight quick actions, and camera selection. Enabling **Auto-Warp** automatically accelerates across long coasts, smoothly steps down before upcoming alarm milestones into a timed observation window (with countdown toast, one-click `Skip wait`, and terminal-phase hold protection), and immediately yields control on any manual speed change. Auto-Warp defaults to a `16×` cap for Mars and shorter lunar missions, and `32×` for Chang’e-4 orbital descent and Chang’e-5 lunar descent, full mission and skip reentry.
 - **Right Engineering Panel (4 Tabs)**:
   - **Propulsion**: Live engine cluster diagram, thrust/TWR, throttle, propellant & RCS status
   - **Guidance**: Impact/ZEM radar, `t_go`, ZEM/ZEV, ignition margin, side-by-side pitch/AoA gauges, dynamic pressure `q`, Mach number, and control surfaces, with a header shortcut to the full decision log
@@ -202,7 +202,7 @@ src/
 └── app/        Application bootstrap, routing & state coordination
 ```
 
-`src/` contains **375 TypeScript source files (88,235 lines) and 225 test files (46,756 lines), with 2,603 Vitest tests (2,574 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid, lunar, skip-reentry and Mars EDL physics and scenes load on demand, as does the asteroid replay data.
+`src/` contains **375 TypeScript source files (88,238 lines) and 225 test files (46,760 lines), with 2,603 Vitest tests (2,574 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid, lunar, skip-reentry and Mars EDL physics and scenes load on demand, as does the asteroid replay data.
 
 ---
 

@@ -77,7 +77,7 @@ ORBIT_COAST (100 km 环月圆轨滑行)
    - 以 `64×`、60 FPS 播放时，每帧推进约 1.07 秒仿真时间，远离点火窗口的滑行段只需约 6 次 RK4 积分。
 3. **统一时间线闹钟与 Auto-Warp（对齐火箭/小行星）**：
    - 废弃简陋的单闹钟包装 `lunarWarp.ts` 限制，直接在 `lunarMission.ts` 中使用项目统一的 `AlarmClock` + `AutoWarp`（[alarmClock.ts](../src/sim/alarmClock.ts)、[autoWarp.ts](../src/sim/autoWarp.ts)），支持用户在工程抽屉 Tab 4（`createAlarmPanel`）中查看/开关/增删闹钟节点、调整最高倍速/观察倍速/停留时长，以及底部 `createAlarmToast` 提示与「立即加速 / 跳过观察」交互；
-   - **月球及后续火星 EDL 等行星着陆任务统一以 `64×` 为加速上限**。手动播放和 Auto-Warp 均受此限制，各剖面可设更低上限。
+   - 嫦娥四号环月降轨的自动加速默认上限为 **`32×`**，椭圆进近与完整下降为 **`16×`**，悬停避障默认手动播放。各剖面保留原有手动倍速档位。
    - 四个剖面均在 T+0 设置「任务开始 / Mission start」。自动挡启动或回退至零秒时以 `1×` 观察至少 15 秒，暂停不计时，可点「立即加速 / Skip wait」提前结束观察。默认中间节点观察 6 秒（15 秒 × 0.4），终段保持观察倍速。
    - 各剖面倍速挡位由 `src/sim/lunarWarp.ts` 统一提供。
      - `CE4_HOVER_HDA`：`[0.25, 0.5, 1, 2, 4, 8, 16]`
