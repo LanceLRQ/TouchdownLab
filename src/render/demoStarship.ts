@@ -301,13 +301,13 @@ export const b23NozzleDemo: DemoScenario = {
 // ============================================================
 
 const SHIP_RCS_MAX = rcsMaxTorquePerAxis(STARSHIP_SPEC)
-const SHIP_FLIP_T = 1010
 const SHIP_CATCH_T = 1030
+const SHIP_FLIP_T = SHIP_CATCH_T - 17.5
 const SHIP_PHASES: ReadonlyArray<readonly [Phase, number]> = [
   ['COAST', 0],
   ['AERO_DESCENT', 760],
   ['FLIP', SHIP_FLIP_T],
-  ['LANDING_BURN', 1016],
+  ['LANDING_BURN', SHIP_FLIP_T + 6],
   ['CATCH', SHIP_CATCH_T],
 ]
 const SHIP_DURATION = 1045
@@ -318,9 +318,8 @@ const SHIP_ALTITUDE_M: Keyframe[] = [
   [500, 68_000],
   [760, 32_000],
   [900, 9_000],
-  [SHIP_FLIP_T, 900],
-  [1016, 520],
-  [1024, 120],
+  // 末段用一条连续曲线，在翻转点经过约 1 km，避免每个点火节点都减速到零。
+  [970, 4730],
   [SHIP_CATCH_T, TOWER.catchPlaneHeight],
 ]
 /** 自西向东进场：x 从 −4,800 km 一路收到塔前 */
@@ -331,18 +330,19 @@ const SHIP_EAST_M: Keyframe[] = [
   [760, -160_000],
   [900, -8_000],
   [SHIP_FLIP_T, -400],
-  [1016, -120],
-  [1026, -12],
+  [1025, 0],
   [SHIP_CATCH_T, 0],
   [SHIP_DURATION, 0],
 ]
-/** 机头俯仰：大攻角再入时机头上仰 ~70°，下落段腹部朝下水平，翻转后竖直 */
+/** 第 15 飞画面近似：腹部下落后约 4.5 s 立起，再侧倾约 20°，进臂前回正。 */
 const SHIP_PITCH_DEG: Keyframe[] = [
   [0, 68],
   [760, 62],
   [900, 4],
   [SHIP_FLIP_T, 0],
-  [1015, 88],
+  [SHIP_FLIP_T + 4.5, 89],
+  [SHIP_FLIP_T + 7, 70],
+  [SHIP_FLIP_T + 14, 89],
   [SHIP_CATCH_T, 90],
   [SHIP_DURATION, 90],
 ]
@@ -351,7 +351,7 @@ const SHIP_FORWARD_FLAP_DEG: Keyframe[] = [
   [760, 40],
   [900, 55],
   [SHIP_FLIP_T, 55],
-  [1014, 5],
+  [SHIP_FLIP_T + 4, 5],
   [SHIP_DURATION, 5],
 ]
 const SHIP_AFT_FLAP_DEG: Keyframe[] = [
@@ -359,13 +359,14 @@ const SHIP_AFT_FLAP_DEG: Keyframe[] = [
   [760, 65],
   [900, 75],
   [SHIP_FLIP_T, 75],
-  [1014, 20],
+  [SHIP_FLIP_T + 4, 20],
   [SHIP_DURATION, 15],
 ]
 
 function shipEngines(t: number): { throttle: number; engineCount: EngineCount } {
   if (t < SHIP_FLIP_T || t >= SHIP_CATCH_T) return { throttle: 0, engineCount: 0 }
-  if (t < SHIP_CATCH_T - 8) return { throttle: 0.8, engineCount: 3 }
+  if (t < SHIP_FLIP_T + 10) return { throttle: 0.8, engineCount: 3 }
+  if (t < SHIP_CATCH_T - 1.5) return { throttle: 0.5, engineCount: 2 }
   return { throttle: 0.55, engineCount: 1 }
 }
 
@@ -375,13 +376,14 @@ export const starshipDemo: DemoScenario = {
     const t = Math.max(0, Math.min(SHIP_DURATION, rawT))
     const dt = 0.05
     const { throttle, engineCount } = shipEngines(t)
-    const flapWiggle = (i: number): number => (t < SHIP_FLIP_T ? 4 * DEG * Math.sin(t * 0.9 + i * 1.7) : 0)
+    const sinceFlip = t - SHIP_FLIP_T
+    const wiggle = 4 * DEG * (1 - smoothstep(-2, 0, sinceFlip))
+    const flapWiggle = (i: number): number => wiggle * Math.sin(t * 0.9 + i * 1.7)
     const forward = sampleCurve(SHIP_FORWARD_FLAP_DEG, t) * DEG
     const aft = sampleCurve(SHIP_AFT_FLAP_DEG, t) * DEG
     const closing = Math.min(1, Math.max(0, (t - (SHIP_CATCH_T - 4)) / TOWER.armCloseTime))
     const { drop } = catchSettleMotion(t - SHIP_CATCH_T)
     // 保留翻转前 2 s 至翻转后 5 s 的示意窗口，先点喷微调，再加速和反向制动。
-    const sinceFlip = t - SHIP_FLIP_T
     const pitchDemand = sinceFlip < 0 ? 0.1 : sinceFlip < 2.5 ? 1 : -1
     const sample = assemble({
       t,
@@ -394,7 +396,8 @@ export const starshipDemo: DemoScenario = {
       altitudeNext: altitudeThroughCatch(SHIP_ALTITUDE_M, t + dt, SHIP_CATCH_T),
       dt,
       pitch: sampleCurve(SHIP_PITCH_DEG, t) * DEG,
-      yaw: 90 * DEG,
+      // 竖直前让双销逐渐转到导轨方向，避免正上方欧拉角退化时突转。
+      yaw: (90 + 90 * smoothstep(SHIP_FLIP_T + 7, SHIP_CATCH_T - 2, t)) * DEG,
       throttle,
       engineCount,
       flaps: [forward + flapWiggle(0), forward - flapWiggle(0), aft + flapWiggle(2), aft - flapWiggle(2)],
@@ -405,7 +408,7 @@ export const starshipDemo: DemoScenario = {
         quickDisconnectAngle: Math.PI / 2,
       },
     })
-    sample.actuator = rcsDisplay(sample.actuator, t, STARSHIP_SPEC)
+    sample.actuator = rcsDisplay(sample.actuator, sinceFlip + 2, STARSHIP_SPEC)
     return sample
   },
 }

@@ -3,6 +3,7 @@ import { BOOSTER_CATCH_PIN_HEIGHT, TIMING, TOWER } from '@/core/constants'
 import { armInnerHalfGap } from '@/core/towerGeometry'
 import { createCatchState, updateCatch } from '@/sim/catch'
 import { SUPER_HEAVY_SPEC as booster } from '@/vehicle/superHeavy'
+import { attitudeToThreeQuaternion } from './adapters'
 import { b23NozzleDemo, SH_CATCH_T, starshipDemo, superHeavyDemo } from './demoStarship'
 import { sampleCurve, type Keyframe } from './demoCurves'
 
@@ -149,12 +150,40 @@ it('超重演示着陆持续减速，通过独立的夹臂判定，按接触速�
   expect(superHeavyDemo.sample(SH_CATCH_T + 1.2).derived.verticalSpeed).toBeCloseTo(0, 6)
 })
 
-it('飞船演示原翻转窗口内先微调、再大幅机动和反向制动', () => {
-  const at = (t: number) => starshipDemo.sample(t).actuator
-  expect(at(1008).rcsFiring).toBe(false)
-  expect(at(1008.1).rcsFiring).toBe(true)
-  expect(at(1009).rcsFiring).toBe(false)
-  expect(at(1011).rcsTorque.y).toBeGreaterThan(0)
-  expect(at(1014).rcsTorque.y).toBeLessThan(0)
-  expect(at(1015).rcsFiring).toBe(false)
+const shipIgnition = 1012.5
+it('飞船演示在约 1 km 翻转，侧倾后回正，点火 17.5 s 后捕获', () => {
+  for (const [t, count] of [
+    [shipIgnition - dt, 0], [shipIgnition, 3], [1022.5 - dt, 3], [1022.5, 2],
+    [1028.5 - dt, 2], [1028.5, 1], [1030 - dt, 1], [1030, 0],
+  ]) {
+    const { actuator } = starshipDemo.sample(t)
+    expect(actuator.enginesFiring).toBe(count)
+    expect(actuator.throttleActual > 0).toBe(count > 0)
+  }
+  const at = (t: number) => starshipDemo.sample(t).derived
+  expect(at(shipIgnition).altitude).toBeCloseTo(1000, -1)
+  expect(at(shipIgnition + 4.5).pitch * 180 / Math.PI).toBeGreaterThan(88)
+  expect(at(shipIgnition + 7).pitch * 180 / Math.PI).toBeCloseTo(70)
+  expect(at(1030).pitch * 180 / Math.PI).toBeCloseTo(90)
+  let previous = at(shipIgnition)
+  for (let frame = 1; frame <= 17.5 * 30; frame++) {
+    const next = at(shipIgnition + frame / 30)
+    expect(next.altitude).toBeLessThan(previous.altitude)
+    const q = attitudeToThreeQuaternion(previous.pitch, previous.yaw, previous.roll)
+    expect(q.angleTo(attitudeToThreeQuaternion(next.pitch, next.yaw, next.roll))).toBeLessThan(2 * Math.PI / 180)
+    previous = next
+  }
+})
+
+it('飞船翻转时收拢襟翼，RCS 先微调、再大幅机动和反向制动', () => {
+  const at = (elapsed: number) => starshipDemo.sample(shipIgnition + elapsed).actuator
+  expect(at(-2).rcsFiring).toBe(false)
+  expect(at(-1.9).rcsFiring).toBe(true)
+  expect(at(-1).rcsFiring).toBe(false)
+  expect(at(1).rcsTorque.y).toBeGreaterThan(0)
+  expect(at(4).rcsTorque.y).toBeLessThan(0)
+  expect(at(5).rcsFiring).toBe(false)
+  expect(at(0).flapActual).toEqual([55, 55, 75, 75].map(angle => angle * (Math.PI / 180)))
+  expect(at(4).flapActual).toEqual([5, 5, 20, 20].map(angle => angle * (Math.PI / 180)))
+  for (const [i, angle] of at(-dt).flapActual!.entries()) expect(angle).toBeCloseTo(at(0).flapActual![i], 4)
 })
