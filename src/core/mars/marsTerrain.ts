@@ -34,6 +34,9 @@ const PRESETS = {
   FLAT_CALIBRATION: { rockM: 0, craterM: 0, duneM: 0 },
 } satisfies Record<MarsTerrainPreset, { rockM: number; craterM: number; duneM: number }>
 
+// 标定场在曲率落差不足 1 mm 的站心附近保持严格平面。
+const CALIBRATION_FLATNESS_M = 0.001
+
 function relief(obstacle: MarsObstacle, x: number, y: number) {
   const { radiusM, heightM, azimuthRad = 0 } = obstacle
   const dx = (x - obstacle.x) / radiusM, dy = (y - obstacle.y) / radiusM
@@ -114,15 +117,16 @@ export class MarsTerrainField implements TerrainField {
 
   heightAt(x: number, y: number): number {
     const { rockM, craterM, duneM } = this.preset
-    let h = 0
+    // 所有预设共用站心切面下的火面曲率，保证远离目标时切换到局部测高仍连续。
+    let h = -(x * x + y * y) / (2 * MARS_BODY.equatorialRadius)
     if (rockM) {
-      // 固连站心切面下的局部火面曲率，叠加低频盆地与同向长短波风成脊。
-      h = -(x * x + y * y) / (2 * MARS_BODY.equatorialRadius)
       h += 1.6 * Math.sin(0.011 * x) * Math.cos(0.009 * y + this.phase) + 0.38 * Math.sin(0.038 * y)
       const u = 0.8 * x + 0.6 * y
       h += duneM * (Math.sin(0.32 * u + this.phase) + 0.08 * Math.sin(2.3 * u + this.phase) - this.duneDatum)
       h += relief(this.feature(Math.floor(x / craterM), Math.floor(y / craterM), true), x, y)
       h += relief(this.feature(Math.floor(x / rockM), Math.floor(y / rockM), false), x, y)
+    } else {
+      h = Math.min(0, h + CALIBRATION_FLATNESS_M)
     }
     for (const obstacle of this.obstacles) h += relief(obstacle, x, y)
     return h
@@ -139,21 +143,23 @@ export class MarsTerrainField implements TerrainField {
     if (!length || maxDistance < 0) return null
     const d = V.scale(direction, 1 / length)
     const horizontal = Math.hypot(d.x, d.y)
-    if (!horizontal || !this.slopeBound) {
-      if (!d.z) return null
+    if (!horizontal) {
       const z = this.heightAt(origin.x, origin.y)
       const distance = (z - origin.z) / d.z
       if (distance < 0 || distance > maxDistance) return null
       const point = { x: origin.x + d.x * distance, y: origin.y + d.y * distance, z }
       return { distance, point, normal: this.normalAt(point.x, point.y) }
     }
-    const closure = Math.abs(d.z) + this.slopeBound * horizontal
-    // 平坦标定场中水平射线离开全部手工障碍后不再有交点。
-    if (!this.preset.rockM && !d.z) {
-      const end = this.obstacles.reduce((far, o) =>
-        Math.max(far, Math.hypot(o.x - origin.x, o.y - origin.y) + o.radiusM * 1.35), 0)
-      maxDistance = Math.min(end, maxDistance)
+    let slope = this.slopeBound
+    if (!this.preset.rockM) {
+      // 标定场基面最高为 0，向上射线只需检查手工障碍。其余方向按火面投影范围限制行程。
+      const radius = MARS_BODY.equatorialRadius, offset = Math.hypot(origin.x, origin.y)
+      const end = origin.z > 0 && d.z >= 0 ? this.obstacles.reduce((far, o) =>
+        Math.max(far, Math.hypot(o.x - origin.x, o.y - origin.y) + o.radiusM * 1.35), 0) : radius + offset
+      maxDistance = Math.min(end / horizontal, maxDistance)
+      slope += (offset + maxDistance * horizontal) / radius
     }
+    const closure = Math.abs(d.z) + slope * horizontal
     // 用最大坡度限制每一步的水平行程，防止斜射线越过狭窄岩块。
     let distance = 0
     while (Number.isFinite(distance) && distance <= maxDistance) {

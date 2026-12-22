@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { MARS_BODY } from '@/core/bodies'
 import { V } from '@/core/math'
 import { generateMarsObstacles, MarsTerrainField } from './marsTerrain'
 import { defaultMarsConfig, MARS_TERRAIN_PRESETS } from './tianwen1Spec'
@@ -14,7 +15,8 @@ describe('乌托邦平原地形', () => {
       const features = first.obstaclesIn(6467, -1232, 65)
       if (terrainPreset === 'FLAT_CALIBRATION') {
         expect(features).toHaveLength(0)
-        expect([near, far]).toEqual([0, 0])
+        expect(near).toBe(0)
+        expect(far).toBeCloseTo(-(6467 ** 2 + 1232 ** 2) / (2 * MARS_BODY.equatorialRadius), 2)
       } else {
         expect(features.some(o => o.kind === 'BOULDER')).toBe(true)
         expect(features.some(o => o.kind === 'CRATER')).toBe(true)
@@ -24,6 +26,21 @@ describe('乌托邦平原地形', () => {
     })
     expect(new Set(samples).size).toBe(6)
     expect(new MarsTerrainField(defaultMarsConfig()).heightAt(0, 0)).toBeCloseTo(0, 12)
+  })
+
+  it('标定场近处为平面，偏离目标 130 km 时高程、法线和射线计入火面曲率', () => {
+    const field = new MarsTerrainField(defaultMarsConfig({ terrainPreset: 'FLAT_CALIBRATION' }))
+    expect(field.normalAt(25, 0)).toEqual(V.create(0, 0, 1))
+    const x = 130_000, z = field.heightAt(x, 0)
+    expect(z).toBeCloseTo(-x * x / (2 * MARS_BODY.equatorialRadius), 2)
+    const normal = field.normalAt(x, 0)
+    expect(normal.x / normal.z).toBeCloseTo(x / MARS_BODY.equatorialRadius, 7)
+    const origin = V.create(x, 0, z + 100)
+    const hit = field.raycast(origin, V.create(1, 0, -1), 200)!
+    expect(hit.point.z).toBeCloseTo(origin.z - hit.distance * Math.SQRT1_2, 5)
+    expect(hit.point.z).toBeCloseTo(field.heightAt(hit.point.x, 0), 5)
+    expect(field.raycast(origin, V.create(-1, 0, 0), 5000)?.point.z).toBeCloseTo(origin.z, 5)
+    expect(field.raycast(origin, V.create(1, 0, 0))).toBeNull()
   })
 
   it('沙丘长短波沿同一法向排列，横穿波峰的起伏大于沿脊移动', () => {
