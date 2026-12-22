@@ -89,10 +89,14 @@ const czBurnSequence = `${czAscent} (${czBurns[0]}) → ${czBurns.slice(1).join(
 const czCenterCount = cz10b.engineLayout[0].count
 const czOuterNCount = czN.length - czCenterCount
 const czLandingPCount = czLandingHigh - czLandingLow
-const finAzimuths = booster.gridFin.azimuths!
+// 舵面下标按控制通道排列，计算周向间距时只排序副本。
+const finAzimuths = [...booster.gridFin.azimuths!].sort((a, b) => a - b)
 const finSpacing = finAzimuths.map((angle, i) =>
-  `${Math.round((i === 0 ? angle + 2 * Math.PI - finAzimuths.at(-1)! : angle - finAzimuths[i - 1]) / DEG)}°`)
-  .sort((a, b) => parseInt(a) - parseInt(b)).join('/')
+  Math.round((i === 0 ? angle + 2 * Math.PI - finAzimuths.at(-1)! : angle - finAzimuths[i - 1]) / DEG))
+  .sort((a, b) => a - b).map(angle => `${angle}°`).join('/')
+const shFlip = `${booster.engineUsage.flip} → 13`
+const shBoostback = `33 → ${booster.engineUsage.boostback} → 3`
+const shLanding = `${booster.engineUsage.landingHigh} → 5 → ${booster.engineUsage.landingLow}`
 
 const SHEETS: Record<VehicleId, {
   configuration: readonly Row[]
@@ -441,8 +445,8 @@ export function createVehicleSpecModal() {
         ? [`气动再入 → ${usage.flip} 台海平面机点火翻转 → ${usage.landingLow} 台完成捕获`,
           `Aerodynamic entry → ${usage.flip} sea-level engines for landing flip → ${usage.landingLow} for capture`]
         : isSuperHeavy
-          ? [`起飞 ${usage.ascent} 台 → 翻转 ${usage.flip} 台 → 返场 ${usage.boostback} 台 → 气动下降 → 着陆 ${usage.landingHigh} → ${usage.landingLow} 台`,
-            `Liftoff ${usage.ascent} → flip ${usage.flip} → boostback ${usage.boostback} → aerodynamic descent → landing ${usage.landingHigh} to ${usage.landingLow}`]
+          ? [`起飞 ${usage.ascent} 台 → 翻转 ${shFlip} 台 → 返场 ${shBoostback} 台 → 气动下降 → 着陆 ${shLanding} 台`,
+            `Liftoff ${usage.ascent} → flip ${shFlip} → boostback ${shBoostback} → aerodynamic descent → landing ${shLanding}`]
           : isNewGlenn
             ? [`起飞 ${usage.ascent} 台 → 翻转 ${usage.flip} 台 → 再入 ${usage.entry} 台 → 船旁减速 ${usage.landingHigh} 台 → 悬停横移 ${usage.landingLow} 台`,
               `Liftoff ${usage.ascent} → flip ${usage.flip} → entry ${usage.entry} → off-barge braking ${usage.landingHigh} → hover and translation ${usage.landingLow}`]

@@ -102,6 +102,17 @@ it('按卡片顺序展示八份规格、模型尺寸和逐车出处', () => {
   }
 })
 
+it('超重档案用中英文展示完整点火编组和三片栅格舵的周向间距', () => {
+  const { prepare, dialog, trigger, panel } = mount('SH_CATCH')
+  prepare()
+  trigger('.lobby-setup__tools').click()
+  expect(panel().textContent).toContain('起飞 33 台 → 翻转 5 → 13 台 → 返场 33 → 13 → 3 台 → 气动下降 → 着陆 13 → 5 → 3 台')
+  expect(panel().textContent).toContain('90°/90°/180°')
+  dialog.querySelector<HTMLButtonElement>('.ui-lang-toggle')!.click()
+  expect(panel().textContent).toContain('Liftoff 33 → flip 5 → 13 → boostback 33 → 13 → 3 → aerodynamic descent → landing 13 → 5 → 3')
+  expect(panel().textContent).toContain('90°/90°/180°')
+})
+
 it('各载具的工程蓝图、机盘与飞行剖面按数据渲染并即时翻译', () => {
   const { prepare, dialog, trigger, tabs, panel } = mount()
   prepare()
