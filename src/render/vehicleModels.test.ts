@@ -421,6 +421,39 @@ describe('超重模型', () => {
     }
   })
 
+  it('两侧传动轴跨过凸耳，轴底与凸耳顶之间留有间隙', () => {
+    const pins = model.object.getObjectByName('booster-catch-pins')!
+    const bases = model.object.getObjectByName('booster-gridfin-housings')!
+    for (const side of [-1, 1]) {
+      const x = side * (TOWER.armClosedGap + TOWER.catchRailWidth) / 2
+      const down = new THREE.Raycaster(new THREE.Vector3(x, 68, 0), new THREE.Vector3(0, -1, 0))
+      const up = new THREE.Raycaster(new THREE.Vector3(x, 66, 0), new THREE.Vector3(0, 1, 0))
+      const top = down.intersectObject(pins, false)[0]!.point.y
+      const shaft = up.intersectObject(bases, false)[0]
+      expect(shaft).toBeDefined()
+      expect(shaft!.point.y).toBeGreaterThan(top)
+    }
+  })
+
+  it('两侧活动舵根在回正和极限偏转时都避开捕获凸耳，舵尖外沿不变', () => {
+    const booster = new SuperHeavyModel()
+    const pins = boxOf(booster.object, 'booster-catch-pins')
+    const fins = booster.object.getObjectsByProperty('name', 'booster-grid-fin')
+    const limit = SUPER_HEAVY_SPEC.gridFin.maxDeflect
+    for (const angle of [0, -limit, limit]) {
+      booster.update(s.state, s.derived, { ...s.actuator, gridfinActual: [angle, angle, angle, 0] }, 0)
+      booster.object.updateMatrixWorld(true)
+      const boxes = fins.map(fin => new THREE.Box3().setFromObject(fin, true))
+      const left = boxes.find(box => box.max.x < 0)!
+      const right = boxes.find(box => box.min.x > 0)!
+      expect(left.max.x).toBeLessThan(pins.min.x)
+      expect(right.min.x).toBeGreaterThan(pins.max.x)
+      expect(left.min.x).toBeCloseTo(-9.7064, 4)
+      expect(right.max.x).toBeCloseTo(9.7064, 4)
+    }
+    booster.dispose()
+  })
+
   it('点火 3 / 13 / 33 台分别取中心 / 中心+中环 / 全部挂点', () => {
     expect(model.plumeProfile.firingIndices(3)).toEqual([0, 1, 2])
     expect(model.plumeProfile.firingIndices(13)).toEqual(Array.from({ length: 13 }, (_, i) => i))

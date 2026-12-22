@@ -62,6 +62,8 @@ const GRIDFIN_SPAN = 5.2
 const GRIDFIN_CHORD = 4.6
 const GRIDFIN_DEPTH = 0.62
 const GRIDFIN_PIVOT_OFFSET = 0.18
+// 径向传动轴跨过凸耳，活动叉耳从半径 5.366 m 起，避开 5.30 m 的承力垫外缘。
+const GRIDFIN_SHAFT_LENGTH = 0.86
 
 const EXIT_RADIUS = 0.6
 const NOZZLE_HEIGHT = 1.8
@@ -295,7 +297,7 @@ export class SuperHeavyModel implements VehicleModel {
     // ---- 栅格翼（不折叠，常驻展开态）----
     const finGeometry = gridFinGeometry({
       profile: 'superHeavy',
-      span: GRIDFIN_SPAN,
+      span: GRIDFIN_SPAN - GRIDFIN_SHAFT_LENGTH,
       chord: GRIDFIN_CHORD,
       depth: GRIDFIN_DEPTH,
       frameWidth: 0.17,
@@ -318,7 +320,7 @@ export class SuperHeavyModel implements VehicleModel {
       const deflectPivot = new THREE.Object3D()
       deployPivot.add(deflectPivot)
       const fin = new THREE.Mesh(finGeometry, [gridfin, pinSteel])
-      fin.position.y = -gridFinHingeY(GRIDFIN_DEPTH)
+      fin.position.y = GRIDFIN_SHAFT_LENGTH - gridFinHingeY(GRIDFIN_DEPTH)
       fin.name = 'booster-grid-fin'
       deflectPivot.add(fin)
       this.gridfins.push({ deflectPivot })
@@ -329,6 +331,8 @@ export class SuperHeavyModel implements VehicleModel {
         }),
         new THREE.CylinderGeometry(0.20, 0.20, 1.48, 24).rotateX(Math.PI / 2)
           .translate(radius, GRIDFIN_MOUNT_Y, 0).rotateY(angle),
+        new THREE.CylinderGeometry(0.085, 0.085, GRIDFIN_SHAFT_LENGTH, 16).rotateZ(Math.PI / 2)
+          .translate(radius + GRIDFIN_SHAFT_LENGTH / 2, GRIDFIN_MOUNT_Y, 0).rotateY(angle),
       )
     }
     this.add(mergeAll(housings), pinSteel, 'booster-gridfin-housings')
