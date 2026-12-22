@@ -11,10 +11,11 @@
  * 2. **箭体又长又重，姿态转得慢**。3 台机时转 20° 至少 2 s；要求超出能力时标准 PD 顶满
  *    摆角、来不及反向刹车，实测超调到指令的两倍。
  *
- * 所以这里按两段剖面设计，每段都有显式的运动学目标，不做数值求解：
+ * 超重采用三段减机，速度目标由制动距离与剩余高度确定：
  *
  * - **高档段（13 台）**：按恒定减速度把竖速在切换高度处降到切换速度。推重比高、姿态
  *   灵活，横向偏差主要在这段收掉。
+ * - **中档段（5 台）**：延续减速剖面，提前收窄推力锥，采用低档姿态响应。
  * - **低档段（3 台）**：跟踪参考下降率 `v_ref(h) = √(v_end² + 2·a_ref·h)`，竖速误差
  *   反馈到节流。`a_ref` 始终大于节流下限能给的减速度，箭体就不会被最低推力刹停在空中；
  *   横向只做小修正，倾角限得更紧，箭体基本竖直地落进夹臂。
@@ -30,7 +31,9 @@ import { engineThrust, vehicleSpec } from '@/vehicle/spec'
 import { attitudeFromEnuThrustDirection, type GuidanceContext } from './predictor'
 
 /** 低档段的参考减速度下限 (m/s²) [近似]：要大于 3 台节流下限能给的约 1~2 m/s² */
-export const CATCH_FINAL_DECEL = 3
+export const CATCH_FINAL_DECEL = 3.15
+/** V3 五机修正段的入口下沉速度 (m/s)，与点火反解共用。 */
+export const CATCH_MIDDLE_SPEED = 155
 /** 到达捕获面时的目标下沉速度 (m/s)：软捕获上限 2 m/s 的一半 */
 export const CATCH_ARRIVAL_SPEED = 1
 /** 低档段参考减速度比节流下限减速度至少高出的量 (m/s²)：留给竖速反馈的调节余量 */
@@ -126,6 +129,7 @@ const BELLY = V.create(0, 0, 1)
 const NORTH = V.create(0, 1)
 
 interface CatchBurnSnapshot {
+  middleStage: boolean
   lowStage: boolean
   coasting: boolean
   avoidSide: number
@@ -157,8 +161,11 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
   const lowMaxTilt = options.lowMaxTilt ?? LOW_STAGE_MAX_TILT
   const switchHeight = (switchSpeed ** 2 - CATCH_ARRIVAL_SPEED ** 2) / (2 * finalDecel)
   const divertAim = catchDivertPoint(ctx.config.catchDivertOffset)
-  /** 切到低档后不再回高档：两档来回翻转会让推力阶跃 4 倍 */
+  // 超出标称 25 m 时每米多留 0.15 s，给横移减速和扶正留出净空。
+  const divertLead = spec.id === 'SUPER_HEAVY' ? Math.max(0, ctx.config.catchDivertOffset - 25) * 0.15 : 0
+  /** 减机后锁存，速度波动不触发重复点火。 */
   let lowStage = false
+  let middleStage = false
   /** 低档段熄火滑行中（见 COAST_ENTER_CLEARANCE） */
   let coasting = false
   /** 单台捕获避塔选侧锁存（±1），单次避让期间保持同侧避免跨越中线跳变 */
@@ -202,7 +209,8 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
     ) {
       lowStage = true
     }
-    const engineCount = lowStage ? lowCount : highCount
+    if (spec.id === 'SUPER_HEAVY' && !lowStage && descent <= CATCH_MIDDLE_SPEED) middleStage = true
+    const engineCount = lowStage ? lowCount : middleStage ? 5 : highCount
     const maxAccel = (engineCount * perEngineThrust) / mass
 
     // ---- 竖直：要的向上加速度 ----
@@ -255,8 +263,8 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
       const room = h - switchHeight
       const decel = room > 1 ? (descent ** 2 - switchSpeed ** 2) / (2 * room) : Number.POSITIVE_INFINITY
       accelUp = g + Math.max(decel, 0)
-      profileNote = [`高档 ${highCount} 台减速，${room.toFixed(0)} m 内降到 ${switchSpeed} m/s`,
-        `High-thrust braking on ${highCount} engines, slowing to ${switchSpeed} m/s over ${room.toFixed(0)} m`]
+      profileNote = [`${middleStage ? '中档' : '高档'} ${engineCount} 台减速，${room.toFixed(0)} m 内降到 ${switchSpeed} m/s`,
+        `${middleStage ? 'Mid-stage' : 'High-thrust'} braking on ${engineCount} engines, slowing to ${switchSpeed} m/s over ${room.toFixed(0)} m`]
     }
 
     // 剩余时间按两段剖面算：高档段匀减速到切换速度，低档段以参考减速度降到到达速度。
@@ -265,7 +273,7 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
     const highStageTime =
       !lowStage && descent > switchSpeed ? (2 * Math.max(h - switchHeight, 0)) / (descent + switchSpeed) : 0
     const timeToPlane = Math.max(lowStageTime, 0) + highStageTime
-    const divertWeight = clamp((timeToPlane - DIVERT_TIME) / DIVERT_BLEND_TIME, 0, 1)
+    const divertWeight = clamp((timeToPlane - DIVERT_TIME - divertLead) / DIVERT_BLEND_TIME, 0, 1)
     let target = V.scale(divertAim, divertWeight)
     // 单台捕获飞船在塔高及大倾角俯冲扫掠区（h < 220m）若 2.5s 弹道外推或直飞连线逼近塔身中心：
     // 若箭体在塔北侧横穿且到达 x=0 前来不及压到塔南侧，则优先向北外推至 y=towerCenterY+32（箭顶背离塔墙）越过塔顶再绕回；
@@ -309,12 +317,12 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
       : maxAccel
     const vertical = clamp(accelUp, minAccel, lateralReserveCap)
     if (accelUp > maxAccel) saturated.push('throttle_max')
-    const maxTilt = lowStage ? lowMaxTilt : HIGH_STAGE_MAX_TILT
+    const maxTilt = lowStage || middleStage ? lowMaxTilt : HIGH_STAGE_MAX_TILT
     const lateralCap = Math.min(vertical * Math.tan(maxTilt), Math.sqrt(Math.max(0, maxAccel ** 2 - vertical ** 2)))
     const lowStageBrake = Math.tan(lowMaxTilt) * (g + finalDecel)
     // 补偿真实姿态翻转与TVC作动的侧向制动延迟；旧助推器保持原位置误差。
     const lookahead = options.lateralCapture ? 2 : 0
-    let lateral = lateralCommand(V.create(r.x - target.x + v.x * lookahead, r.y - target.y + v.y * lookahead, 0), V.create(v.x, v.y, 0), lowStageBrake, lowStage, options.lateralPositionGain, options.lateralVelocityGain)
+    let lateral = lateralCommand(V.create(r.x - target.x + v.x * lookahead, r.y - target.y + v.y * lookahead, 0), V.create(v.x, v.y, 0), lowStageBrake, lowStage || middleStage, options.lateralPositionGain, options.lateralVelocityGain)
     if (spec.id === 'SUPER_HEAVY' && lowStage) {
       // 近竖直时，装订侧风对细长箭身的法向力和展开栅格翼的阻力会持续推偏双销。
       const wind = ctx.env.wind(derived.altitude)
@@ -409,12 +417,12 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
     return { ...cmd, qCmd: Q.multiply(Q.fromAxisAngle(nose, roll), cmd.qCmd) }
   }
 
-  const exportSnapshot = () => ({ lowStage, coasting, avoidSide, rollAlignment })
+  const exportSnapshot = () => ({ middleStage, lowStage, coasting, avoidSide, rollAlignment })
   return {
     compute,
     exportSnapshot,
     restoreSnapshot(snap: CatchBurnSnapshot) {
-      ;({ lowStage, coasting, avoidSide, rollAlignment } = snap)
+      ;({ middleStage, lowStage, coasting, avoidSide, rollAlignment } = snap)
     },
   }
 }

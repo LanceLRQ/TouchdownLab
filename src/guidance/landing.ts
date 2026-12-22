@@ -14,7 +14,7 @@ import { surfaceElevationOf } from '@/core/sites'
 import { engineIsp, engineThrust, massFlowRate, vehicleSpec, type VehicleSpec } from '@/vehicle/spec'
 import { attitudeFromEnuThrustDirection, ballisticSurfaceHeight, type GuidanceContext } from './predictor'
 import { createSuborbitalLanding } from './suborbitalLanding'
-import { CATCH_FINAL_DECEL, createCatchBurnGuidance } from './catchLanding'
+import { CATCH_MIDDLE_SPEED, CATCH_FINAL_DECEL, createCatchBurnGuidance } from './catchLanding'
 import { createHoverLandingGuidance } from './hoverLanding'
 
 // ============================================================
@@ -312,11 +312,11 @@ export interface TouchdownPredictionOptions {
   /** 最长模拟时长 (s)，默认 90 s */
   maxTime?: number
   /**
-   * 两档模式（docs/13 §7.5，超重 13 → 3）：竖直下降速度降到 `switchSpeed` 及以下后，
+   * 分段模式（超重 13 → 5 → 3，其余两档）：竖直下降速度降到 `switchSpeed` 及以下后，
    * 点火台数从 `engineCount` 切到 `lowEngineCount`，节流换成 `lowThrottle`（不填则
    * 沿用 `throttle`）。不填 `stage` 即全程 `engineCount`。
    */
-  stage?: { lowEngineCount: number; switchSpeed: number; lowThrottle?: number }
+  stage?: { middleSpeed?: number; lowEngineCount: number; switchSpeed: number; lowThrottle?: number }
 }
 
 /**
@@ -378,7 +378,7 @@ export function predictTouchdownVelocity(
     const h1 = (h > 0 ? h : 0) + surfaceElevation
     const p1 = env.atmosphere(h1).pressure
     const low1 = stage !== undefined && v <= stage.switchSpeed ? stage : undefined
-    const ec1 = low1 !== undefined ? low1.lowEngineCount : baseCount
+    const ec1 = low1 !== undefined ? low1.lowEngineCount : stage?.middleSpeed !== undefined && v <= stage.middleSpeed ? 5 : baseCount
     const thr1 = low1?.lowThrottle ?? baseThrottle
     const T1 = ec1 * engineThrust(spec, p1, thrustScale) * thr1
     const isp1 = engineIsp(spec, p1)
@@ -393,7 +393,7 @@ export function predictTouchdownVelocity(
     const h2 = (hMid > 0 ? hMid : 0) + surfaceElevation
     const p2 = env.atmosphere(h2).pressure
     const low2 = stage !== undefined && vMid <= stage.switchSpeed ? stage : undefined
-    const ec2 = low2 !== undefined ? low2.lowEngineCount : baseCount
+    const ec2 = low2 !== undefined ? low2.lowEngineCount : stage?.middleSpeed !== undefined && vMid <= stage.middleSpeed ? 5 : baseCount
     const thr2 = low2?.lowThrottle ?? baseThrottle
     const T2 = ec2 * engineThrust(spec, p2, thrustScale) * thr2
     const isp2 = engineIsp(spec, p2)
@@ -1172,7 +1172,8 @@ export function createLandingGuidance(ctx: GuidanceContext): LandingGuidance {
     const surfacePressure = ctx.env.atmosphere(surfaceElevation).pressure
     const lowThrust = lowCount * engineThrust(spec, surfacePressure, ctx.config.thrustScale * IGNITION_DECISION_THRUST_DERATE)
     const lowThrottle = clamp((mass * (ctx.env.gravityMagnitude(surfaceElevation) + finalDecel)) / lowThrust, 0, 1)
-    return touchdownOptionsFor(highCount, { ...twoStepStage, lowThrottle })
+    return touchdownOptionsFor(highCount, { ...twoStepStage, lowThrottle,
+      middleSpeed: spec.id === 'SUPER_HEAVY' ? CATCH_MIDDLE_SPEED : undefined })
   }
 
   let marginCache: {

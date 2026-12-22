@@ -387,7 +387,7 @@ export class PlumeSystem {
 
     for (let i = 0; i < this.plumeMeshes.length; i++) {
       const mesh = this.plumeMeshes[i]!
-      const lit = throttle > 0 && firingMask?.[i] === 1
+      const lit = throttle > 0 && (actuator.activeNozzles?.includes(i) ?? (firingMask?.[i] === 1))
       const wasLit = this.nozzleActive[i] === 1
       this.nozzleActive[i] = lit ? 1 : 0
       const u = this.plumeMaterials[i]!.uniforms as PlumeUniforms

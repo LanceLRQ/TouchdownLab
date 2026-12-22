@@ -5,7 +5,9 @@
  */
 
 import type { ActuatorState, CatchMechanismState, DerivedState, EngineCount, Phase, VehicleState } from '@/types'
-import { SHIP_CATCH_PIN_HEIGHT, TOWER } from '@/core/constants'
+import { SHIP_CATCH_PIN_HEIGHT, TIMING, TOWER } from '@/core/constants'
+import { MISSION_MILESTONE_TIMES } from '@/core/missionMilestones'
+import { B23_NOZZLES } from '@/vehicle/superHeavy'
 import { catchSettleMotion } from '@/core/towerGeometry'
 import { fakeAirDensity, sampleCurve, type Keyframe } from './demoCurves'
 
@@ -111,102 +113,92 @@ function assemble(input: {
 // 超重：发射 → 热分离 → 返场 → 夹臂捕获 → 锁止停稳
 // ============================================================
 
-const SH_CATCH_T = 418
+const SH = MISSION_MILESTONE_TIMES.SH_CATCH
+export const SH_CATCH_T = SH.CATCH
 const SH_PHASES: ReadonlyArray<readonly [Phase, number]> = [
   ['PRELAUNCH', -3],
   ['LIFTOFF', 0],
-  ['PITCH_KICK', 8],
-  ['GRAVITY_TURN', 18],
-  ['MECO', 156],
-  ['HOT_STAGING', 160],
-  ['FLIP', 163],
-  ['BOOSTBACK', 172],
-  ['COAST', 222],
-  ['AERO_DESCENT', 340],
-  ['LANDING_BURN', 396],
+  ['PITCH_KICK', 15.325],
+  ['GRAVITY_TURN', 23.515],
+  ['MECO', SH.MECO],
+  ['HOT_STAGING', SH.HOT_STAGING],
+  ['FLIP', 138.88],
+  ['BOOSTBACK', SH.BOOSTBACK],
+  ['COAST', SH.COAST],
+  ['AERO_DESCENT', SH.AERO_DESCENT],
+  ['LANDING_BURN', SH.LANDING_BURN],
   ['CATCH', SH_CATCH_T],
 ]
-const SH_DURATION = 440
+const SH_DURATION = SH_CATCH_T + 22
+const SH_CONTACT_VZ = -0.65
 
-// 三次 Hermite 插值保留节点竖速，避免点火和减机时短暂停住。
-const SH_ALTITUDE_M: [time: number, height: number, velocity: number][] = [
-  [0, TOWER.mountTopHeight, 0],
-  [8, TOWER.mountTopHeight + 120, 35],
-  [60, 11_000, 425],
-  [156, 68_000, 550],
-  [172, 76_000, 470],
-  [222, 95_000, 0],
-  [340, 22_000, -850],
-  [396, 1_100, -188],
-  [402, 430, -46],
-  [410, 140, -25],
-  [SH_CATCH_T, TOWER.catchPlaneHeight, catchSettleMotion(0).verticalSpeed],
+// 无风闭环轨迹的稀疏采样，按三轴分别保留节点速度。末段小幅收中以留出臂内净空。
+type MotionKey = [time: number, position: number, velocity: number]
+const SH_ALTITUDE_M: MotionKey[] = [
+  [0, TOWER.mountTopHeight, 0], [15.325, 498, 71], [60, 9796, 356],
+  [SH.MECO, 53_801, 718], [SH.BOOSTBACK, 68_526, 634], [166.8, 73_290, 480],
+  [SH.COAST, 81_803, 337], [222.52, 87_754, 0], [SH.AERO_DESCENT, 41_822, -934],
+  [340, 22_337, -1036], [360, 6075, -493], [SH.LANDING_BURN, 2255.73, -294],
+  [374, 1372.64, -153], [378, 884.85, -94], [381.7, 607.29, -59.41],
+  [390, 221.52, -33.85], [396, 73.378, -15.415], [398, 48.736, -9.227],
+  [SH_CATCH_T, TOWER.catchPlaneHeight, SH_CONTACT_VZ],
 ]
+const SH_EAST_M: MotionKey[] = [
+  [0, 0, 0], [15.325, 0, 0], [60, 4230, 255], [SH.MECO, 70_429, 1615],
+  [SH.BOOSTBACK, 105_670, 1494], [166.8, 114_830, 436], [177.7, 115_047, -437],
+  [SH.COAST, 109_913, -646], [SH.AERO_DESCENT, 22_434, -652], [340, 10_146, -587],
+  [360, 1942, -204], [SH.LANDING_BURN, 547, -88.7], [374, 296, -31],
+  [381.7, 126.24, -18.44], [388, 30.57, -11.55], [392, 2.14, -2.68],
+  [394, -0.67, -0.49], [396, -0.87, 0.13], [398, -0.49, 0.22], [SH_CATCH_T, -0.18, 0],
+]
+const SH_NORTH_M: MotionKey[] = [
+  [0, 0, 0], [15.325, -1.8, -0.3], [60, -570, -34], [SH.MECO, -9592, -223],
+  [SH.BOOSTBACK, -14_911, -268], [166.8, -16_322, -23], [SH.COAST, -15_262, 87],
+  [SH.AERO_DESCENT, -3031, 96], [340, -1238, 81], [360, -204, 22.5],
+  [SH.LANDING_BURN, -62.27, 7.85], [374, -38.35, 1.47], [381.7, -30.47, 0.82],
+  [386, -28.05, -0.15], [388, -25.09, 3.67], [390, -15.04, 5.48],
+  [392, -5.86, 3.42], [394, -1.30, 1.33], [396, 0.2, 0.33], [398, 0.46, 0], [SH_CATCH_T, 0.25, 0],
+]
+
+function boosterPosition(keys: readonly MotionKey[], t: number): number {
+  if (t <= 0) return keys[0]![1]
+  if (t >= SH_CATCH_T) return keys[keys.length - 1]![1]
+  const i = keys.findIndex(([time]) => time >= t)
+  const [t0, p0, v0] = keys[i - 1]!
+  const [t1, p1, v1] = keys[i]!
+  const u = (t - t0) / (t1 - t0)
+  return p0 + (p1 - p0) * u * u * (3 - 2 * u) + (t1 - t0) * u * (1 - u) * ((1 - u) * v0 - u * v1)
+}
 
 function boosterAltitude(t: number): number {
-  if (t <= 0) return TOWER.mountTopHeight
-  if (t >= SH_CATCH_T) return TOWER.catchPlaneHeight - catchSettleMotion(t - SH_CATCH_T).drop
-  const i = SH_ALTITUDE_M.findIndex(([time]) => time >= t)
-  const [t0, h0, v0] = SH_ALTITUDE_M[i - 1]!
-  const [t1, h1, v1] = SH_ALTITUDE_M[i]!
-  const u = (t - t0) / (t1 - t0)
-  return h0 + (h1 - h0) * u * u * (3 - 2 * u) + (t1 - t0) * u * (1 - u) * ((1 - u) * v0 - u * v1)
+  return t < SH_CATCH_T ? boosterPosition(SH_ALTITUDE_M, t)
+    : TOWER.catchPlaneHeight - catchSettleMotion(t - SH_CATCH_T, SH_CONTACT_VZ).drop
 }
-const SH_EAST_M: Keyframe[] = [
-  [0, 0],
-  [18, 300],
-  [156, 72_000],
-  [172, 80_000],
-  [222, 70_000],
-  [340, 6_000],
-  [396, 120],
-  [406, 0],
+
+const SH_TILT_NORTH_DEG: Keyframe[] = [
+  [360, 0], [SH.LANDING_BURN, 3.8], [372, -4.3], [378, 0], [385, 0],
+  [388, 6.3], [390, 0], [392, -4], [396, -1.57], [398, -0.57], [SH_CATCH_T, 0],
 ]
-// 东向偏差先收敛，再从塔外侧沿导轨靠近。机头先向塔、再向外制动，最后扶正。
-const SH_NORTH_M: Keyframe[] = [[222, 0], [396, -25], [403, -25], [416, 0]]
-const SH_TILT_NORTH_DEG: Keyframe[] = [[401, 0], [404, 5], [409, 0], [412, -6], [416, 0]]
-/**
- * 机头相对东向地平线的仰角 (deg)，超过 90° 即翻过竖直、机头朝西：上升朝东；翻转后
- * 朝西点火返场；滑行段经过竖直转回逆速度方向（速度朝西下方 → 机头朝东上方），
- * 发动机朝下倒退着落。
- */
+// 相对东向地平线的仰角，翻过竖直后大于 90°。
 const SH_PITCH_DEG: Keyframe[] = [
-  [0, 90],
-  [18, 86],
-  [156, 34],
-  [160, 34],
-  [172, 160],
-  [222, 165],
-  [290, 70],
-  [340, 80],
-  [396, 88],
-  [406, 90],
+  [15.325, 90], [23.515, 77], [60, 57], [138.88, 24], [148.4, 109],
+  [SH.BOOSTBACK, 160], [SH.COAST, 175], [SH.AERO_DESCENT, 62],
+  [360, 70], [SH.LANDING_BURN, 82.6], [372, 69], [374, 72.5], [378, 89.6],
+  [385, 86], [388, 83.4], [390, 80.8], [392, 83], [394, 86.8], [396, 89.1], [398, 90],
 ]
 
-function boosterEngines(phase: Phase, t: number): { throttle: number; engineCount: EngineCount } {
-  switch (phase) {
-    case 'LIFTOFF':
-    case 'PITCH_KICK':
-    case 'GRAVITY_TURN':
-      return { throttle: t > 60 && t < 85 ? 0.75 : 1, engineCount: 33 }
-    case 'MECO':
-    case 'HOT_STAGING':
-    case 'FLIP':
-      return { throttle: 0.5, engineCount: 3 }
-    case 'BOOSTBACK':
-      return { throttle: 0.85, engineCount: 13 }
-    case 'LANDING_BURN':
-      return t < SH_CATCH_T - 8 ? { throttle: 0.7, engineCount: 13 } : { throttle: 0.5, engineCount: 3 }
-    default:
-      return { throttle: 0, engineCount: 0 }
-  }
-}
+// 阶段切换与实际建推、关机的时刻不同。节流仅用于羽流示意。
+const SH_ENGINES: [time: number, count: EngineCount, throttle: number][] = [
+  [0.1, 33, 1], [100, 33, 0.9], [SH.MECO, 33, 0.67], [135.9, 5, 0.4],
+  [148.4, 13, 0.4], [157.8, 33, 0.8], [166.8, 13, 1], [177.7, 3, 1], [187.495, 0, 0],
+  [370.1, 13, 0.43], [374, 5, 0.55], [381.7, 3, 0.52], [400.95, 0, 0],
+]
 
 function boosterMechanism(t: number): CatchMechanismState {
   // 与此轨迹在物理步下首次触发合臂的时间同步。
-  const closeStart = SH_CATCH_T - 4.12
+  const closeStart = 396.475
   const closing = Math.min(1, Math.max(0, (t - closeStart) / TOWER.armCloseTime))
-  const { drop } = catchSettleMotion(t - SH_CATCH_T)
+  const { drop } = catchSettleMotion(t - SH_CATCH_T, SH_CONTACT_VZ)
   return {
     armOpenAngle: TOWER.armMaxOpenAngle * (1 - closing),
     carriageHeight: TOWER.boosterCatchHeight - drop,
@@ -220,9 +212,14 @@ export const superHeavyDemo: DemoScenario = {
   sample(rawT: number): DemoSample {
     const t = Math.max(-3, Math.min(SH_DURATION, rawT))
     const phase = phaseFrom(SH_PHASES, t)
-    const dt = 0.05
-    const { throttle, engineCount } = boosterEngines(phase, t)
-    const descending = t >= 160
+    const dt = TIMING.physicsDt
+    let throttle = 0, engineCount = 0
+    for (const [start, count, level] of SH_ENGINES) {
+      if (start > t) break
+      engineCount = count
+      throttle = level
+    }
+    const descending = t >= SH.HOT_STAGING
     const finWiggle = (i: number): number => (descending && t < SH_CATCH_T ? 12 * DEG * Math.sin(t * 0.7 + i * 2.1) : 0)
     const eastTilt = (90 - sampleCurve(SH_PITCH_DEG, t)) * DEG
     const tilt = sampleCurve(SH_TILT_NORTH_DEG, t) * DEG
@@ -230,11 +227,11 @@ export const superHeavyDemo: DemoScenario = {
     const sample = assemble({
       t,
       phase,
-      east: sampleCurve(SH_EAST_M, t),
-      north: sampleCurve(SH_NORTH_M, t),
+      east: boosterPosition(SH_EAST_M, t),
+      north: boosterPosition(SH_NORTH_M, t),
       altitude: boosterAltitude(t),
-      eastNext: sampleCurve(SH_EAST_M, t + dt),
-      northNext: sampleCurve(SH_NORTH_M, t + dt),
+      eastNext: boosterPosition(SH_EAST_M, t + dt),
+      northNext: boosterPosition(SH_NORTH_M, t + dt),
       altitudeNext: boosterAltitude(t + dt),
       dt,
       pitch: Math.asin(nose.z),
@@ -249,6 +246,22 @@ export const superHeavyDemo: DemoScenario = {
     sample.derived.targetEnuFrame = {
       nose, belly: { x: 0, y: -Math.cos(tilt), z: Math.sin(tilt) }, up: { x: 0, y: 0, z: 1 },
     }
+    return sample
+  },
+}
+
+/** 仅复现图标稳定段。视频 06:50.8 全暗对齐脚本捕获，姿态和羽流强度均为示意。 */
+export const b23NozzleDemo: DemoScenario = {
+  duration: SH_CATCH_T + 3,
+  sample(t) {
+    const sample = superHeavyDemo.sample(t)
+    const indices = t < SH_CATCH_T - 22.9 ? B23_NOZZLES[0]   // 06:27.9 前
+      : t < SH_CATCH_T - 17.3 ? B23_NOZZLES[12]              // 至 06:33.5
+      : t < SH_CATCH_T - 3.4 ? B23_NOZZLES[5]                // 至 06:47.4
+      : t < SH_CATCH_T ? B23_NOZZLES[2] : B23_NOZZLES[0]
+    sample.actuator.activeNozzles = indices
+    sample.actuator.enginesFiring = indices.length
+    sample.actuator.throttleActual = indices.length ? 0.7 : 0
     return sample
   },
 }

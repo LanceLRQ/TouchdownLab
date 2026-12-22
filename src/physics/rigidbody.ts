@@ -18,6 +18,7 @@ import type {
 } from '@/types'
 import type { DerivativeFn } from '@/core/integrator'
 import { V, Q, clamp } from '@/core/math'
+import { RAPTOR_MOUNTS } from '@/vehicle/superHeavy'
 import { activeGimballedCount, engineThrust, engineIsp, massFlowRate, vehicleSpec, type VehicleSpec } from '@/vehicle/spec'
 import { rcsMassFlowRate } from '@/vehicle/rcs'
 import { stagnationHeatFlux } from './heating'
@@ -185,7 +186,7 @@ export function computeThrust(
   actuator: ActuatorState,
   config: SimConfig,
   ambientPressure: number,
-): { forceBody: Vec3; magnitude: number } {
+): { forceBody: Vec3; magnitude: number; offsetMoment?: Vec3 } {
   if (state.mProp <= 0 || actuator.enginesFiring <= 0 || actuator.throttleActual <= 0) {
     return { forceBody: V.zero(), magnitude: 0 }
   }
@@ -193,6 +194,17 @@ export function computeThrust(
   const perEngineThrust = engineThrust(spec, ambientPressure, config.thrustScale)
   const magnitude = perEngineThrust * actuator.enginesFiring * actuator.throttleActual
   const dirBody = tvcThrustDirection(actuator.gimbalPitch, actuator.gimbalYaw)
+  // 标称各编组轴对称，沿用合力快路径。只有显式给出观测位置时才逐喷口求偏心矩。
+  if (spec.id === 'SUPER_HEAVY' && actuator.activeNozzles) {
+    let forceBody = V.zero(), offsetMoment = V.zero()
+    for (const index of actuator.activeNozzles) {
+      const dir = index < spec.engine.gimballedCount ? dirBody : X_AXIS
+      const force = V.scale(dir, perEngineThrust * actuator.throttleActual)
+      forceBody = V.add(forceBody, force)
+      offsetMoment = V.add(offsetMoment, V.cross(RAPTOR_MOUNTS[index]!, force))
+    }
+    return { forceBody, magnitude, offsetMoment }
+  }
   const gimballed = activeGimballedCount(spec, actuator.enginesFiring)
   if (gimballed === actuator.enginesFiring) return { forceBody: V.scale(dirBody, magnitude), magnitude }
   // 只有可摆动的点火喷口随 TVC 偏转，固定机沿箭体轴线提供推力。
@@ -251,7 +263,8 @@ function stateDynamics(state: VehicleState, actuator: ActuatorState, config: Sim
 
   const nonGravityForce = V.add(thrustForceEci, aero.force)
   const force = V.add(gravityForce, nonGravityForce)
-  const moment = V.add(V.add(tvcMoment, actuator.rcsTorque), aero.moment)
+  const engineMoment = thrust.offsetMoment ? V.add(tvcMoment, thrust.offsetMoment) : tvcMoment
+  const moment = V.add(V.add(engineMoment, actuator.rcsTorque), aero.moment)
 
   const dmProp = thrust.magnitude > 0 ? -massFlowRate(thrust.magnitude, engineIsp(spec, atmosphere.pressure)) : 0
   const dmRcs = -rcsMassFlowRate(spec, actuator.rcsTorque)

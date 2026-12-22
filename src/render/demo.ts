@@ -9,16 +9,17 @@
  * 由 demo.html 加载，main.ts 不受影响（阶段 2 装配点，禁止改动）。URL 参数
  * `?vehicle=SUPER_HEAVY` / `?vehicle=STARSHIP` 切到星舰基地的超重 / 飞船演示轨迹
  * （demoStarship.ts，docs/13 §6.7 外观验收）；`?t=<秒>` 从指定任务时刻开始播放，
- * `?speed=<倍速>` 设初始倍速，便于逐个时刻做截图与像素采样。
+ * `?speed=<倍速>` 设初始倍速，`&camera=<机位>` 指定机位，超重可加 `&profile=b23` 对照喷口。
  */
 
 import type { ActuatorState, DerivedState, EngineCount, Phase, SimConfig, VehicleState } from '@/types'
 import { PHASES } from '@/types'
 import { defaultSimConfig } from '@/vehicle/falcon9'
+import { superHeavyCatchConfig } from '@/vehicle/superHeavy'
 import { createRendererAsync } from './index'
 import type { CameraMode, RenderSetup } from './index'
 import { fakeAirDensity, sampleCurve, type Keyframe } from './demoCurves'
-import { starshipDemo, superHeavyDemo, type DemoSample, type DemoScenario } from './demoStarship'
+import { b23NozzleDemo, SH_CATCH_T, starshipDemo, superHeavyDemo, type DemoSample, type DemoScenario } from './demoStarship'
 
 // ============================================================
 // 假轨迹时间线（秒），参考 docs/02 第 2 节 RTLS 标称时间线
@@ -284,8 +285,6 @@ const modeRow = document.createElement('div')
 modeRow.style.cssText = 'display:flex;gap:4px;flex-wrap:wrap;'
 overlay.appendChild(modeRow)
 
-const config: SimConfig = { ...defaultSimConfig(), recoveryMode: 'RTLS' }
-
 const falconDemo: DemoScenario = {
   duration: TOTAL_DURATION,
   sample: (t) => ({
@@ -295,9 +294,13 @@ const falconDemo: DemoScenario = {
 }
 const params = new URLSearchParams(window.location.search)
 const vehicleParam = params.get('vehicle')
+const config: SimConfig = vehicleParam === 'SUPER_HEAVY'
+  ? superHeavyCatchConfig()
+  : { ...defaultSimConfig(), recoveryMode: 'RTLS' }
+const b23 = vehicleParam === 'SUPER_HEAVY' && params.get('profile') === 'b23'
 const scenario: { demo: DemoScenario; setup?: RenderSetup } =
   vehicleParam === 'SUPER_HEAVY'
-    ? { demo: superHeavyDemo, setup: { vehicle: 'SUPER_HEAVY', site: 'STARBASE' } }
+    ? { demo: b23 ? b23NozzleDemo : superHeavyDemo, setup: { vehicle: 'SUPER_HEAVY', site: 'STARBASE' } }
     : vehicleParam === 'STARSHIP'
       ? { demo: starshipDemo, setup: { vehicle: 'STARSHIP', site: 'STARBASE' } }
       : { demo: falconDemo }
@@ -315,7 +318,7 @@ for (const mode of modes) {
   button.addEventListener('click', () => renderer.setCameraMode(mode))
   modeRow.appendChild(button)
 }
-renderer.setCameraMode('CHASE')
+renderer.setCameraMode(modes.find(mode => mode === params.get('camera')) ?? 'CHASE')
 
 const speedRow = document.createElement('div')
 speedRow.style.cssText = 'display:flex;gap:8px;align-items:center;'
@@ -326,12 +329,25 @@ speedSlider.type = 'range'
 speedSlider.min = '0.25'
 speedSlider.max = '20'
 speedSlider.step = '0.25'
-speedSlider.value = params.get('speed') ?? '8'
+speedSlider.value = params.get('speed') ?? (b23 ? '1' : '8')
 speedRow.appendChild(speedSlider)
 overlay.appendChild(speedRow)
 
 const statusLine = document.createElement('div')
 overlay.appendChild(statusLine)
+
+if (vehicleParam === 'SUPER_HEAVY') {
+  const toggle = document.createElement('button')
+  toggle.textContent = b23 ? '查看标称着陆演示' : '查看 B23 喷口观测回放'
+  toggle.addEventListener('click', () => {
+    if (b23) params.delete('profile')
+    else params.set('profile', 'b23')
+    params.set('t', String(SH_CATCH_T - 25))
+    params.set('speed', '1')
+    window.location.search = params.toString()
+  })
+  overlay.appendChild(toggle)
+}
 
 const predictionButton = document.createElement('button')
 predictionButton.textContent = '注入示例预测轨迹 / 落点误差圈'
@@ -357,7 +373,9 @@ window.addEventListener('resize', () => renderer.resize())
 // 播放循环
 // ============================================================
 
-let missionTime = Number(params.get('t') ?? 0) || 0
+const startTime = b23 ? SH_CATCH_T - 25 : 0
+let missionTime = Number(params.get('t')) || startTime
+if (b23) missionTime = Math.max(startTime, missionTime)
 let lastNowMs: number | null = null
 
 function frame(nowMs: number): void {
@@ -367,7 +385,7 @@ function frame(nowMs: number): void {
   const playbackSpeed = Number(speedSlider.value)
   missionTime += wallDt * playbackSpeed
   if (missionTime > scenario.demo.duration + 4) {
-    missionTime = 0
+    missionTime = startTime
     renderer.resetTrajectory()
   }
 
@@ -376,8 +394,9 @@ function frame(nowMs: number): void {
   renderer.update(state, derived, actuator, undefined, null, wallDt)
 
   speedLabel.textContent = `播放倍速 ${playbackSpeed.toFixed(2)}x`
-  statusLine.textContent =
-    `T+ ${state.t.toFixed(1)}s  [${state.phase}]  ` +
+  statusLine.textContent = b23
+    ? `B23 喷口观测回放 · 视频 ${(410.8 + state.t - SH_CATCH_T).toFixed(1)} s · ${actuator.enginesFiring} 台亮起 · 姿态为模拟值`
+    : `T+ ${state.t.toFixed(1)}s  [${state.phase}]  ` +
     `h=${(derived.altitude / 1000).toFixed(2)}km  v=${derived.speed.toFixed(0)}m/s  ` +
     `throttle=${(actuator.throttleActual * 100).toFixed(0)}%  engines=${actuator.enginesFiring}`
 

@@ -54,7 +54,7 @@ const LEG_DEPLOY_PHASES = new Set<Phase>(['LEG_DEPLOY', 'TOUCHDOWN'])
 
 /**
  * 超重着陆点火的姿态机动律参数（见 attitude.ts `slewOmegaMax` / `slewLinearGain`），按
- * 点火台数分两档 [近似]。猎鹰 9 号摆角只有 ±5°，标准 PD 的要求落在能力内，不需要。
+ * 点火台数分两档 [近似]，五机和三机共用低档响应以抑制横摆。猎鹰 9 号摆角只有 ±5°，标准 PD 的要求落在能力内，不需要。
  *
  * 高档 13 台的摆动推力是 3 台的 4 倍多，姿态可以快一倍：低档参数用在高档段时转 20°
  * 要 2.5 s，占去高档段三分之一，横向收不掉（实测鲁棒性矩阵 11/18 → 15/18）。两组数都
@@ -175,7 +175,7 @@ export function createController(config: SimConfig): Controller {
       : zhuque3Landing ? { omegaMax: 8 * DEG, linearGain: 0.65 }
       : poweredShip ? { omegaMax: 12 * DEG, linearGain: .8 } : belly ? { omegaMax: 4 * DEG, linearGain: 1 } : config.vehicle === 'STARSHIP' ? { omegaMax: 2 * DEG, linearGain: 0.5 } :
       config.vehicle === 'SUPER_HEAVY' && cmd.phase === 'LANDING_BURN'
-        ? SUPER_HEAVY_LANDING_SLEW[cmd.engineCount > spec.engineUsage.landingLow ? 'high' : 'low']
+        ? SUPER_HEAVY_LANDING_SLEW[cmd.engineCount === spec.engineUsage.landingHigh ? 'high' : 'low']
         : undefined
     const attitude = computeAttitudeTorque({
       qCurrent: state.q,

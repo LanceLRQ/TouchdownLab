@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import type { DerivedState, Phase, VehicleState } from '@/types'
-import { TOWER } from '@/core/constants'
+import { CATCH_SETTLE_STROKE_M, CATCH_SETTLE_TIME_S, TOWER } from '@/core/constants'
 import { DEG } from '@/core/math'
-import { armInnerHalfGap, contactSurfaceHeight, horizontalDistanceToTower } from '@/core/towerGeometry'
+import { armInnerHalfGap, catchSettleMotion, contactSurfaceHeight, horizontalDistanceToTower } from '@/core/towerGeometry'
 import { STARSHIP_SPEC } from '@/vehicle/starship'
 import { SUPER_HEAVY_SPEC } from '@/vehicle/superHeavy'
 import { CATCH_LIMITS, createCatchState, loweringComplete, pinnedBaseHeight, takePendingVerdict, updateCatch } from './catch'
@@ -187,6 +187,21 @@ describe('捕获判决（docs/13 §7.8）', () => {
   })
 })
 
+it.each([0.6, 0.68, 1, 1.99, 2, 3, 4])('超重以 %d m/s 接触，缓冲速度连续、行程单调', (speed) => {
+  let previous = catchSettleMotion(0, -speed)
+  expect(previous.drop).toBe(0)
+  expect(previous.verticalSpeed).toBeCloseTo(-speed, 10)
+  for (let step = 1; step <= CATCH_SETTLE_TIME_S / DT; step++) {
+    const current = catchSettleMotion(step * DT, -speed)
+    expect(current.drop).toBeGreaterThan(previous.drop)
+    expect(current.verticalSpeed).toBeLessThanOrEqual(0)
+    expect((previous.drop - current.drop) / DT).toBeCloseTo((previous.verticalSpeed + current.verticalSpeed) / 2, 3)
+    previous = current
+  }
+  expect(previous.drop).toBeCloseTo(CATCH_SETTLE_STROKE_M, 10)
+  expect(Math.abs(previous.verticalSpeed)).toBe(0)
+})
+
 describe.each([SUPER_HEAVY_SPEC, STARSHIP_SPEC])('$id 捕获后锁止', (spec) => {
   it.each([[1, 'CAUGHT'], [3, 'HARD_CATCH']] as const)('%s m/s 到达：%s 后短行程减速并停住', (vEnd, verdict) => {
     const s = descend({ vEnd, x: spec === SUPER_HEAVY_SPEC ? 0.2 : 0.6 }, spec)
@@ -199,6 +214,8 @@ describe.each([SUPER_HEAVY_SPEC, STARSHIP_SPEC])('$id 捕获后锁止', (spec) =
     const start = s.arms.carriageHeight
     settle(0.4)
     const first = s.arms.carriageHeight
+    expect(s.atCatch!.verticalSpeed).toBeCloseTo(-vEnd, 8)
+    expect(start - first).toBeCloseTo(catchSettleMotion(0.4, spec === SUPER_HEAVY_SPEC ? -vEnd : undefined).drop, 8)
     settle(0.4)
     const second = s.arms.carriageHeight
     expect(start - first).toBeGreaterThan(first - second)

@@ -34,6 +34,17 @@ describe('广播发动机仪表', () => {
     },
   )
 
+  it('超重同台数切换喷口位置后刷新亮点，返回标称仍恢复原编组', () => {
+    const panel = createFlightInstruments()
+    const base = { ...enginesOff, throttleActual: 0.7, enginesFiring: 5 }
+    for (const activeNozzles of [undefined, [0, 1, 3, 6, 10], undefined]) {
+      panel.update('SUPER_HEAVY', attitude, { ...base, activeNozzles })
+      const dots = [...panel.element.querySelectorAll('.ui-broadcast-engine__dot')]
+      const lit = dots.flatMap((dot, i) => dot.classList.contains('ui-broadcast-engine__dot--lit') ? [i] : [])
+      expect(lit).toEqual(activeNozzles ?? [0, 1, 2, 3, 8])
+    }
+  })
+
   it('猎鹰 9 号三机点火只点亮中心机和两台对称外机，节流弧跟随实际节流量', () => {
     const instruments = createFlightInstruments()
     instruments.update('FALCON9', attitude, { ...enginesOff, enginesFiring: 3, throttleActual: 0.4 })

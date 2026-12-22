@@ -455,6 +455,8 @@ export interface ActuatorState {
   throttleActual: number
   /** 实际点火台数。与 ActuatorCommand.engineCount / GuidanceCommand.engineCount 同域 */
   enginesFiring: EngineCount
+  /** 观测回放可指定喷口下标。标称飞行由载具编组查表。 */
+  activeNozzles?: readonly number[]
   /** TVC 实际俯仰摆角 (rad)，限 ±5° */
   gimbalPitch: number
   /** TVC 实际偏航摆角 (rad) */
@@ -767,7 +769,7 @@ export interface SimConfig {
    */
   catchDivertOffset: number
   /**
-   * 塔臂捕获着陆段从高档台数切到低档台数的速度 (m/s)（docs/13 §7.5，超重 13 → 3）。
+   * 塔臂捕获着陆段从高档台数切到低档台数的速度 (m/s)（docs/13 §7.5，超重 5 → 3）。
    * 只有 `TOWER_CATCH` 用。
    */
   catchSwitchSpeed: number

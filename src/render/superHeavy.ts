@@ -15,6 +15,7 @@
 import * as THREE from 'three'
 import type { ActuatorState, DerivedState, EngineCount, Phase, VehicleState } from '@/types'
 import { BOOSTER_CATCH_PIN_HEIGHT } from '@/core/constants'
+import { RAPTOR_RINGS as ENGINE_RINGS } from '@/vehicle/superHeavy'
 import { vehicleSpec } from '@/vehicle/spec'
 import { attitudeToThreeQuaternion, enuFrameToThreeQuaternion, enuToThreeVector3 } from './adapters'
 import {
@@ -40,12 +41,6 @@ const GRIDFIN_CHORD = 4.6
 const GRIDFIN_DEPTH = 0.62
 const GRIDFIN_PIVOT_OFFSET = 0.18
 
-/** 发动机环：半径、台数、是否可摆；喷口半径 0.6 m，外环外缘贴齐箭体外壁 */
-const ENGINE_RINGS = [
-  { radius: 1.1, count: 3, gimbaled: true, phase: Math.PI / 2 },
-  { radius: 2.6, count: 10, gimbaled: true, phase: 0 },
-  { radius: 3.9, count: 20, gimbaled: false, phase: Math.PI / 20 },
-] as const
 const EXIT_RADIUS = 0.6
 const NOZZLE_HEIGHT = 1.8
 const NOZZLE_MOUNT_Y = 1.05

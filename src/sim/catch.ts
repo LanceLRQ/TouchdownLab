@@ -74,8 +74,16 @@ export interface CatchState {
   /** 本步新出的判决，状态机读走后清空 */
   pendingVerdict: CatchVerdict | null
   /** 捕获那一刻的状态快照，供 FlightOutcome 使用 */
-  atCatch: { offsets: CatchOffsets; baseOffsets: CatchOffsets; verticalSpeed: number; horizontalSpeed: number; tilt: number } | null
-  /** 上一步的终末高度，用于检测穿越捕获面 */
+  atCatch: {
+    offsets: CatchOffsets
+    baseOffsets: CatchOffsets
+    baseHeight: number
+    velocity: Vec3
+    verticalSpeed: number
+    horizontalSpeed: number
+    tilt: number
+  } | null
+  /** 上一步高侧硬点的净空，飞船用终末高度。 */
   prevHeight: number
   /** 成功锁止后经过的缓冲时间 (s)。 */
   settleElapsed: number
@@ -190,7 +198,10 @@ function judgeAtPlane(state: VehicleState, derived: DerivedState, catchState: Ca
   const horizontalSpeed = Math.hypot(derived.enuVelocity.x, derived.enuVelocity.y)
   const vh = Math.max(horizontalSpeed, pins?.speed ?? 0)
   const tilt = tiltOf(derived)
-  catchState.atCatch = { offsets, baseOffsets, verticalSpeed: derived.verticalSpeed, horizontalSpeed, tilt }
+  catchState.atCatch = {
+    offsets, baseOffsets, baseHeight: derived.enuPosition.z, velocity: derived.enuVelocity,
+    verticalSpeed: derived.verticalSpeed, horizontalSpeed, tilt,
+  }
 
   const limits = CATCH_LIMITS
   if (
@@ -228,7 +239,7 @@ export function updateCatch(
   if (caught) {
     const elapsed = catchState.settleElapsed + dt
     catchState.settleElapsed = elapsed >= CATCH_SETTLE_TIME_S - 1e-9 ? CATCH_SETTLE_TIME_S : elapsed
-    const { drop } = catchSettleMotion(catchState.settleElapsed)
+    const { drop } = catchSettleMotion(catchState.settleElapsed, spec.id === 'SUPER_HEAVY' ? catchState.atCatch!.verticalSpeed : undefined)
     catchState.arms = { ...catchState.arms, carriageHeight: CATCH_PLANE_HEIGHT + pinHeight - drop }
     return
   }

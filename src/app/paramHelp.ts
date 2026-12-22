@@ -141,7 +141,7 @@ export const PARAM_HELP = {
     summary: '塔臂捕获的着陆点火从多台高档降至少台低档的速度阈值。',
     effectUp: '减速过程中更早进入低档，留给低档平滑制导的时间增加，高推力刹车时间减少。',
     effectDown: '保留高档更久，若切换过晚，可能压缩精细横移和捕获的时间。',
-    nominal: '默认 60 m/s；超重 13 → 3 台，星舰 3 → 1 台。',
+    nominal: '默认 60 m/s。超重先在 155 m/s 切到五机，此项控制五机转三机。星舰从三机转单机。',
   },
   catchDivertOffset: {
     title: '偏置横移距离',
@@ -328,7 +328,7 @@ const PARAM_HELP_EN = {
     summary: 'Speed at which the catch landing burn steps down from its high engine count to its low engine count.',
     effectUp: 'Steps down earlier during braking, allowing more time for smooth low-thrust guidance and less time at high thrust.',
     effectDown: 'Keeps the higher engine count longer and can leave less time for precise lateral translation and capture.',
-    nominal: 'Defaults to 60 m/s. Super Heavy steps down from 13 to 3 engines and Starship from 3 to 1.',
+    nominal: 'Defaults to 60 m/s. Super Heavy steps down to five engines at 155 m/s. This setting controls the five-to-three transition, or three-to-one for Starship.',
   },
   catchDivertOffset: {
     title: 'Catch Divert Offset',

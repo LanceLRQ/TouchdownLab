@@ -16,12 +16,23 @@ import { clamp } from './math'
 /** ENU 高度（相对捕获面）换算成离地高度要加的量 (m)。 */
 export const CATCH_PLANE_HEIGHT = TOWER.catchPlaneHeight
 
-/** 捕获后的短行程缓冲：位移连续、下沉速度匀减至零。 */
-export function catchSettleMotion(elapsed: number): { drop: number; verticalSpeed: number } {
-  const remaining = 1 - clamp(elapsed / CATCH_SETTLE_TIME_S, 0, 1)
+/** 以接触竖速（向下为负）进入缓冲；不传时沿用飞船的匀减速曲线。 */
+export function catchSettleMotion(elapsed: number, contactVerticalSpeed?: number): { drop: number; verticalSpeed: number } {
+  const u = clamp(elapsed / CATCH_SETTLE_TIME_S, 0, 1)
+  const remaining = 1 - u
+  const mean = CATCH_SETTLE_STROKE_M / CATCH_SETTLE_TIME_S
+  const speed = contactVerticalSpeed === undefined ? 2 * mean : -contactVerticalSpeed
+  // 三次 Hermite 在初速超过三倍均速时会反弹。从二倍均速开始改用幂曲线，两式在此相同。
+  if (speed >= 2 * mean) {
+    const power = speed / mean
+    return {
+      drop: CATCH_SETTLE_STROKE_M * (1 - remaining ** power),
+      verticalSpeed: -speed * remaining ** (power - 1),
+    }
+  }
   return {
-    drop: CATCH_SETTLE_STROKE_M * (1 - remaining ** 2),
-    verticalSpeed: (-2 * CATCH_SETTLE_STROKE_M / CATCH_SETTLE_TIME_S) * remaining,
+    drop: CATCH_SETTLE_STROKE_M * u ** 2 * (3 - 2 * u) + speed * CATCH_SETTLE_TIME_S * u * remaining ** 2,
+    verticalSpeed: -remaining * (6 * mean * u + speed * (1 - 3 * u)),
   }
 }
 

@@ -139,13 +139,14 @@ export function createFlightInstruments() {
   const pitchReadout = element.querySelector('.ui-broadcast-attitude__pitch')!
   let layoutFor: VehicleId | 'coupled' | undefined
   let lastEngineCount = -1
+  let lastNozzles: readonly number[] | undefined
   let firing = 0
   const dots: SVGCircleElement[] = []
 
   function update(
     vehicle: VehicleId,
     { pitch, yaw, roll }: Pick<DerivedState, 'pitch' | 'yaw' | 'roll'>,
-    actuator: Pick<ActuatorState, 'enginesFiring' | 'throttleActual' | 'gimbalPitch' | 'gimbalYaw'>,
+    actuator: Pick<ActuatorState, 'activeNozzles' | 'enginesFiring' | 'throttleActual' | 'gimbalPitch' | 'gimbalYaw'>,
     multiBooster?: UiSnapshot['multiBooster'],
   ): void {
     const multi = vehicle === 'FALCON_HEAVY' ? multiBooster : undefined
@@ -202,8 +203,8 @@ export function createFlightInstruments() {
       firing = heavyBank.update(multi.boosters)
       setText(count, `${firing}/27`)
       plume.setAttribute('visibility', firing > 0 ? 'visible' : 'hidden')
-    } else if (lastEngineCount !== engineCount) {
-      const nozzles = spec.firingNozzles(engineCount)
+    } else if (lastEngineCount !== engineCount || lastNozzles !== actuator.activeNozzles) {
+      const nozzles = actuator.activeNozzles ?? spec.firingNozzles(engineCount)
       firing = nozzles.length
       for (let i = 0; i < dots.length; i++) {
         dots[i]!.classList.toggle('ui-broadcast-engine__dot--lit', nozzles.includes(i))
@@ -212,6 +213,7 @@ export function createFlightInstruments() {
       count.textContent = `${firing}/${dots.length}`
       plume.setAttribute('visibility', firing > 0 ? 'visible' : 'hidden')
       lastEngineCount = engineCount
+      lastNozzles = actuator.activeNozzles
     }
     const throttle = clamp(focusedEngine.throttleActual, 0, 1)
     if (multi && !coupled) layout.style.setProperty('--engine-throttle', String(throttle))

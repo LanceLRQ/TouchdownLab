@@ -13,7 +13,7 @@ import { loadVehicleModel } from './vehicleLoader'
 import { CZ10BModel } from './cz10b'
 import { firingEngineIndices } from './plume'
 import { buildStarbase } from './starbase'
-import { starshipDemo, superHeavyDemo } from './demoStarship'
+import { SH_CATCH_T, starshipDemo, superHeavyDemo } from './demoStarship'
 
 function sample(phase: Phase, t = 0, position = { x: 0, y: 0, z: 0 }): { state: VehicleState; derived: DerivedState; actuator: ActuatorState } {
   const state: VehicleState = {
@@ -596,7 +596,7 @@ it.each([
 })
 
 it.each([
-  { demo: superHeavyDemo, pinHeight: BOOSTER_CATCH_PIN_HEIGHT, contactTime: 418 },
+  { demo: superHeavyDemo, pinHeight: BOOSTER_CATCH_PIN_HEIGHT, contactTime: SH_CATCH_T },
   { demo: starshipDemo, pinHeight: SHIP_CATCH_PIN_HEIGHT, contactTime: 1030 },
 ])('演示在 T+$contactTime 捕获并保持承力面贴合', ({ demo, pinHeight, contactTime }) => {
   for (const elapsed of [0, 0.6, 1.2, 2]) {

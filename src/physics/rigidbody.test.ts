@@ -8,7 +8,7 @@ import {
   createInitialState,
 } from './rigidbody'
 import { starshipCatchConfig } from '@/vehicle/starship'
-import { superHeavyCatchConfig } from '@/vehicle/superHeavy'
+import { B23_NOZZLES, RAPTOR_MOUNTS, SUPER_HEAVY_SPEC, superHeavyCatchConfig } from '@/vehicle/superHeavy'
 import { zhuque3Config } from '@/vehicle/zhuque3'
 import { cz10bConfig } from '@/vehicle/cz10b'
 import { eciVectorToEnu, localUp } from './frames'
@@ -145,6 +145,35 @@ describe('computeForceMoment', () => {
 
     // 无推力时合力应与纯重力矢量一致（发射台附近气动力可忽略）
     expect(V.length(V.sub(result.force, gravityForce))).toBeLessThan(1)
+  })
+
+  it('V3 同为五机时，亮点位置决定偏心矩，等推力不改变耗料', () => {
+    const cfg = superHeavyCatchConfig()
+    const state = createInitialState(cfg)
+    const nominal = idleActuator({ throttleActual: 0.7, enginesFiring: 5 })
+    const replay = { ...nominal, activeNozzles: B23_NOZZLES[5] }
+    const { magnitude, forceBody, offsetMoment } = computeThrust(state, replay, cfg, 101325)
+    const thrust = SUPER_HEAVY_SPEC.engine.thrustSeaLevel * 0.7
+    const expected = replay.activeNozzles.reduce((sum, i) => {
+      const arm = RAPTOR_MOUNTS[i]!
+      return V.add(sum, V.create(0, arm.z * thrust, -arm.y * thrust))
+    }, V.zero())
+    expect(forceBody.x).toBeCloseTo(5 * thrust)
+    expect(magnitude).toBeCloseTo(5 * thrust)
+    expect(offsetMoment).toEqual(expected)
+    expect(V.length(expected)).toBeGreaterThan(1e5)
+    const normal = makeDerivativeFn(nominal, cfg)(state)
+    const observed = makeDerivativeFn(replay, cfg)(state)
+    expect(normal.dmProp).toBe(observed.dmProp)
+    expect(V.length(observed.dw)).toBeGreaterThan(V.length(normal.dw))
+    for (const count of SUPER_HEAVY_SPEC.engineCounts) {
+      const activeNozzles = SUPER_HEAVY_SPEC.firingNozzles(count)
+      const full = { ...nominal, gimbalPitch: 0.04, enginesFiring: count }
+      const fast = computeThrust(state, full, cfg, 101325)
+      const sum = computeThrust(state, { ...full, activeNozzles }, cfg, 101325)
+      expect(V.length(V.sub(sum.forceBody, fast.forceBody))).toBeLessThan(1e-6)
+      expect(V.length(sum.offsetMoment!)).toBeLessThan(1e-6)
+    }
   })
 
   it('TVC 万向节结构上无法产生滚转力矩', () => {

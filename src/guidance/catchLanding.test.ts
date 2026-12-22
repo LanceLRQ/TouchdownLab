@@ -74,9 +74,14 @@ describe('塔臂捕获着陆律（docs/13 §7.5）', () => {
     expect(h).toBeLessThan(650)
   })
 
-  it('高速段用 13 台，降到切换速度后切 3 台且不再回 13 台', () => {
+  it('超重按 13 → 5 → 3 减机，恢复五机快照后不会因速度反弹升档', () => {
     const guidance = createCatchBurnGuidance(makeCtx())
     expect(guidance.compute(STATE, derived({ h: 1500, vz: -200 })).engineCount).toBe(13)
+    expect(guidance.compute(STATE, derived({ h: 1200, vz: -150, x: 300 })).engineCount).toBe(5)
+    const snapshot = guidance.exportSnapshot()
+    expect(guidance.compute(STATE, derived({ h: 600, vz: -59 })).engineCount).toBe(3)
+    guidance.restoreSnapshot(snapshot)
+    expect(guidance.compute(STATE, derived({ h: 1190, vz: -158, x: 295 })).engineCount).toBe(5)
     expect(guidance.compute(STATE, derived({ h: 600, vz: -59 })).engineCount).toBe(3)
     expect(guidance.compute(STATE, derived({ h: 590, vz: -80 })).engineCount).toBe(3)
   })

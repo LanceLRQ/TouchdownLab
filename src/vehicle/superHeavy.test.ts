@@ -60,7 +60,7 @@ describe('任务配置（docs/13 §4.1）', () => {
     }
   })
 
-  it('超重捕获任务用塔臂回收、13 → 3 两档、开启偏置横移', () => {
+  it('超重捕获任务用塔臂回收、13 → 5 → 3 三档、开启偏置横移', () => {
     const cfg = superHeavyCatchConfig()
     expect(cfg.vehicle).toBe('SUPER_HEAVY')
     expect(cfg.recoveryMode).toBe('TOWER_CATCH')

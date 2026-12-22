@@ -3,10 +3,28 @@ import { BOOSTER_CATCH_PIN_HEIGHT, TIMING, TOWER } from '@/core/constants'
 import { armInnerHalfGap } from '@/core/towerGeometry'
 import { createCatchState, updateCatch } from '@/sim/catch'
 import { SUPER_HEAVY_SPEC as booster } from '@/vehicle/superHeavy'
-import { superHeavyDemo } from './demoStarship'
+import { b23NozzleDemo, SH_CATCH_T, superHeavyDemo } from './demoStarship'
 import { sampleCurve, type Keyframe } from './demoCurves'
 
 const dt = TIMING.physicsDt
+
+it('B23 只回放观测到的喷口位置，沿用标称轨迹且不污染标称机组', () => {
+  const stop = SH_CATCH_T
+  for (const [t, indices] of [
+    [stop - 23, []],
+    [stop - 22.9, [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]],
+    [stop - 17.3, [0, 1, 3, 6, 10]],
+    [stop - 3.4, [0, 1]],
+    [stop, []],
+  ] as const) {
+    const nominal = superHeavyDemo.sample(t)
+    const replay = b23NozzleDemo.sample(t)
+    expect(replay.actuator).toMatchObject({ activeNozzles: indices, enginesFiring: indices.length })
+    expect(replay.actuator.throttleActual > 0).toBe(indices.length > 0)
+    expect(replay.derived).toEqual(nominal.derived)
+    expect(superHeavyDemo.sample(t).actuator).toEqual(nominal.actuator)
+  }
+})
 
 it('旧演示在 T+413.82 s 从闭合轴外侧撞臂', () => {
   const capture = createCatchState(booster)
@@ -35,33 +53,49 @@ it('旧演示在 T+413.82 s 从闭合轴外侧撞臂', () => {
   expect(capture.verdict).toBe('ARM_STRIKE')
 })
 
-it('超重演示从热分离到捕获，着陆持续减速且通过独立的夹臂判定', () => {
-  expect(superHeavyDemo.sample(161).state.phase).toBe('HOT_STAGING')
+it('标称演示按闭环实测时序分段返场、减机和关机', () => {
+  expect(superHeavyDemo.sample(138).state.phase).toBe('HOT_STAGING')
+  for (const [t, count] of [
+    [100, 33], [135.9, 5], [148.4, 13], [157.8, 33], [166.8, 13], [177.7, 3], [187.495, 0],
+    [370.1, 13], [374, 5], [381.7, 3], [SH_CATCH_T, 3], [400.95, 0],
+  ]) {
+    const { actuator } = superHeavyDemo.sample(t)
+    expect(actuator.enginesFiring).toBe(count)
+    expect(actuator.throttleActual > 0).toBe(count > 0)
+  }
+})
+
+it('超重演示着陆持续减速，通过独立的夹臂判定，按接触速度进入缓冲', () => {
   const capture = createCatchState(booster)
   let maxArmError = 0
   let minClearance = Infinity
   let previousSpeed = Infinity
-  for (let i = 0; i <= 23 / dt; i++) {
-    const t = 395 + i * dt
+  for (let i = Math.ceil(31 / dt); i >= 0; i--) {
+    const t = SH_CATCH_T - i * dt
     const { state, derived, mechanism } = superHeavyDemo.sample(t)
     // 演示不模拟耗料，接触前保持燃烧阶段，不使用脚本的 CATCH 判决。
     updateCatch(capture, booster, { ...state, phase: 'LANDING_BURN', mProp: 1 }, derived, dt)
     maxArmError = Math.max(maxArmError, Math.abs(capture.arms.armOpenAngle - mechanism.armOpenAngle))
     if (derived.terminalHeight <= BOOSTER_CATCH_PIN_HEIGHT) {
       const { nose, belly } = derived.targetEnuFrame!
-      expect(Math.abs(nose.y * belly.z - nose.z * belly.y)).toBeCloseTo(1, 6)
+      expect(Math.abs(nose.y * belly.z - nose.z * belly.y)).toBeGreaterThan(0.99)
+      const railX = derived.enuPosition.x + nose.x * (BOOSTER_CATCH_PIN_HEIGHT - derived.terminalHeight) / nose.z
       minClearance = Math.min(minClearance, armInnerHalfGap(mechanism.armOpenAngle) -
-        Math.abs(derived.enuPosition.x) - booster.diameter / 2)
+        Math.abs(railX) - booster.diameter / 2)
     }
-    if (t >= 396 && t < 418) {
+    if (state.phase === 'LANDING_BURN') {
       const descent = -derived.verticalSpeed
       expect(descent).toBeGreaterThan(0)
       expect(descent).toBeLessThanOrEqual(previousSpeed + 0.001)
       previousSpeed = descent
     }
-    if (t < 418) expect(capture.verdict).toBeNull()
+    if (i > 0) expect(capture.verdict).toBeNull()
   }
   expect(maxArmError).toBeLessThanOrEqual(TOWER.armMaxOpenAngle * dt / TOWER.armCloseTime)
   expect(minClearance).toBeGreaterThan(0)
   expect(capture.verdict).toBe('CAUGHT')
+  const before = superHeavyDemo.sample(SH_CATCH_T - dt).derived.verticalSpeed
+  expect(before).toBeCloseTo(-0.65, 1)
+  expect(Math.abs(before - superHeavyDemo.sample(SH_CATCH_T).derived.verticalSpeed)).toBeLessThan(0.02)
+  expect(superHeavyDemo.sample(SH_CATCH_T + 1.2).derived.verticalSpeed).toBeCloseTo(0, 6)
 })

@@ -9,6 +9,27 @@ import type { VehicleSpec } from './spec'
 import { BOOSTER_CATCH_PIN_HEIGHT, PHASE_TRIGGERS } from '@/core/constants'
 import { DEG } from '@/core/math'
 
+/** 发动机环：半径、台数、是否可摆；喷口半径 0.6 m，外环外缘贴齐箭体外壁 */
+export const RAPTOR_RINGS = [
+  { radius: 1.1, count: 3, gimbaled: true, phase: Math.PI / 2 },
+  { radius: 2.6, count: 10, gimbaled: true, phase: 0 },
+  { radius: 3.9, count: 20, gimbaled: false, phase: Math.PI / 20 },
+] as const
+
+/** 由三维模型的局部 X/Z 转成 BODY 横向坐标，单位 m。 */
+export const RAPTOR_MOUNTS = RAPTOR_RINGS.flatMap(ring => Array.from({ length: ring.count }, (_, i) => {
+  const angle = ring.phase + 2 * Math.PI * i / ring.count
+  return { x: 0, y: -ring.radius * Math.cos(angle), z: -ring.radius * Math.sin(angle) }
+}))
+
+// 视频下方亮点按项目的发动机图下标记录，不代表真实编号或故障诊断。
+export const B23_NOZZLES = {
+  12: [0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+  5: [0, 1, 3, 6, 10],
+  2: [0, 1],
+  0: [],
+} as const
+
 // V3 标称编组。五机在中心三机外加中环一对径向相反的喷口，轴向合力通过中心。
 const RAPTOR_GROUPS: Record<number, readonly number[]> = {
   0: [],
@@ -72,11 +93,9 @@ export const SUPER_HEAVY_SPEC: VehicleSpec = {
   firingNozzles: count => RAPTOR_GROUPS[count] ?? [],
   engineDisplay: { name: ['猛禽 · 三环', 'Raptor · Three Rings'], tvc: ['内、中环 TVC', 'Inner & Middle Ring TVC'] },
   /** 中心 3 / 中环 10 / 外环 20 [官方]，半径和偏角与渲染层尾部模型对齐。 */
-  engineLayout: [
-    { radius: 1.1 / 3.9, count: 3, angleOffset: Math.PI },
-    { radius: 2.6 / 3.9, count: 10, angleOffset: Math.PI / 2 },
-    { radius: 1, count: 20, angleOffset: Math.PI / 2 + Math.PI / 20 },
-  ],
+  engineLayout: RAPTOR_RINGS.map(({ radius, count, phase }) => ({
+    radius: radius / RAPTOR_RINGS[2].radius, count, angleOffset: phase + Math.PI / 2,
+  })),
 
   gridFin: {
     /** V3 改为 3 片 [官方] */
@@ -196,7 +215,7 @@ export function superHeavyCatchConfig(): SimConfig {
   return {
     vehicle: 'SUPER_HEAVY',
     recoveryMode: 'TOWER_CATCH',
-    // 3 = 两档模式：高速段 13 台、低于切换速度后中心 3 台（docs/13 §7.5）
+    // 塔臂捕获采用 13 → 5 → 3，低档用中心三机。
     landingEngineCount: 3,
     throttleMin: SUPER_HEAVY_SPEC.engine.throttleMin,
     dryMass: SUPER_HEAVY_SPEC.dryMass,

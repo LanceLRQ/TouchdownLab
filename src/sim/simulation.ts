@@ -47,7 +47,7 @@ import {
   siteEciVelocity,
 } from '@/physics'
 import { rk4Step, isStateFinite } from '@/core/integrator'
-import { CATCH_SETTLE_TIME_S, EARTH, G0, TIMING } from '@/core/constants'
+import { CATCH_SETTLE_STROKE_M, CATCH_SETTLE_TIME_S, EARTH, G0, TIMING } from '@/core/constants'
 import { launchSiteFor, siteDatumEquals, surfaceElevationOf, targetSiteFor } from '@/core/sites'
 import { clamp, DEG, V, Q } from '@/core/math'
 import { catchSettleMotion, contactSurfaceHeight } from '@/core/towerGeometry'
@@ -234,13 +234,8 @@ const IGNITION_ALTITUDE_RESERVE = 95
 const ZHUQUE3_IGNITION_ALTITUDE_RESERVE = 500
 const NET_IGNITION_ALTITUDE_RESERVE = 500
 
-/**
- * 塔臂捕获的点火高度余量 (m) [近似]。点火高度按"13 台满推降到切换速度、再 3 台缓降"
- * 反解，这是最晚可行点；再提前 1.5 km 点火，高档段就按较低的减速度飞得更久，13 台的侧向
- * 权能才有时间把几百米的横向偏差收掉（实测余量 150 m 时高档段只有 2~3 s，横向冲过头
- * 一百多米；1000 m 时撞塔；1500~2000 m 能夹住）。代价是重力损失多烧几吨推进剂。
- */
-const CATCH_IGNITION_ALTITUDE_RESERVE = 1500
+/** 超重三段点火反解外的高度余量 (m)，覆盖建推延迟和横向制动，见 docs/25 §8。 */
+const CATCH_IGNITION_ALTITUDE_RESERVE = 1220
 
 /**
  * 箭体倾斜角：箭体 +X 轴（箭头方向）与当地垂直方向的夹角。
@@ -480,9 +475,27 @@ export function createSimulation(config: SimConfig, options: { openEntry?: boole
 
   function pinToCarriage(capture: CatchState): void {
     const t = state.t
-    const height = pinnedBaseHeight(capture, vehicleSpec(cfg.vehicle))
-    // 夹臂约束闭合轴，沿臂方向保留接触位置。
-    const position = V.create(0, -capture.atCatch!.baseOffsets.alongArm, height)
+    const contact = capture.atCatch!
+    const booster = cfg.vehicle === 'SUPER_HEAVY'
+    const u = clamp(capture.settleElapsed / CATCH_SETTLE_TIME_S, 0, 1)
+    const remaining = (1 - u) ** 2 * (1 + 2 * u)
+    const rate = -6 * u * (1 - u) / CATCH_SETTLE_TIME_S
+    // 超重按接触时的水平位置、速度进入缓冲，闭合轴平滑归中，沿臂保留接触位置。
+    const position = V.create(0, -contact.baseOffsets.alongArm, pinnedBaseHeight(capture, vehicleSpec(cfg.vehicle)))
+    const { drop, verticalSpeed } = catchSettleMotion(capture.settleElapsed, booster ? contact.verticalSpeed : undefined)
+    const velocity = V.create(0, 0, verticalSpeed)
+    if (booster) {
+      const tangent = CATCH_SETTLE_TIME_S * u * (1 - u) ** 2
+      const tangentRate = (1 - u) * (1 - 3 * u)
+      position.x = contact.baseOffsets.closing * remaining + contact.velocity.x * tangent
+      position.y += contact.velocity.y * tangent
+      velocity.x = contact.baseOffsets.closing * rate + contact.velocity.x * tangentRate
+      velocity.y = contact.velocity.y * tangentRate
+      // 双销先后落轨时箭底不一定恰好在零高。随行程消除余差，起点速度保持不变。
+      const stroke = drop / CATCH_SETTLE_STROKE_M
+      position.z += contact.baseHeight * (1 - stroke ** 2)
+      velocity.z *= 1 + 2 * contact.baseHeight * stroke / CATCH_SETTLE_STROKE_M
+    }
     const r = enuToEci(position, targetSite, t)
     const up = enuVectorToEci(V.create(0, 0, 1), targetSite, t)
     const north = enuVectorToEci(V.create(0, 1, 0), targetSite, t)
@@ -498,21 +511,19 @@ export function createSimulation(config: SimConfig, options: { openEntry?: boole
     }
     // 接触反力可改变角速度。保留接触姿态，让导轨在液压行程内收完残余角度。
     const { axis, angle } = capture.attitudeOffset
-    const u = clamp(capture.settleElapsed / CATCH_SETTLE_TIME_S, 0, 1)
-    const q = u === 0 ? state.q : Q.multiply(locked, Q.fromAxisAngle(axis, angle * (1 - u) ** 2 * (1 + 2 * u)))
-    const angularVelocity = V.scale(Q.rotate(locked, axis), -6 * angle * u * (1 - u) / CATCH_SETTLE_TIME_S)
+    const q = u === 0 ? state.q : Q.multiply(locked, Q.fromAxisAngle(axis, angle * remaining))
+    const angularVelocity = V.scale(Q.rotate(locked, axis), angle * rate)
     const spin = V.create(0, 0, EARTH.rotationRate)
-    const { verticalSpeed } = catchSettleMotion(capture.settleElapsed)
     state = {
       ...state,
       r,
-      v: V.add(V.cross(spin, r), V.scale(up, verticalSpeed)),
+      v: V.add(V.cross(spin, r), enuVectorToEci(velocity, targetSite, t)),
       q,
       w: Q.rotateInverse(q, V.add(spin, angularVelocity)),
     }
     derived = {
       ...deriveState(state, actuator, cfg, targetSite),
-      terminalHeight: height,
+      terminalHeight: position.z,
       enuPosition: position,
       // 缓冲停稳时，仪表用导轨基准消除当地铅垂与塔轴的微小夹角。
       ...(u === 1 ? { pitch: Math.PI / 2, yaw: 0, roll: bellySign === 1 ? 0 : Math.PI } : {}),
@@ -761,7 +772,7 @@ export function createSimulation(config: SimConfig, options: { openEntry?: boole
     // NaN 表示制导层还没解出有效的点火高度（窗口未开启或二分不收敛），不作判据。
     const ignitionAltitude = command.debug.ignitionAltitude
     const ignitionReserve = cfg.vehicle === 'zhuque3' ? ZHUQUE3_IGNITION_ALTITUDE_RESERVE
-      : cfg.recoveryMode === 'TOWER_CATCH' ? CATCH_IGNITION_ALTITUDE_RESERVE
+      : cfg.recoveryMode === 'TOWER_CATCH' ? (cfg.vehicle === 'SUPER_HEAVY' ? CATCH_IGNITION_ALTITUDE_RESERVE : 1500)
       : cfg.recoveryMode === 'NET_CATCH' ? NET_IGNITION_ALTITUDE_RESERVE
       : cfg.vehicle === 'NEW_GLENN' || companionCapsule ? 0 : IGNITION_ALTITUDE_RESERVE
     if (

@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest'
 import type { FlightEvent, SimConfig } from '@/types'
-import { EARTH, TIMING, TOWER } from '@/core/constants'
+import { CATCH_SETTLE_TIME_S, EARTH, TIMING, TOWER } from '@/core/constants'
 import { Q, V } from '@/core/math'
 import { CATCH_LIMITS } from './catch'
 import { SUPER_HEAVY_SPEC, superHeavyCatchConfig } from '@/vehicle/superHeavy'
@@ -27,13 +27,28 @@ function eventTime(events: readonly FlightEvent[], label: string): number {
 
 describe('超重塔臂捕获 · 标称', () => {
   const sim = createSimulation(superHeavyCatchConfig())
-  while (sim.stopReason === null && sim.state.phase !== 'CATCH' && sim.state.t < 900) sim.step()
+  let beforeCatch = sim.derived
+  let beforeAttitude = sim.state.q
+  const switches: { t: number; nozzles: readonly number[] }[] = []
+  function stepAndRecord() {
+    const count = sim.actuator.enginesFiring
+    sim.step()
+    if (count !== sim.actuator.enginesFiring) {
+      switches.push({ t: sim.state.t, nozzles: SUPER_HEAVY_SPEC.firingNozzles(sim.actuator.enginesFiring) })
+    }
+  }
+  while (sim.stopReason === null && sim.state.phase !== 'CATCH' && sim.state.t < 900) {
+    beforeCatch = sim.derived
+    beforeAttitude = sim.state.q
+    stepAndRecord()
+  }
   const atCatch = sim.derived
+  const contactAttitude = sim.state.q
   const carriageAtCatch = sim.catchMechanism!
-  sim.step()
+  stepAndRecord()
   const firstBufferStep = sim.derived
   const carriageAtBufferStep = sim.catchMechanism!
-  sim.stepBy(1.2 - TIMING.physicsDt)
+  for (let i = 1; i < CATCH_SETTLE_TIME_S / TIMING.physicsDt; i++) stepAndRecord()
   const stopAtEndOfStroke = sim.stopReason
   const carriageAfterStroke = sim.catchMechanism!
   sim.stepBy(0.8)
@@ -56,11 +71,22 @@ describe('超重塔臂捕获 · 标称', () => {
     expect(outcome.propellantRemaining).toBeGreaterThan(0)
 
     expect(carriageAtCatch.armOpenAngle).toBe(0)
-    expect(atCatch.enuPosition.x).toBeCloseTo(0, 9)
-    expect(atCatch.enuPosition.z).toBeCloseTo(0, 8)
+    expect(atCatch.verticalSpeed).toBeCloseTo(outcome.verticalSpeed, 6)
+    expect(Math.abs(firstBufferStep.verticalSpeed - outcome.verticalSpeed)).toBeLessThan(0.02)
+    expect(V.length(V.sub(atCatch.enuVelocity, beforeCatch.enuVelocity))).toBeLessThan(0.05)
+    const expected = V.add(beforeCatch.enuPosition, V.scale(beforeCatch.enuVelocity, TIMING.physicsDt))
+    expect(V.length(V.sub(atCatch.enuPosition, expected))).toBeLessThan(1e-4)
+    expect(Q.angle(Q.error(beforeAttitude, contactAttitude))).toBeLessThan(0.001)
+    expect(sim.derived.enuPosition.x).toBeCloseTo(0, 9)
     expect(firstBufferStep.enuPosition.z).toBeLessThan(atCatch.enuPosition.z)
-    expect(firstBufferStep.enuPosition.z + SUPER_HEAVY_SPEC.catchPinHeight! + TOWER.catchPlaneHeight)
-      .toBeCloseTo(carriageAtBufferStep.carriageHeight, 8)
+    // 高侧销刚越面时，纵向离散误差不超过一个物理步。
+    for (const [sample, arms] of [[atCatch, carriageAtCatch], [firstBufferStep, carriageAtBufferStep]] as const) {
+      const { nose, belly } = sample.targetEnuFrame!
+      const halfSpan = (TOWER.armClosedGap + TOWER.catchRailWidth) / 2
+      const topPin = sample.enuPosition.z + SUPER_HEAVY_SPEC.catchPinHeight! * nose.z + Math.abs(V.cross(nose, belly).z) * halfSpan
+      expect(Math.abs(topPin + TOWER.catchPlaneHeight - arms.carriageHeight))
+        .toBeLessThan(CATCH_LIMITS.softVerticalSpeed * TIMING.physicsDt)
+    }
     expect(sim.state.t - eventTime(events, 'Catch')).toBeCloseTo(2, 3)
     expect(sim.derived.enuPosition.z).toBeCloseTo(-0.8, 8)
     expect(sim.derived.groundSpeed).toBeCloseTo(0, 8)
@@ -101,6 +127,19 @@ describe('超重塔臂捕获 · 标称', () => {
     expect(fraction).toBeGreaterThan(0.08)
     expect(fraction).toBeLessThan(0.15)
   })
+
+  it('倒退末段 15 s 再播放，实发喷口切换、接触事件与判决重现', () => {
+    const end = sim.state.t
+    const expectedEvents = events.map(({ t, label }) => ({ t, label }))
+    const expectedSwitches = switches.filter(({ t }) => t > end - 15)
+    expect(expectedSwitches.length).toBeGreaterThan(0)
+    expect(sim.rewindTo(end - 15).rewound).toBe(true)
+    switches.length = 0
+    while (!sim.stopReason && sim.state.t < end + TIMING.physicsDt) stepAndRecord()
+    expect(sim.outcome).toEqual(outcome)
+    expect(sim.telemetry.events().map(({ t, label }) => ({ t, label }))).toEqual(expectedEvents)
+    expect(switches).toEqual(expectedSwitches)
+  })
 })
 
 describe('超重塔臂捕获 · 干重扫描（§7.6.3）', () => {
@@ -114,6 +153,11 @@ describe('超重塔臂捕获 · 干重扫描（§7.6.3）', () => {
 })
 
 describe.runIf(process.env.CATCH_MATRIX === '1')('超重塔臂捕获 · 鲁棒性矩阵（§7.10）', () => {
+  it.each([{ catchDivertOffset: 0 }, { catchDivertOffset: 40 }, { catchSwitchSpeed: 45 }, { catchSwitchSpeed: 75 }])(
+    '单参数边界 %o 仍软捕获', patch => {
+      expect(fly(patch).outcome?.verdict).toBe('CAUGHT')
+    }, 60_000,
+  )
   it('风 0/10 m/s（装订 0.8）× 推力 ±3% × 干重 ±5%：无撞塔撞臂，夹住占比 ≥ 80%', () => {
     const verdicts: string[] = []
     for (const windSpeed of [0, 10]) {
@@ -127,5 +171,6 @@ describe.runIf(process.env.CATCH_MATRIX === '1')('超重塔臂捕获 · 鲁棒�
     const caught = verdicts.filter((v) => v === 'CAUGHT' || v === 'HARD_CATCH').length
     expect(verdicts.filter((v) => v === 'TOWER_STRIKE' || v === 'ARM_STRIKE')).toEqual([])
     expect(caught / verdicts.length).toBeGreaterThanOrEqual(0.8)
+    expect(verdicts.filter(v => v === 'CAUGHT')).toHaveLength(18)
   }, 1_800_000)
 })

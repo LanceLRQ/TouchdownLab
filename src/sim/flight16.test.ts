@@ -43,7 +43,7 @@ it('第 16 飞无风剖面保持分段返场与下降能量，事件由飞行状
     }
   }
   expect(separations).toBe(1)
-  expect(stages).toEqual([33, 5, 13, 33, 13, 3, 13, 3])
+  expect(stages).toEqual([33, 5, 13, 33, 13, 3, 13, 5, 3])
   expect(Math.abs(maxQTime - 58)).toBeLessThan(6)
   expect(Math.abs(times.get('MECO')! - 138)).toBeLessThan(5)
   expect(Math.abs(times.get('HOT_STAGING')! - 140)).toBeLessThan(5)
@@ -57,5 +57,7 @@ it('第 16 飞无风剖面保持分段返场与下降能量，事件由飞行状
     expect(Math.abs(heights[i]! - target)).toBeLessThan([5, 5, 4, 3][i]!)
   }
   expect(Math.abs(times.get('LANDING_BURN')! - 364)).toBeLessThan(8)
+  expect(Math.abs(times.get('CATCH')! - 389)).toBeLessThan(13)
+  expect(times.get('CATCH')! - times.get('LANDING_BURN')!).toBeLessThan(32)
   expect(sim.outcome?.verdict).toBe('CAUGHT')
 }, 60_000)

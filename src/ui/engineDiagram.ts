@@ -273,7 +273,7 @@ export function createEngineDiagramPanel() {
     if (layoutFor !== spec.id) rebuildLayout(spec)
     const propellant = spec.propellant.toLowerCase()
     if (element.dataset.propellant !== propellant) element.dataset.propellant = propellant
-    const firingNozzles = spec.firingNozzles(Math.min(focusedEngine.enginesFiring, spec.engine.count))
+    const firingNozzles = actuator.activeNozzles ?? spec.firingNozzles(Math.min(focusedEngine.enginesFiring, spec.engine.count))
     let firing = firingNozzles.length
     let displayed = engineLights.length
     if (multi && focus) {
