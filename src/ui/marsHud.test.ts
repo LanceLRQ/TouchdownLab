@@ -44,6 +44,8 @@ it('共享顶栏、11 个轨道任务节点、播放档位和双语黑障状态�
   expect(get('.tw2-top.lunar-top .lunar-title').textContent).toBe('TIANWEN-1 · UTOPIA')
   expect(get('.lunar-relay-chip').textContent).toContain('17.8')
   expect(get('.tw2-fps').textContent).toBe('60 FPS')
+  expect(get('#mars-instruments').firstElementChild).toBe(get('.lunar-event-arc'))
+  expect(get('#mars-instruments').lastElementChild).toBe(get('.lunar-instrument-block'))
   expect(get('.lunar-event-arc').querySelectorAll('[data-arc-phase]')).toHaveLength(11)
   expect(Array.from(get<HTMLSelectElement>('.lunar-playback .tw2-speed').options, o => Number(o.value))).toEqual([.25, .5, 1, 2, 4, 8, 16, 32, 64])
   const select = () => get('[data-arc-phase=SEPARATION]').dispatchEvent(new MouseEvent('click'))

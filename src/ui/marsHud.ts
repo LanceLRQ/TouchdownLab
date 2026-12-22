@@ -352,7 +352,7 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
   strip.id = 'mars-instruments'
   const arc = createBroadcastEventArc(callbacks.onRewind, true)
   const instruments = createMarsInstruments()
-  strip.append(instruments.element, arc.element)
+  strip.append(arc.element, instruments.element)
   const toast = createAlarmToast(callbacks.autoWarp.onSkipObservation, viewport)
   footer.append(rail, strip, instruments.corner, toast.element)
 
