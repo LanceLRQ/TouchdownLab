@@ -1,9 +1,9 @@
 /** 飞船 V3：docs/13 §3.3、§8.1、§8.9（2026-10）。未公开几何与作动参数均为近似。 */
 import type { SimConfig } from '@/types'
 import type { VehicleSpec } from './spec'
-import { SHIP_CATCH_PIN_HEIGHT } from '@/core/constants'
+import { PHASE_TRIGGERS, SHIP_CATCH_PIN_HEIGHT } from '@/core/constants'
 import { DEG } from '@/core/math'
-import { SUPER_HEAVY_SPEC, superHeavyCatchConfig } from './superHeavy'
+import { SUPER_HEAVY_SPEC, superHeavyGains } from './superHeavy'
 
 const SHIP_NOZZLES = [0, 1, 2, 3, 4, 5]
 
@@ -45,13 +45,28 @@ export const STARSHIP_SPEC: VehicleSpec = {
 }
 
 export function starshipCatchConfig(): SimConfig {
-  // 真实开环 6DoF 预解：目标为 Mach3/30km 交接点地面投影，非最终捕获点。
   return {
-    ...superHeavyCatchConfig(),
     vehicle: 'STARSHIP',
-    dryMass: STARSHIP_SPEC.dryMass,
-    payloadMass: 0,
+    recoveryMode: 'TOWER_CATCH',
     landingEngineCount: 1,
+    throttleMin: STARSHIP_SPEC.engine.throttleMin,
+    dryMass: STARSHIP_SPEC.dryMass,
+    thrustScale: 1.0,
+    windEnabled: false,
+    windSpeed: 0,
+    windEstimateScale: 1,
+    j2Enabled: false,
+    // 从再入界面起算，上升字段保留原导出值，独立于助推器的剖面调参。
+    pitchKickAngle: 18 * DEG,
+    launchAzimuth: 97 * DEG,
+    droneShipSite: null,
+    payloadMass: STARSHIP_SPEC.payloadMass,
+    gravityTurnTrigger: PHASE_TRIGGERS.gravityTurnTrigger,
+    catchDivertOffset: 25,
+    catchSwitchSpeed: 60,
+    gains: superHeavyGains(),
+    timeScale: 1.0,
+    // 真实开环 6DoF 预解：目标为 Mach3/30km 交接点地面投影，非最终捕获点。
     entryInterface: {
       latitude: 38.46292536549301,
       longitude: -146.2938363268238,

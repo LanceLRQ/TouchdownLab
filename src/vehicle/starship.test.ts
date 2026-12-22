@@ -11,6 +11,11 @@ import { renderSetupFor } from '@/render/renderSetup'
 import { defaultSimConfig } from './falcon9'
 
 describe('飞船规格与 EI', () => {
+  it('飞船保留原转弯偏角，超重独立采用第 16 飞标称值', () => {
+    expect(missionConfig('SHIP_CATCH').pitchKickAngle).toBe(18 * DEG)
+    expect(missionConfig('SH_CATCH').pitchKickAngle).toBe(13.75 * DEG)
+  })
+
   it('飞船捕获销底面高 42.8 m，与 77.8 m 导轨顶面相差 35 m', () => {
     expect(STARSHIP_SPEC.catchPinHeight).toBe(42.8)
     expect(TOWER.catchPlaneHeight + STARSHIP_SPEC.catchPinHeight!).toBe(77.8)
