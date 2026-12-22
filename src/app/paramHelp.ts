@@ -99,7 +99,7 @@ export const PARAM_HELP = {
     summary: '点火后单台发动机保持运转所允许的最低节流比例。',
     effectUp: '最小可用推力抬高，近地低速时更容易出现制导请求低于发动机能力的情况。',
     effectDown: '允许更柔和的末段制动；着陆效果仍取决于点火时机和可用推力。',
-    nominal: '各任务默认 40%。',
+    nominal: '星舰飞船三机翻转下限估为 20%，减机后至少使用 30%。超重助推器默认 40%。',
   },
   thrustScale: {
     title: '推力偏差系数',
@@ -141,7 +141,7 @@ export const PARAM_HELP = {
     summary: '塔臂捕获的着陆点火从多台高档降至少台低档的速度阈值。',
     effectUp: '减速过程中更早进入低档，留给低档平滑制导的时间增加，高推力刹车时间减少。',
     effectDown: '保留高档更久，若切换过晚，可能压缩精细横移和捕获的时间。',
-    nominal: '默认 60 m/s。超重先在 155 m/s 切到五机，此项控制五机转三机。星舰从三机转单机。',
+    nominal: '星舰默认在下降率低于 52 m/s 时切双机，低于 8 m/s 再切单机。超重在 155 m/s 切五机，默认在 60 m/s 切三机。',
   },
   catchDivertOffset: {
     title: '偏置横移距离',
@@ -286,7 +286,7 @@ const PARAM_HELP_EN = {
     summary: 'The lowest throttle setting allowed for each running engine.',
     effectUp: 'Raises minimum thrust, making it more likely that guidance requests less thrust than the engine can provide near the ground.',
     effectDown: 'Allows gentler terminal braking. The outcome also depends on ignition timing and available thrust.',
-    nominal: 'All missions default to 40%.',
+    nominal: 'Starship uses an estimated 20% minimum during the three-engine flip and at least 30% after step-down. Super Heavy defaults to 40%.',
   },
   thrustScale: {
     title: 'Thrust Scale',
@@ -328,7 +328,7 @@ const PARAM_HELP_EN = {
     summary: 'Speed at which the catch landing burn steps down from its high engine count to its low engine count.',
     effectUp: 'Steps down earlier during braking, allowing more time for smooth low-thrust guidance and less time at high thrust.',
     effectDown: 'Keeps the higher engine count longer and can leave less time for precise lateral translation and capture.',
-    nominal: 'Defaults to 60 m/s. Super Heavy steps down to five engines at 155 m/s. This setting controls the five-to-three transition, or three-to-one for Starship.',
+    nominal: 'Starship defaults to two engines below 52 m/s and one below 8 m/s. Super Heavy switches to five engines at 155 m/s and defaults to three at 60 m/s.',
   },
   catchDivertOffset: {
     title: 'Catch Divert Offset',

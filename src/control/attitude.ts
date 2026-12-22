@@ -158,8 +158,8 @@ export function computeAttitudeTorque(input: AttitudeControlInput): AttitudeCont
     const axis = errorAngle > 1e-6 ? V.normalize(V.negate(errorAxisRaw)) : V.zero()
     // 减速曲线 ω = √(2·α·θ)：以可用减速度 α 从当前角速度刹到零，恰好走完剩余
     // 误差角 θ。α 取真实能力打折后的值，保证"能刹住"这个前提真的成立。
-    const allowedRate = (angle: number, maxAccel: number) => {
-      const decel = Math.max(maxAccel * FLIP_DECEL_MARGIN, 1e-6)
+    const allowedRate = (angle: number, maxAccel: number, margin = FLIP_DECEL_MARGIN) => {
+      const decel = Math.max(maxAccel * margin, 1e-6)
       const limited = Math.min(omegaMax, Math.sqrt(2 * decel * angle))
       return input.slewLinearGain === undefined ? limited : Math.min(limited, input.slewLinearGain * angle)
     }
@@ -170,7 +170,10 @@ export function computeAttitudeTorque(input: AttitudeControlInput): AttitudeCont
       const twist = Q.normalize({ w: correction.w, x: correction.x, y: 0, z: 0 })
       const swing = Q.multiply(correction, Q.conjugate(twist))
       const swingRate = V.scale(V.normalize(swing), allowedRate(Q.angle(swing), input.maxAngularAccel))
-      omegaDesired = { ...swingRate, x: Math.sign(twist.x) * allowedRate(Q.angle(twist), input.rollAngularAccel) }
+      // 飞船减机后，最后 20° 对销按可用滚转减速度的 80% 规划，避免缩短下降后仍在转动。
+      const rollError = Q.angle(twist)
+      const rollRate = allowedRate(rollError, input.rollAngularAccel, rollError < 20 * DEG ? .8 : FLIP_DECEL_MARGIN)
+      omegaDesired = { ...swingRate, x: Math.sign(twist.x) * rollRate }
     }
     const angularAccelCmd = V.scale(V.sub(omegaDesired, input.omega), kd)
     const rateLimited = V.length(input.omega) >= omegaMax - 1e-6

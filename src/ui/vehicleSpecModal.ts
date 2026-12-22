@@ -331,7 +331,7 @@ const SHEETS: Record<VehicleId, {
     ],
     sources: [
       ...STARSHIP_SOURCES,
-      ['https://www.spacex.com/launches/starship-flight-15', ['SpaceX · 第十五次试飞的飞船返场与塔臂捕获计划', 'SpaceX · Flight 15 ship return and tower-catch plan']],
+      ['https://www.spacex.com/launches/starship-flight-15', ['SpaceX · 第十五次试飞的飞船返场与塔臂捕获', 'SpaceX · Flight 15 ship return and tower catch']],
     ],
   },
   NEW_GLENN: {
@@ -442,8 +442,8 @@ export function createVehicleSpecModal() {
       ? [`${czBurnSequence}。级间分离后由中心 N 型点火翻转，随后滑行至再入。`,
         `${czBurnSequence}. After separation, the center N fires for the flip before coasting to entry.`]
       : isShip
-        ? [`气动再入 → ${usage.flip} 台海平面机点火翻转 → ${usage.landingLow} 台完成捕获`,
-          `Aerodynamic entry → ${usage.flip} sea-level engines for landing flip → ${usage.landingLow} for capture`]
+        ? [`气动再入 → ${usage.flip} 台海平面机点火翻转 → 2 台减速 → ${usage.landingLow} 台完成捕获`,
+          `Aerodynamic entry → ${usage.flip} sea-level engines for landing flip → 2 for braking → ${usage.landingLow} for capture`]
         : isSuperHeavy
           ? [`起飞 ${usage.ascent} 台 → 翻转 ${shFlip} 台 → 返场 ${shBoostback} 台 → 气动下降 → 着陆 ${shLanding} 台`,
             `Liftoff ${usage.ascent} → flip ${shFlip} → boostback ${shBoostback} → aerodynamic descent → landing ${shLanding}`]

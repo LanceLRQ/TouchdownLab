@@ -140,13 +140,15 @@ describe('发动机工作示意图', () => {
 
   it('飞船显示六台：三台海平面可点亮，三台真空始终关闭', () => {
     const panel = createEngineDiagramPanel()
-    for (const enginesFiring of [3, 1, 0] as const) {
+    for (const enginesFiring of [3, 2, 1, 0] as const) {
       panel.update(makeActuatorState({ enginesFiring }), STARSHIP_SPEC)
       const lights = panel.element.querySelectorAll('.ui-engine-light')
       expect(lights.length).toBe(6)
       expect(panel.element.querySelectorAll('.ui-enginediagram__list .ui-enginediagram__bar').length).toBe(6)
       expect(panel.element.textContent).toContain(`点火 ${enginesFiring} / 6 台（可用海平面机 3 台）`)
-      expect(lights[0]!.classList.contains('ui-engine-light--on')).toBe(enginesFiring > 0)
+      for (let i = 0; i < 3; i++) {
+        expect(lights[i]!.classList.contains('ui-engine-light--on')).toBe(i < enginesFiring)
+      }
       for (let i = 3; i < 6; i++) {
         expect(lights[i]!.classList.contains('ui-engine-light--on')).toBe(false)
         expect(readEngineRowValue(panel.element, `M${i + 1} 真空`)).toBe('0%')

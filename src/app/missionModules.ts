@@ -525,11 +525,13 @@ function fieldControl(id: FieldId, config: SimConfig, label: string) {
       if (config.vehicle === 'NEW_GLENN') {
         return numberField(label, config[id], 'range', { ...RANGES[id], min: 45, max: 65 }, value => ({ [id]: value }))
       }
-      return numberField(`${config.vehicle === 'SUPER_HEAVY' ? '5 → 3' : '3 → 1'}${bi(' 台切换速度', ' Engine Step-down Speed')}`,
+      return numberField(`${config.vehicle === 'SUPER_HEAVY' ? '5 → 3' : config.vehicle === 'STARSHIP' ? '3 → 2' : '3 → 1'}${bi(' 台切换速度', ' Engine Step-down Speed')}`,
         config[id], 'range', RANGES[id], value => ({ [id]: value }))
     case 'throttleMin':
     case 'atmosphereDensityScale':
-      return numberField(label, config[id] ?? 1, 'range', RANGES[id], value => ({ [id]: value }),
+      return numberField(label, config[id] ?? 1, 'range',
+        id === 'throttleMin' && config.vehicle === 'STARSHIP' ? { ...RANGES[id], min: vehicleSpec(config.vehicle).engine.throttleMin } : RANGES[id],
+        value => ({ [id]: value }),
         value => `${Math.round((id === 'atmosphereDensityScale' ? value - 1 : value) * 100)}%`)
     default:
       return numberField(label, config[id], 'range', RANGES[id], value => ({ [id]: value }), undefined,

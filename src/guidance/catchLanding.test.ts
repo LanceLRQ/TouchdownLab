@@ -90,6 +90,47 @@ describe('塔臂捕获着陆律（docs/13 §7.5）', () => {
     expect(h).toBeLessThan(650)
   })
 
+  it.each([
+    { h: 210, mass: 135000, x: 0, vx: 0, rollRate: 0 },
+    { h: 250, mass: 145000, x: 0, vx: 0, rollRate: 0 },
+    { h: 250, mass: 135000, x: 30, vx: 0, rollRate: 0 },
+    { h: 250, mass: 135000, x: 0, vx: 10, rollRate: 0 },
+    { h: 250, mass: 135000, x: 0, vx: 0, rollRate: 10 },
+  ])('飞船仅在双机交接时选择推迟制动，快照恢复选择：%o', ({ rollRate, ...entry }) => {
+    const guidance = createCatchBurnGuidance({ ...makeCtx(), config: starshipCatchConfig() },
+      { finalDecel: 5.1, lateralCapture: true })
+    const before = guidance.exportSnapshot()
+    const aligned = derived({ h: 120, vz: -32, mass: 130000 })
+    guidance.compute(STATE, derived({ h: 250, vz: -51, mass: 135000 }))
+    const direct = guidance.exportSnapshot()
+    const braking = guidance.compute(STATE, aligned).aCmd.z
+    guidance.restoreSnapshot(before)
+    guidance.compute({ ...STATE, w: V.create(rollRate * DEG) }, derived({ ...entry, vz: -51 }))
+    expect(guidance.compute(STATE, aligned).aCmd.z).toBeGreaterThan(braking)
+    guidance.restoreSnapshot(direct)
+    expect(guidance.compute(STATE, aligned).aCmd.z).toBe(braking)
+  })
+
+  it('飞船从双机减到单机，速度回升不重启，恢复快照后重现切换', () => {
+    const guidance = createCatchBurnGuidance({ ...makeCtx(), config: starshipCatchConfig() })
+    const count = (vz: number) => guidance.compute(STATE, derived({ h: 30, vz, mass: 130000 })).engineCount
+    expect(count(-32)).toBe(2)
+    const snapshot = guidance.exportSnapshot()
+    expect(count(-7)).toBe(1)
+    expect(count(-10)).toBe(1)
+    guidance.restoreSnapshot(snapshot)
+    expect(count(-10)).toBe(2)
+    expect(count(-7)).toBe(1)
+  })
+
+  it('飞船在捕获面上方已经减速过度时，单机收油恢复下降', () => {
+    const guidance = createCatchBurnGuidance({ ...makeCtx(), config: starshipCatchConfig() },
+      { finalDecel: 2.4, lateralCapture: true })
+    const command = guidance.compute(STATE, derived({ h: .5, vz: -.5, mass: 126000 }))
+    expect(command.engineCount).toBe(1)
+    expect(command.aCmd.z).toBeLessThan(ENV.gravityMagnitude(.5))
+  })
+
   it('超重按 13 → 5 → 3 减机，恢复五机快照后不会因速度反弹升档', () => {
     const guidance = createCatchBurnGuidance(makeCtx())
     expect(guidance.compute(STATE, derived({ h: 1500, vz: -200 })).engineCount).toBe(13)

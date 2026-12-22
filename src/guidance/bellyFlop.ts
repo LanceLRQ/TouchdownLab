@@ -63,7 +63,10 @@ export function createBellyFlop(ctx: GuidanceContext, flipAltitude: () => number
         }
         const prediction = predictor!.predict(state, derived.mass, 0, 0, true,
           { nose: reference!, bank: candidateBank, initialBank: initBank, initialAlpha: initAlpha, slew: 1 * DEG }, targetFlipAlt)
-        const errorVector = V.add(prediction.errorVector, ctx.frames.enuVectorToEci(flipAim(), ctx.targetSite, prediction.t))
+        // 翻转预报生效后，对准侧移结束时的捕获中心，抵消再入预测器的塔外偏置。
+        const aim = flipAim()
+        const offset = Number.isFinite(rawFlipAlt) ? V.create(aim.x, aim.y + ctx.config.catchDivertOffset, 0) : aim
+        const errorVector = V.add(prediction.errorVector, ctx.frames.enuVectorToEci(offset, ctx.targetSite, prediction.t))
         return { ...prediction, errorVector, error: V.length(errorVector) }
       }
       steps = 0; iterations = 0
@@ -90,16 +93,17 @@ export function createBellyFlop(ctx: GuidanceContext, flipAltitude: () => number
           reachable = mag <= 10 * DEG
           const target = bellySteering(u, v, bank, steerSign)
           const unlockThreshold = derived.altitude < 2500 ? 2.5 * DEG : 1.5 * DEG
-          if (bankLocked ? mag > unlockThreshold : mag > .8 * DEG) {
+          if (!Number.isFinite(rawFlipAlt) && (bankLocked ? mag > unlockThreshold : mag > .8 * DEG)) {
             bankLocked = false
             targetAlpha = target.alpha
             targetBank = target.bank
             steerSign = target.sign
           } else {
-            // 贴近瞄准点时 atan2(v,u) 存在奇点；带滞回锁定当前倾侧角、仅沿当前鼻向做线性俯仰微调，
-            // 避免低空 aimOffset 小抖动触发倾侧方波反转而激发滚转-偏航耦合失稳。
-            bankLocked = true
-            targetBank = bank
+            // 翻转侧移随鼻向一起转。按横向误差与侧移半径之比修正倾侧，避免追逐移动瞄准点。
+            // 高空尚无翻转预报时，仍在小误差区锁定倾侧，只微调俯仰。
+            bankLocked = !Number.isFinite(rawFlipAlt)
+            targetBank = bankLocked ? bank
+              : bank + V.dot(zero.errorVector, V.cross(air, actualNose)) / Math.max(100, V.length(flipAim()))
             targetAlpha = Math.PI / 2 - clamp(u * Math.cos(bank) + v * Math.sin(bank), -10 * DEG, 10 * DEG)
           }
         }
@@ -112,7 +116,8 @@ export function createBellyFlop(ctx: GuidanceContext, flipAltitude: () => number
     }
     // 贴近目标角时按比例收柔速率，消除 ±1°/s 方波反转在低空引发的襟翼撞限与滚转-偏航耦合失稳。
     alpha += clamp((targetAlpha - alpha) * .5, -1 * DEG, 1 * DEG) * dt
-    bank += clamp((targetBank - bank) * .25, -1 * DEG, 1 * DEG) * dt
+    const bankRate = (Number.isFinite(flipAltitude()) ? 1.6 : 1) * DEG
+    bank += clamp((targetBank - bank) * .25, -bankRate, bankRate) * dt
     const nose = Q.rotate(Q.fromAxisAngle(air, bank), V.normalize(V.rejectFrom(reference, air)))
     const desired = bellyAttitude(air, nose, alpha)
     // 仅限速控制参数；来流坐标系的转动不能被总姿态slew吃掉，否则攻角会失真。

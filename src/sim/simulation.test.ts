@@ -107,7 +107,7 @@ describe('仿真回退', () => {
     ['F9_RTLS', 154.265, 160],
     ['SH_CATCH', MISSION_MILESTONE_TIMES.SH_CATCH.CATCH - 10.5, MISSION_MILESTONE_TIMES.SH_CATCH.CATCH + 8],
     ['SHIP_CATCH', 846.355, 853],
-    ['SHIP_CATCH', 1054.145, 1061],
+    ['SHIP_CATCH', MISSION_MILESTONE_TIMES.SHIP_CATCH.LANDING_BURN - 2.555, MISSION_MILESTONE_TIMES.SHIP_CATCH.CATCH + 3],
   ] as const)('%s 从 %ss 重新推演至 %ss，物理状态逐位一致', (mission, target, end) => {
     const config = missionConfig(mission)
     const sim = createSimulation(config)

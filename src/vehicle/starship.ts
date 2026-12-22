@@ -18,8 +18,9 @@ export const STARSHIP_SPEC: VehicleSpec = {
   dryMass: 120_000,
   tank: { bottomOffset: 38, lengthRatio: 0.15 },
   // 仅三台海平面 Raptor 参与动力学；RVac 只用于外观和示意图。
-  engine: { ...SUPER_HEAVY_SPEC.engine, count: 3, gimballedCount: 3 },
-  engineCounts: [3, 1],
+  // 第 15 飞三机翻转段的等效节流下限 [仿真估值]，双机和单机制导仍保留 30% 的控制余量。
+  engine: { ...SUPER_HEAVY_SPEC.engine, count: 3, gimballedCount: 3, throttleMin: 0.2 },
+  engineCounts: [3, 2, 1],
   engineUsage: { ascent: 3, flip: 3, boostback: 3, entry: 3, landingLow: 1, landingHigh: 3 },
   // 飞行工况只用内环，热分离时的上面级尾焰使用全部六个挂点。
   firingNozzles: count => SHIP_NOZZLES.slice(0, Math.max(0, count)),
@@ -63,7 +64,7 @@ export function starshipCatchConfig(): SimConfig {
     payloadMass: STARSHIP_SPEC.payloadMass,
     gravityTurnTrigger: PHASE_TRIGGERS.gravityTurnTrigger,
     catchDivertOffset: 25,
-    catchSwitchSpeed: 60,
+    catchSwitchSpeed: 52,
     gains: superHeavyGains(),
     timeScale: 1.0,
     // 真实开环 6DoF 预解：目标为 Mach3/30km 交接点地面投影，非最终捕获点。

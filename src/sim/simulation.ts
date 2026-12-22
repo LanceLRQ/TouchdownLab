@@ -603,7 +603,7 @@ export function createSimulation(config: SimConfig, options: { openEntry?: boole
     stateMachine = createStateMachine(cfg, {
       shouldIgniteLanding,
       shouldTriggerLandingFlip: () => derived.altitude <= (guidance.flipAltitude?.() ?? 1000),
-      landingFlipComplete: () => command.engineCount === 1,
+      landingFlipComplete: () => command.engineCount === 2 || command.engineCount === 1,
       mecoPropellantBudget,
       shouldEndSuborbitalAscent: () => shouldEndSuborbitalAscent(derived, ctx),
       // 超重不打再入点火，状态机走自己的动压判据，不注入

@@ -1,17 +1,16 @@
-/** 飞船真实三台机五次翻转；三自由度点火高度预报与单台捕获闭环。 */
+/** 飞船真实三台机五次翻转；三自由度点火高度预报与双机、单机捕获闭环。 */
 import type { DerivedState, GuidanceCommand, Quat, Vec3, VehicleState } from '@/types'
 import { DEG, Q, V, clamp } from '@/core/math'
 import { EARTH, G0, TIMING } from '@/core/constants'
 import { engineThrust, vehicleSpec, type VehicleSpec } from '@/vehicle/spec'
 import { prepareStarshipFlapNormals, starshipAeroForceBodyPrecomputed } from '@/vehicle/aeroModel'
 import { createEngineState, updateEngine } from '@/vehicle/engine'
-import { createCatchBurnGuidance } from './catchLanding'
+import { createCatchBurnGuidance, shipFlipThrottle, SHIP_FINAL_DECEL, SHIP_FINAL_SPEED, SHIP_SINGLE_SPEED } from './catchLanding'
 import { PREDICTION_TIME_EPSILON } from './entryPredictor'
 import type { GuidanceContext } from './predictor'
 
-export const FLIP_DURATION = 5
-const SINGLE_DECEL = 2
-const LATERAL_VELOCITY_GAIN = .3
+export const FLIP_DURATION = 5.8
+const SHIP_DECEL = 5.1
 
 function flipRotation(q0: Quat, up: Vec3) {
   const delta = Q.fromVectors(Q.rotate(q0, { x: 1, y: 0, z: 0 }), up)
@@ -37,7 +36,7 @@ function flipProfile(q0: Quat, axis: Vec3, angle: number, elapsed: number, durat
     omegaEci: V.scale(axis, angle * df), alphaEci: V.scale(axis, angle * ddf) }
 }
 
-export function canSwitchToSingle(elapsed: number, duration: number, error: number, verticalSpeed: number, switchSpeed: number) {
+export function canSwitchToTwo(elapsed: number, duration: number, error: number, verticalSpeed: number, switchSpeed: number) {
   return elapsed >= duration && error < 5 * DEG && verticalSpeed <= 0 && -verticalSpeed < switchSpeed
 }
 
@@ -60,7 +59,7 @@ function rotateInto(w: number, x: number, y: number, z: number, v: Vec3, out: Ve
 }
 
 /**
- * ECI RK2预报翻转与单台刹车；点火使用真实作动器，积分步不能跨越切台事件。
+ * ECI RK2预报翻转与三级减机；点火使用真实作动器，积分步不能跨越切台事件。
  * 以预测下降率1m/s时的高度相对捕获面作竖直残差；尚不保证横向捕获可达。
  */
 export function createFlipAltitudeSolver(ctx: GuidanceContext, solveDuration = false) {
@@ -113,24 +112,33 @@ export function createFlipAltitudeSolver(ctx: GuidanceContext, solveDuration = f
     const initialR = { x: rx, y: ry, z: rz }, initialUp = localUp(r)
     const inertMass = curDerived.mass - curState.mProp, omega = EARTH.rotationRate
     let h = altitude, descent = -((vx + omega * ry) * initialUp.x + (vy - omega * rx) * initialUp.y + vz * initialUp.z)
-    let engine = createEngineState(), switchedAt = Infinity
+    let engine = createEngineState(), engines = 3, switchedAt = Infinity
     for (let t = 0; t < 120;) {
       if (mass <= inertMass) return NaN
       const flipping = t < curDuration
-      // 预报姿态在翻转末端竖直，姿态误差为零；速度条件满足后锁存单台。
-      if (switchedAt === Infinity && canSwitchToSingle(t, curDuration, 0, -descent, ctx.config.catchSwitchSpeed)) switchedAt = t
-      const single = t >= switchedAt
+      // 预报姿态在翻转末端竖直。两次减机都要重新积分节流滞后。
+      if (engines === 3 && canSwitchToTwo(t, curDuration, 0, -descent, ctx.config.catchSwitchSpeed)) {
+        engines = 2
+        switchedAt = t
+      }
+      if (engines === 2 && descent < SHIP_SINGLE_SPEED) {
+        engines = 1
+        switchedAt = t
+      }
       const atmosphere = ctx.env.atmosphere(Math.max(0, h))
       const perEngine = engineThrust(spec, atmosphere.pressure, ctx.config.thrustScale)
-      const targetThrottle = single ? clamp(mass * (ctx.env.gravityMagnitude(h) + SINGLE_DECEL) / perEngine, ctx.config.throttleMin, 1) : ctx.config.throttleMin
-      const smoothSingle = single && t >= switchedAt + 1 && Math.abs(engine.throttleActual - targetThrottle) <= 1e-3
+      const decel = descent > SHIP_FINAL_SPEED ? SHIP_DECEL : SHIP_FINAL_DECEL
+      const targetThrottle = engines === 3 ? shipFlipThrottle(ctx)
+        : clamp(mass * (ctx.env.gravityMagnitude(h) + decel) / (perEngine * engines), ctx.config.throttleMin, 1)
+      const settled = t >= switchedAt + 1 && Math.abs(engine.throttleActual - targetThrottle) <= 1e-3
       let dt = engine.throttleActual < ctx.config.throttleMin ? TIMING.physicsDt
         : flipping ? .5
-        : smoothSingle && descent > 4 ? 1 : .25
+        : settled && descent > 4 ? 1 : .25
       if (flipping) dt = Math.min(dt, curDuration - t)
-      else if (!single) dt = descent > ctx.config.catchSwitchSpeed + .5 ? .05 : TIMING.physicsDt
+      else if (engines === 3) dt = descent > ctx.config.catchSwitchSpeed + .5 ? .05 : TIMING.physicsDt
+      else if (engines === 2 && descent < SHIP_SINGLE_SPEED + 4) dt = descent > SHIP_SINGLE_SPEED + .5 ? .05 : TIMING.physicsDt
       else if (t < switchedAt + 1 && Math.abs(engine.throttleActual - targetThrottle) > 1e-3) dt = Math.min(dt, .02)
-      engine = updateEngine(engine, { engineCount: single ? 1 : 3,
+      engine = updateEngine(engine, { engineCount: engines,
         throttle: targetThrottle,
         gimbalPitch: 0, gimbalYaw: 0 }, dt, spec, ctx.config.throttleMin)
       v.x = vx; v.y = vy; v.z = vz
@@ -145,7 +153,8 @@ export function createFlipAltitudeSolver(ctx: GuidanceContext, solveDuration = f
       const midH = altitudeOf(r), midAir = ctx.env.atmosphere(Math.max(0, midH))
       const midPerEngine = engineThrust(spec, midAir.pressure, ctx.config.thrustScale)
       const midMass = mass - flow * half
-      const midThrottle = smoothSingle ? clamp(midMass * (ctx.env.gravityMagnitude(midH) + SINGLE_DECEL) / midPerEngine, ctx.config.throttleMin, 1) : throttle
+      const midThrottle = settled
+        ? clamp(midMass * (ctx.env.gravityMagnitude(midH) + decel) / (midPerEngine * engines), ctx.config.throttleMin, 1) : throttle
       const midFlow = evaluate(t + half, midMass, count, midThrottle, midH, midAir, midPerEngine)
       if (midFlow * dt > mass - inertMass) return NaN
       rx += mx * dt; ry += my * dt; rz += mz * dt
@@ -155,14 +164,17 @@ export function createFlipAltitudeSolver(ctx: GuidanceContext, solveDuration = f
       const groundX = vx + omega * ry, groundY = vy - omega * rx
       const nextDescent = -(groundX * nextUp.x + groundY * nextUp.y + vz * nextUp.z)
       if (flipping && t + dt >= curDuration) {
-        // 在地固系累计翻转侧移，再按横速环的衰减时间估计制动位移；这是瞄准前馈，非捕获可达证明。
+        // 翻正后立即横向制动，重载时按干重比延长侧移预留时间。
         const transported = Q.rotate(Q.fromAxisAngle(V.create(0, 0, 1), EARTH.rotationRate * curDuration), initialR)
         const groundVelocity = { x: groundX, y: groundY, z: vz }
+        const brakeTime = 2.4 * Math.max(1, ctx.config.dryMass / spec.dryMass)
         const displacement = frames.eciVectorToEnu(V.add(V.sub(r, transported),
-          V.scale(groundVelocity, 1 / LATERAL_VELOCITY_GAIN)), ctx.targetSite, curState.t + curDuration)
+          V.scale(groundVelocity, brakeTime)), ctx.targetSite, curState.t + curDuration)
         aimOffset = V.create(-displacement.x, -displacement.y, 0)
       }
       if (t + dt >= curDuration && nextDescent <= 1) {
+        // 翻转结束已在爬升时，三机无法满足减机条件，不能把回升段当作到达捕获面。
+        if (engines === 3 && nextDescent < 0) return NaN
         const f = clamp((descent - 1) / (descent - nextDescent), 0, 1)
         return h + f * (nextH - h) - curTargetAlt
       }
@@ -210,12 +222,10 @@ export function createLandingFlip(ctx: GuidanceContext) {
   // 首次成功求解前高度保持 NaN，避免无有效解（如推进剂不足）时伪造点火高度触发翻转。
   let prediction = { altitude: NaN, duration: FLIP_DURATION, residual: NaN, aimOffset: V.zero(), iterations: 0, elapsedMs: 0 }
   let nextSolve = -Infinity, started = NaN
-  let flip: { q0: Quat; up: Vec3; axis: Vec3; angle: number; qEnd: Quat } | undefined
-  const catchBurn = createCatchBurnGuidance(ctx, { finalDecel: SINGLE_DECEL, lowMaxTilt: 30 * DEG,
+  let flip: { q0: Quat; up: Vec3; axis: Vec3; angle: number; qEnd: Quat; upright: boolean } | undefined
+  const catchBurn = createCatchBurnGuidance(ctx, { finalDecel: SHIP_DECEL, lowMaxTilt: 30 * DEG,
     // 尾部TVC先产生反向侧力，横向外环须慢于姿态环，避免末段小误差振荡。
-    lateralPositionGain: .3, lateralVelocityGain: LATERAL_VELOCITY_GAIN, lateralCapture: true,
-    allowLowStage: (s, d) => canSwitchToSingle(s.t - started, prediction.duration,
-      Q.angle(Q.error(s.q, flip!.qEnd)), d.verticalSpeed, ctx.config.catchSwitchSpeed) })
+    lateralPositionGain: .3, lateralVelocityGain: .3, lateralCapture: true })
   function updateAltitude(state: VehicleState, derived: DerivedState, defer = false) {
     if (!defer && derived.altitude < 6000 && state.t + PREDICTION_TIME_EPSILON >= nextSolve) {
       let queryState = state
@@ -243,17 +253,19 @@ export function createLandingFlip(ctx: GuidanceContext) {
   function compute(state: VehicleState, derived: DerivedState): GuidanceCommand {
     if (!flip) {
       const q0 = state.q, up = ctx.frames.localUp!(state.r), { axis, angle } = flipRotation(q0, up)
-      flip = { q0, up, axis, angle, qEnd: flipAttitude(q0, axis, angle, 1) }
+      flip = { q0, up, axis, angle, qEnd: flipAttitude(q0, axis, angle, 1), upright: false }
       started = state.t
     }
     const elapsed = state.t - started
-    if (elapsed < prediction.duration) {
+    // 确认翻正后允许三机侧倾纠偏。后续减机由下降率决定，纠偏不会重新触发翻转。
+    if (!flip.upright && elapsed >= prediction.duration && Q.angle(Q.error(state.q, flip.qEnd)) < 5 * DEG) flip.upright = true
+    if (!flip.upright) {
       const profile = flipProfile(flip.q0, flip.axis, flip.angle, elapsed, prediction.duration)
       return { phase: state.phase, qCmd: profile.q, omegaCmdEci: profile.omegaEci,
-        alphaCmdEci: profile.alphaEci, aCmd: V.zero(), engineCount: 3, throttle: ctx.config.throttleMin,
-        debug: { tGo: prediction.duration - elapsed, zem: NaN, zev: NaN,
+        alphaCmdEci: profile.alphaEci, aCmd: V.zero(), engineCount: 3, throttle: shipFlipThrottle(ctx),
+        debug: { tGo: Math.max(0, prediction.duration - elapsed), zem: NaN, zev: NaN,
           ignitionAltitude: prediction.altitude, ignitionMargin: NaN, impactPointError: NaN,
-          saturated: [], iterations: prediction.iterations, flipPrediction: prediction, reason: '三台海平面发动机五次翻转',
+          saturated: [], iterations: prediction.iterations, flipPrediction: prediction, reason: '三台海平面发动机点火翻转',
           reasonEn: 'Quintic flip with three sea-level engines' } }
     }
     const cmd = catchBurn.compute(state, derived, flip)

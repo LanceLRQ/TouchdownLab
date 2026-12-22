@@ -82,7 +82,7 @@ describe('AlarmClock', () => {
     ['F9_RTLS', 150.31, '返场点火'],
     ['F9_ASDS', 432.55, '再入点火'],
     ['SH_CATCH', 137.87, '热分离'],
-    ['SHIP_CATCH', 1051.61, '着陆翻转'],
+    ['SHIP_CATCH', 1046.575, '着陆翻转'],
   ] as const)('%s 装入对应任务的标称节点', (mission: MissionId, timeS, label) => {
     const clock = new AlarmClock()
     const previous = clock.addAlarm(1, '上一个任务')

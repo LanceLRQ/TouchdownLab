@@ -43,11 +43,11 @@ describe('飞船规格与 EI', () => {
     expect(STARSHIP_SPEC.tank.bottomOffset).toBe(38)
     expect(STARSHIP_SPEC.engine.count).toBe(3)
     expect(STARSHIP_SPEC.engineLayout.reduce((n, ring) => n + ring.count, 0)).toBe(6)
-    expect([0, 1, 3].every(n => isValidEngineCount(STARSHIP_SPEC, n))).toBe(true)
-    expect(isValidEngineCount(STARSHIP_SPEC, 2)).toBe(false)
+    expect([0, 1, 2, 3].every(n => isValidEngineCount(STARSHIP_SPEC, n))).toBe(true)
+    expect(isValidEngineCount(STARSHIP_SPEC, 4)).toBe(false)
     for (const count of Object.values(STARSHIP_SPEC.engineUsage)) expect(isValidEngineCount(STARSHIP_SPEC, count)).toBe(true)
   })
-  it.each([[3, 2.34], [2, 1.56], [1, 0.78]])('§3.6 %i 台最小推重比', (engineCount, twr) => {
+  it.each([[3, 1.17], [2, 0.78], [1, 0.39]])('飞船 20% 节流下的 %i 台最小推重比', (engineCount, twr) => {
     expect(minLandingTWR(STARSHIP_SPEC, { residualPropellant: 8_000, engineCount })).toBeCloseTo(twr, 2)
   })
   it('EI 的位置、惯性速度、航迹角与迎风面姿态', () => {
@@ -79,7 +79,7 @@ describe('飞船规格与 EI', () => {
     expect(missionOf(missionConfig('SHIP_CATCH'))).toBe('SHIP_CATCH')
     expect(renderSetupFor(starshipCatchConfig())).toEqual({ vehicle: 'STARSHIP', site: 'STARBASE' })
   })
-  it('默认EI由飞船制导接入真实三台翻转和单台着陆，不进入猎鹰任务', () => {
+  it('默认 EI 三台翻转后切双机进入着陆段，不进入猎鹰任务', () => {
     const sim = createSimulation(starshipCatchConfig())
     let sawThree = false
     while (sim.stopReason === null && sim.state.t < 1500 && sim.state.phase !== 'LANDING_BURN') {
@@ -88,7 +88,7 @@ describe('飞船规格与 EI', () => {
     }
     expect(sawThree).toBe(true)
     expect(sim.state.phase).toBe('LANDING_BURN')
-    expect(sim.command.engineCount).toBe(1)
+    expect(sim.command.engineCount).toBe(2)
     expect(sim.state.mProp).toBeLessThan(20_000)
     expect(sim.state.mProp).toBeGreaterThan(0)
     expect(sim.telemetry.events().some(e => ['LIFTOFF', 'BOOSTBACK', 'ENTRY_BURN', 'LEG_DEPLOY'].includes(e.phase))).toBe(false)

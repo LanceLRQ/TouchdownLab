@@ -34,8 +34,24 @@ import { attitudeFromEnuThrustDirection, type GuidanceContext } from './predicto
 export const CATCH_FINAL_DECEL = 3.15
 /** V3 五机修正段的入口下沉速度 (m/s)，与点火反解共用。 */
 export const CATCH_MIDDLE_SPEED = 155
+/** 飞船双机减至单机的下沉速度 (m/s) [估算]，为最后几秒的节流响应留余量。 */
+export const SHIP_SINGLE_SPEED = 8
 /** 到达捕获面时的目标下沉速度 (m/s)：软捕获上限 2 m/s 的一半 */
 export const CATCH_ARRIVAL_SPEED = 1
+// 飞船在捕获面上方最后 16 m 放缓制动，留出合臂和单机节流响应时间。
+const SHIP_FINAL_HEIGHT = 16
+export const SHIP_FINAL_DECEL = 2.8
+export const SHIP_FINAL_SPEED = Math.sqrt(CATCH_ARRIVAL_SPEED ** 2 + 2 * SHIP_FINAL_DECEL * SHIP_FINAL_HEIGHT)
+// 双机交接已接近塔轴时，可推迟主要制动。最后 20 m 放缓减速，给合臂留足 3 s。
+const SHIP_DIRECT_DECEL = 11
+const SHIP_DIRECT_FINAL_HEIGHT = 20
+const SHIP_DIRECT_FINAL_DECEL = 3.8
+
+/** 重载时按干重增加翻转推力，维持三机姿态控制能力。 */
+export function shipFlipThrottle(ctx: GuidanceContext) {
+  const spec = vehicleSpec(ctx.config.vehicle)
+  return Math.max(ctx.config.throttleMin, spec.engine.throttleMin * ctx.config.dryMass / spec.dryMass)
+}
 /** 低档段参考减速度比节流下限减速度至少高出的量 (m/s²)：留给竖速反馈的调节余量 */
 const FLOOR_DECEL_MARGIN = 0.5
 /** 低档段竖速误差到减速度的反馈增益 (1/s) [近似] */
@@ -130,6 +146,7 @@ const NORTH = V.create(0, 1)
 
 interface CatchBurnSnapshot {
   middleStage: boolean
+  directApproach: boolean
   lowStage: boolean
   coasting: boolean
   avoidSide: number
@@ -143,7 +160,6 @@ export interface CatchBurnGuidance {
 }
 
 export interface CatchBurnOptions {
-  allowLowStage?: (state: VehicleState, derived: DerivedState) => boolean
   finalDecel?: number
   lowMaxTilt?: number
   lateralPositionGain?: number
@@ -166,6 +182,7 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
   /** 减机后锁存，速度波动不触发重复点火。 */
   let lowStage = false
   let middleStage = false
+  let directApproach = false
   /** 低档段熄火滑行中（见 COAST_ENTER_CLEARANCE） */
   let coasting = false
   /** 单台捕获避塔选侧锁存（±1），单次避让期间保持同侧避免跨越中线跳变 */
@@ -202,38 +219,66 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
     const lateralSettled =
       Math.hypot(r.x - divertAim.x, r.y - divertAim.y) <= TAKEOVER_MAX_LATERAL_ERROR &&
       Math.hypot(v.x, v.y) <= TAKEOVER_MAX_LATERAL_SPEED
-    if (
+    const ship = spec.id === 'STARSHIP'
+    if (ship) {
+      // 翻转制导确认姿态和下降率后交接。减机锁存随制导快照一起回退。
+      if (!middleStage && descent >= 0 && descent < switchSpeed) {
+        middleStage = true
+        // 交接时预留收翼高度，单机净减速度至少为进臂所需的两倍，给重载留出节流余量。
+        directApproach = h >= 225 && perEngineThrust / mass - g >= 2 * SHIP_DIRECT_FINAL_DECEL &&
+          Math.hypot(r.x, r.y) <= 25 &&
+          Math.hypot(v.x, v.y) <= 9 && Math.abs(state.w.x) < 9 * DEG
+      }
+      if (middleStage && descent < SHIP_SINGLE_SPEED) lowStage = true
+    } else if (
       !lowStage &&
-      (options.allowLowStage?.(state, derived) ?? true) &&
       (descent <= switchSpeed || (lateralSettled && lowStageCanTakeOver(h, descent, mass, perEngineThrust, g)))
     ) {
       lowStage = true
     }
     if (spec.id === 'SUPER_HEAVY' && !lowStage && descent <= CATCH_MIDDLE_SPEED) middleStage = true
-    const engineCount = lowStage ? lowCount : middleStage ? 5 : highCount
+    const engineCount = lowStage ? lowCount : middleStage ? (ship ? 2 : 5) : highCount
+    const approach = ship ? middleStage : lowStage
     const maxAccel = (engineCount * perEngineThrust) / mass
 
     // ---- 竖直：要的向上加速度 ----
     let accelUp: number
     let profileNote: readonly [zh: string, en: string]
-    if (lowStage) {
+    if (ship && !middleStage) {
+      accelUp = maxAccel * shipFlipThrottle(ctx)
+      profileNote = ['三机横向制动', 'Lateral braking on three engines']
+    } else if (approach) {
       // 参考减速度不能低于节流下限本身给出的减速度：轻箭体烧到末段时 3 台节流下限推重比
       // 升到 1.3 以上，按固定 3 m/s² 的剖面会被最低推力刹停在捕获面上方
-      const floorDecel = maxAccel * ctx.config.throttleMin - g
-      const decelRef = Math.max(finalDecel, floorDecel + FLOOR_DECEL_MARGIN)
-      let vRef = Math.sqrt(CATCH_ARRIVAL_SPEED ** 2 + 2 * decelRef * Math.max(h, 0))
+      // 飞船双机与单机共用末段速度曲线，按最终持续工作的台数判断能否悬停。
+      const floorDecel = lowCount * perEngineThrust / mass * ctx.config.throttleMin - g
+      const softApproach = ship && (lowStage || h < SHIP_FINAL_HEIGHT)
+      let decelRef = Math.max(softApproach ? SHIP_FINAL_DECEL : finalDecel, floorDecel + FLOOR_DECEL_MARGIN)
+      let directDescent = false
+      let vRef = ship && !softApproach
+        ? Math.sqrt(SHIP_FINAL_SPEED ** 2 + 2 * decelRef * (h - SHIP_FINAL_HEIGHT))
+        : Math.sqrt(CATCH_ARRIVAL_SPEED ** 2 + 2 * decelRef * Math.max(h, 0))
       if (options.lateralCapture) {
         // 用实测趋近速率预报到达时的横向余差，允许收敛与下降同时完成。
         const distance = Math.hypot(r.x, r.y), speed = Math.hypot(v.x, v.y)
         const rate = Math.min(options.lateralPositionGain ?? LATERAL_POSITION_GAIN,
           Math.max(0, -(r.x * v.x + r.y * v.y) / Math.max(distance ** 2, 1e-6)))
-        const arrivalTime = (vRef - CATCH_ARRIVAL_SPEED) / decelRef
+        const endRate = Math.min(vRef, SHIP_FINAL_SPEED)
+        const arrivalTime = (vRef - endRate) / decelRef + (endRate - CATCH_ARRIVAL_SPEED) / SHIP_FINAL_DECEL
         const remaining = Math.exp(-rate * arrivalTime)
-        if (distance * remaining > 1 || speed * remaining > .3) {
+        if (distance * remaining > 1.5 || speed * remaining > .6) {
           // 贴近捕获中心且横速极小时不再把参考下降率压到 0，避免轻干重单台下限推力被顶起反弹；
           // 尚在塔外（distance > 10m）且高度已低于夹臂净空时允许爬升回净空以上（同时提供充足竖直推力与侧向倾角权能），避免低空扫臂/撞塔。
           const holdFloor = distance < 2.5 && speed < 1 ? CATCH_ARRIVAL_SPEED : distance > 10 ? -4 : 0
           vRef = Math.min(vRef, Math.max(holdFloor, (h - ((spec.catchPinHeight ?? 0) + spec.diameter / 2)) * .3))
+        } else if (directApproach && (!lowStage || h < SHIP_DIRECT_FINAL_HEIGHT)) {
+          // 横向仍可收敛时，按剩余制动距离连续拼接双机和进臂段。高空已切单机则保留缓降。
+          directDescent = true
+          const room = h - SHIP_DIRECT_FINAL_HEIGHT
+          decelRef = room < 0 ? SHIP_DIRECT_FINAL_DECEL : SHIP_DIRECT_DECEL
+          vRef = Math.sqrt(CATCH_ARRIVAL_SPEED ** 2 +
+            2 * SHIP_DIRECT_FINAL_DECEL * clamp(h, 0, SHIP_DIRECT_FINAL_HEIGHT) +
+            2 * SHIP_DIRECT_DECEL * Math.max(room, 0))
         }
       }
       // 节流下限也会把箭体刹停在捕获面上方远处时熄火滑行，下降率追上参考剖面再点火。
@@ -254,11 +299,15 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
           ],
         )
       }
-      accelUp = g + decelRef + VERTICAL_RATE_GAIN * (descent - vRef)
+      // 慢于剖面时按实际下降率缩小制动前馈。进臂时加强单机反馈，补偿减机后的节流滞后。
+      const feedForward = ship && (lowStage || directDescent) && vRef >= CATCH_ARRIVAL_SPEED
+        ? decelRef * clamp(descent / vRef, 0, 1) : decelRef
+      const rateGain = directDescent && lowStage ? 1.7 : VERTICAL_RATE_GAIN
+      accelUp = g + feedForward + rateGain * (descent - vRef)
       const rate = descent.toFixed(1)
       const reference = vRef.toFixed(1)
-      profileNote = [`低档 ${lowCount} 台缓降，下降率 ${rate} / 参考 ${reference} m/s`,
-        `Low-thrust descent on ${lowCount} engines, descent rate ${rate} / reference ${reference} m/s`]
+      profileNote = [`低档 ${engineCount} 台缓降，下降率 ${rate} / 参考 ${reference} m/s`,
+        `Low-thrust descent on ${engineCount} engines, descent rate ${rate} / reference ${reference} m/s`]
     } else {
       const room = h - switchHeight
       const decel = room > 1 ? (descent ** 2 - switchSpeed ** 2) / (2 * room) : Number.POSITIVE_INFINITY
@@ -271,7 +320,7 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
     // 不能用"匀减速到零"的 2h/v：低档段又慢又长，那样会把剩余时间低估好几倍
     const lowStageTime = (Math.min(descent, switchSpeed) - CATCH_ARRIVAL_SPEED) / finalDecel
     const highStageTime =
-      !lowStage && descent > switchSpeed ? (2 * Math.max(h - switchHeight, 0)) / (descent + switchSpeed) : 0
+      !approach && descent > switchSpeed ? (2 * Math.max(h - switchHeight, 0)) / (descent + switchSpeed) : 0
     const timeToPlane = Math.max(lowStageTime, 0) + highStageTime
     const divertWeight = clamp((timeToPlane - DIVERT_TIME - divertLead) / DIVERT_BLEND_TIME, 0, 1)
     let target = V.scale(divertAim, divertWeight)
@@ -279,7 +328,7 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
     // 若箭体在塔北侧横穿且到达 x=0 前来不及压到塔南侧，则优先向北外推至 y=towerCenterY+32（箭顶背离塔墙）越过塔顶再绕回；
     // 否则远距斜向来流压向塔南外侧 (0, -35)，近距正北来流按预测侧向 bx 锁存外缘 (avoidSide*44, -25) 避让。
     let avoidingTower = false
-    if (options.lateralCapture && lowStage && h < 220) {
+    if (options.lateralCapture && approach && h < 220) {
       const bx = r.x + v.x * 2.5, by = r.y + v.y * 2.5
       const ballisticThreat = by > 6 && Math.hypot(bx, by - towerCenterY) < 34
       const dx = target.x - r.x, dy = target.y - r.y, len2 = dx * dx + dy * dy
@@ -309,19 +358,19 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
 
     // 竖直优先：先把竖直分量钳进 [节流下限, 满推]，横向只拿倾角锥与剩余推力里的那一份。
     // 单台捕获飞船在高空或避塔且竖直刹车余量充足时，保留 15° 最小侧向推力锥，避免满推吃光横向权能。
-    const minAccel = maxAccel * ctx.config.throttleMin
+    const minAccel = maxAccel * (ship && middleStage ? Math.max(ctx.config.throttleMin, .3) : ctx.config.throttleMin)
     const canReserveLateral = descent <= 0 || (h > 1 && (descent ** 2) / (2 * h) < maxAccel * Math.cos(15 * DEG) - g)
-    const lateralReserveCap = options.lateralCapture && lowStage && canReserveLateral &&
+    const lateralReserveCap = options.lateralCapture && approach && canReserveLateral &&
       ((h > 100 && Math.hypot(r.x + v.x * 2, r.y + v.y * 2) > 15) || (avoidingTower && descent < 4))
       ? maxAccel * Math.cos(15 * DEG)
       : maxAccel
     const vertical = clamp(accelUp, minAccel, lateralReserveCap)
     if (accelUp > maxAccel) saturated.push('throttle_max')
-    const maxTilt = lowStage || middleStage ? lowMaxTilt : HIGH_STAGE_MAX_TILT
+    const maxTilt = ship || lowStage || middleStage ? lowMaxTilt : HIGH_STAGE_MAX_TILT
     const lateralCap = Math.min(vertical * Math.tan(maxTilt), Math.sqrt(Math.max(0, maxAccel ** 2 - vertical ** 2)))
     const lowStageBrake = Math.tan(lowMaxTilt) * (g + finalDecel)
     // 补偿真实姿态翻转与TVC作动的侧向制动延迟；旧助推器保持原位置误差。
-    const lookahead = options.lateralCapture ? 2 : 0
+    const lookahead = options.lateralCapture ? (directApproach ? 1.3 : 2) : 0
     let lateral = lateralCommand(V.create(r.x - target.x + v.x * lookahead, r.y - target.y + v.y * lookahead, 0), V.create(v.x, v.y, 0), lowStageBrake, lowStage || middleStage, options.lateralPositionGain, options.lateralVelocityGain)
     if (spec.id === 'SUPER_HEAVY' && lowStage) {
       // 近竖直时，装订侧风对细长箭身的法向力和展开栅格翼的阻力会持续推偏双销。
@@ -331,7 +380,7 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
       const drift = derived.airDensity * Math.abs(v.z) * area / mass
       lateral = V.sub(lateral, V.create(wind.x * drift, wind.y * drift, 0))
     }
-    if (lowStage && timeToPlane < UPRIGHT_TIME &&
+    if (approach && timeToPlane < UPRIGHT_TIME &&
       (!options.lateralCapture || (h < 5 && Math.hypot(r.x, r.y) < 1 && Math.hypot(v.x, v.y) < .3))) lateral = V.zero()
     if (V.length(lateral) > lateralCap) saturated.push('lateral_authority')
     lateral = V.clampMagnitude(lateral, lateralCap)
@@ -393,13 +442,12 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
   function compute(state: VehicleState, derived: DerivedState, flip?: { up: Vec3; qEnd: Quat }): GuidanceCommand {
     const cmd = computeBurn(state, derived)
     const nose = Q.rotate(cmd.qCmd, NOSE)
-    if (flip && (state.phase === 'LANDING_FLIP' || (!rollAlignment &&
-      (Math.hypot(derived.enuPosition.x, derived.enuPosition.y) > 25 ||
-        Math.hypot(derived.enuVelocity.x, derived.enuVelocity.y) > 8)))) {
-      // 飞船绕塔期间沿用翻转终姿态，优先把横向位置与速度收进末段走廊。
+    if (flip && !rollAlignment && (Math.hypot(derived.enuPosition.x, derived.enuPosition.y) > 150 ||
+      Math.hypot(derived.enuVelocity.x, derived.enuVelocity.y) > 32)) {
+      // 远距先沿用翻转终姿态。进入 150 m 范围后，三机即可开始滚转对销。
       return { ...cmd, qCmd: Q.multiply(Q.fromVectors(flip.up, nose), flip.qEnd) }
     }
-    if (state.phase !== 'LANDING_BURN') return cmd
+    if (state.phase !== 'LANDING_BURN' && !flip) return cmd
 
     const north = ctx.frames.enuVectorToEci(NORTH, ctx.targetSite, state.t)
     const targetBelly = V.normalize(V.rejectFrom(north, nose))
@@ -412,17 +460,17 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
       rollAlignment = { start: state.t, sign, offset: sign === 1 ? angle : angle - Math.sign(angle) * Math.PI }
     }
     const { start, sign, offset } = rollAlignment
-    const remaining = 1 - smoothstep(0, ROLL_ALIGNMENT_TIME_S, state.t - start)
+    const remaining = 1 - smoothstep(0, spec.id === 'STARSHIP' ? 5 : ROLL_ALIGNMENT_TIME_S, state.t - start)
     const roll = (sign === 1 ? 0 : Math.PI) + offset * remaining - rollFromNorth(Q.rotate(cmd.qCmd, BELLY))
     return { ...cmd, qCmd: Q.multiply(Q.fromAxisAngle(nose, roll), cmd.qCmd) }
   }
 
-  const exportSnapshot = () => ({ middleStage, lowStage, coasting, avoidSide, rollAlignment })
+  const exportSnapshot = () => ({ middleStage, directApproach, lowStage, coasting, avoidSide, rollAlignment })
   return {
     compute,
     exportSnapshot,
     restoreSnapshot(snap: CatchBurnSnapshot) {
-      ;({ middleStage, lowStage, coasting, avoidSide, rollAlignment } = snap)
+      ;({ middleStage, directApproach, lowStage, coasting, avoidSide, rollAlignment } = snap)
     },
   }
 }

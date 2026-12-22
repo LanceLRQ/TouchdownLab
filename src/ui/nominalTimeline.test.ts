@@ -65,7 +65,7 @@ describe('mergeTimeline', () => {
   it('飞船使用真实默认 EI 标称阶段与捕获时间，真实事件可覆盖', () => {
     const nodes = mergeTimeline([], 'TOWER_CATCH', 'STARSHIP')
     expect(nodes.map(n => n.phase)).toEqual(['HYPERSONIC_ENTRY', 'BELLY_FLOP', 'LANDING_FLIP', 'LANDING_BURN', 'CATCH'])
-    expect(nodes.map(n => n.t)).toEqual([0, 847.59, 1051.61, 1056.7, 1086.82])
+    expect(nodes.map(n => n.t)).toEqual([0, 847.59, 1046.575, 1056.3, 1065.645])
     const actual = mergeTimeline([{ t: 1100, phase: 'CATCH', label: 'caught', snapshot: snapshot() }], 'TOWER_CATCH', 'STARSHIP')
     expect(actual.at(-1)).toMatchObject({ t: 1100, actual: true })
   })

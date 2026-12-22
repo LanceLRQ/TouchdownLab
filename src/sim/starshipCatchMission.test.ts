@@ -12,7 +12,8 @@ for (const dryMass of [120000, 100000, 150000]) {
     const sim = createSimulation({ ...starshipCatchConfig(), dryMass })
     const stages: unknown[] = [], switches: unknown[] = [], cycles: number[] = [], iterations: number[] = []
     let previousPhase = '', previousCount = 0, flipStart = NaN, ended = false, prediction: unknown
-    let profileStart = NaN, duration = 5
+    let profileStart = NaN, duration = 5, ignitionAltitude = NaN
+    const firing: number[] = [], firingTimes: number[] = []
     let maxPinHeightError = 0
     let catchAttitude: { step: number; roll: number; flaps?: readonly number[] } | undefined
     let flipQ: typeof sim.state.q | undefined, flipUp: typeof sim.state.r | undefined, nextSample = Infinity
@@ -28,6 +29,11 @@ for (const dryMass of [120000, 100000, 150000]) {
     while (!sim.stopReason && sim.state.t < 2400) {
       const prev = sim.state, frame = sim.derived.targetEnuFrame!
       sim.step()
+      const active = sim.actuator.enginesFiring
+      if (active !== (firing.at(-1) ?? 0)) {
+        firing.push(active)
+        firingTimes.push(sim.state.t)
+      }
       if (sim.state.phase === 'CATCH') {
         if (prev.phase !== 'CATCH') {
           const north = V.normalize(V.rejectFrom(V.create(0, 1), frame.nose))
@@ -48,6 +54,7 @@ for (const dryMass of [120000, 100000, 150000]) {
       }
       if (sim.command.engineCount !== previousCount) {
         if (sim.command.engineCount === 3 && sim.state.phase === 'LANDING_FLIP') {
+          ignitionAltitude = sim.derived.altitude
           profileStart = sim.state.t; duration = sim.command.debug.flipPrediction!.duration
           flipQ = sim.state.q; flipUp = createGuidanceFrames().localUp!(sim.state.r)
         }
@@ -70,6 +77,19 @@ for (const dryMass of [120000, 100000, 150000]) {
     expect(catchAttitude!.flaps).toEqual([0, 0, 0, 0])
     expect(maxPinHeightError).toBeLessThan(1e-8)
     const catchEvent = sim.telemetry.events().find(event => event.phase === 'CATCH')!
+    expect(firing).toEqual([3, 2, 1, 0])
+    if (dryMass === 120000) {
+      // 第 15 飞转播约 1 km 三机点火，约 10 s 后切双机，17.5 s 后关机。
+      expect(ignitionAltitude).toBeGreaterThan(900)
+      expect(ignitionAltitude).toBeLessThan(1100)
+      expect(catchEvent.t - profileStart).toBeGreaterThan(15)
+      const [ignition, two, one, cutoff] = firingTimes
+      expect(two - ignition).toBeGreaterThanOrEqual(9.6)
+      expect(two - ignition).toBeLessThanOrEqual(10)
+      expect(one - two).toBeLessThan(8)
+      expect(cutoff - one).toBeLessThan(2.4)
+      expect(cutoff - ignition).toBeLessThan(20)
+    }
     expect(sim.state.t - catchEvent.t).toBeCloseTo(2, 3)
     expect(sim.derived.enuPosition.z).toBeCloseTo(-0.8, 8)
     expect(sim.derived.groundSpeed).toBeCloseTo(0, 8)

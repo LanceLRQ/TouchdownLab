@@ -77,15 +77,15 @@ export const MISSION_MILESTONE_TIMES = {
 
   /**
    * 默认 120 t 飞船真实 EI 全程快照（`starshipCatchConfig()`，未加风扰）。
-   * 判决 CAUGHT：偏差 0.037 m、竖速 0.73 m/s、横速 0.06 m/s、余料 1.640 t；
+   * 判决 CAUGHT：偏差 0.220 m、竖速 1.35 m/s、横速 0.20 m/s、余料 9.477 t；
    * 捕获后的液压缓冲与超重共用同一时长。
    */
   SHIP_CATCH: {
     HYPERSONIC_ENTRY: 0,
     BELLY_FLOP: 847.59,
-    LANDING_FLIP: 1051.61,
-    LANDING_BURN: 1056.7,
-    CATCH: 1086.82,
+    LANDING_FLIP: 1046.575,
+    LANDING_BURN: 1056.3,
+    CATCH: 1065.645,
   },
 
   /** 朱雀三号双场坪的标称无风仿真，两个剖面均判定 SUCCESS。 */
