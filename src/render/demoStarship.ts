@@ -8,9 +8,10 @@ import type { ActuatorState, CatchMechanismState, DerivedState, EngineCount, Pha
 import { SHIP_CATCH_PIN_HEIGHT, TIMING, TOWER } from '@/core/constants'
 import { smoothstep } from '@/core/math'
 import { MISSION_MILESTONE_TIMES } from '@/core/missionMilestones'
-import { B23_NOZZLES } from '@/vehicle/superHeavy'
+import { rcsMaxTorquePerAxis } from '@/vehicle/spec'
+import { B23_NOZZLES, SUPER_HEAVY_SPEC } from '@/vehicle/superHeavy'
 import { catchSettleMotion } from '@/core/towerGeometry'
-import { SUPER_HEAVY_RCS_MAX, superHeavyRcsDisplay } from './superHeavyRcs'
+import { rcsDisplay } from './rcsDisplay'
 import { fakeAirDensity, sampleCurve, type Keyframe } from './demoCurves'
 
 export interface DemoSample {
@@ -198,6 +199,7 @@ const SH_ENGINES: [time: number, count: EngineCount, throttle: number][] = [
 ]
 
 // 无风闭环的三轴平均力矩抽样，单位为单轴量程。仅供演示，不代表实飞阀门时序。
+const SUPER_HEAVY_RCS_MAX = rcsMaxTorquePerAxis(SUPER_HEAVY_SPEC)
 const SH_RCS_ROLL: Keyframe[] = [
   [139, 0], [140, -0.1], [150, -0.08], [155, -0.3], [SH.BOOSTBACK, -1], [167, -1],
   [168, 1], [182, 1], [183, -1], [SH.COAST, -0.5], [189, 0], [SH.AERO_DESCENT, 0], [321, 1], [326, -1], [332, 1],
@@ -265,7 +267,7 @@ export const superHeavyDemo: DemoScenario = {
       } : undefined,
       mechanism,
     })
-    sample.actuator = superHeavyRcsDisplay(sample.actuator, t)
+    sample.actuator = rcsDisplay(sample.actuator, t, SUPER_HEAVY_SPEC)
     // 与闭环捕获一致，+Z 指向北侧塔架，−Z 侧第三舵朝外，双销对准左右导轨。
     sample.derived.targetEnuFrame = {
       nose, belly: { x: 0, y: Math.cos(tilt), z: -Math.sin(tilt) }, up: { x: 0, y: 0, z: 1 },

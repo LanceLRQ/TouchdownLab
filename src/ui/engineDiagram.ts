@@ -326,7 +326,7 @@ export function createEngineDiagramPanel() {
       mainFuel(current.mProp, initialFuel.mProp)
       rcsFuel(current.mRcs, initialFuel.mRcs)
     }
-    const pulseGap = spec.id === 'SUPER_HEAVY' && !actuator.rcsFiring && RCS_AXES.some(axis => actuator.rcsTorque[axis.key] !== 0)
+    const pulseGap = !actuator.rcsFiring && RCS_AXES.some(axis => actuator.rcsTorque[axis.key] !== 0)
     rcsStatus.textContent = actuator.rcsFiring ? bi('● 喷气中', '● Firing')
       : pulseGap ? bi('○ 点喷间隔', '○ Pulse gap') : bi('○ 关闭', '○ Off')
     rcsStatus.classList.toggle('ui-enginediagram__rcs-status--on', actuator.rcsFiring)

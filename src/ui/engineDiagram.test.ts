@@ -10,7 +10,7 @@ import { SUPER_HEAVY_SPEC } from '@/vehicle/superHeavy'
 import { ZHUQUE3_SPEC } from '@/vehicle/zhuque3'
 import { NEW_GLENN_SPEC } from '@/vehicle/newGlenn'
 import type { ActuatorState } from '@/types'
-import { superHeavyRcsDisplay } from '@/render/superHeavyRcs'
+import { rcsDisplay } from '@/render/rcsDisplay'
 import { createEngineDiagramPanel } from './engineDiagram'
 import { refreshLocalized } from './localizedDom'
 
@@ -292,21 +292,29 @@ describe('发动机工作示意图', () => {
     expect(status.classList.contains('ui-enginediagram__rcs-status--on')).toBe(true)
   })
 
-  it('超重点喷间隔熄灯但保留平均力矩读数，关断与其他火箭沿用关闭状态', () => {
+  it('超重点喷间隔熄灯但保留平均力矩读数，完全关断时显示关闭', () => {
     const panel = createEngineDiagramPanel()
     const status = panel.element.querySelector('.ui-enginediagram__rcs-status')!
     const torque = { x: 0, y: -11913, z: -11493 }
     const actual = makeActuatorState({ rcsFiring: true, rcsTorque: torque })
-    panel.update(superHeavyRcsDisplay(actual, 250.1), SUPER_HEAVY_SPEC)
+    panel.update(rcsDisplay(actual, 250.1, SUPER_HEAVY_SPEC), SUPER_HEAVY_SPEC)
     expect(status.textContent).toContain('喷气中')
-    panel.update(superHeavyRcsDisplay(actual, 251), SUPER_HEAVY_SPEC)
+    panel.update(rcsDisplay(actual, 251, SUPER_HEAVY_SPEC), SUPER_HEAVY_SPEC)
     expect(actual.rcsFiring).toBe(true)
     expect(status.textContent).toContain('点喷间隔')
     expect(status.classList.contains('ui-enginediagram__rcs-status--on')).toBe(false)
     expect(panel.element.querySelectorAll('.ui-enginediagram__axis-value')[1]!.textContent).toBe('-11.9')
     panel.update(makeActuatorState(), SUPER_HEAVY_SPEC)
     expect(status.textContent).toContain('关闭')
-    panel.update(makeActuatorState({ rcsTorque: torque }), FALCON9_SPEC)
+  })
+
+  it.each([FALCON9_SPEC, STARSHIP_SPEC, NEW_GLENN_SPEC])('$id 点喷间隔不再显示持续喷气', spec => {
+    const panel = createEngineDiagramPanel()
+    const status = panel.element.querySelector('.ui-enginediagram__rcs-status')!
+    const demand = makeActuatorState({ rcsFiring: false, rcsTorque: { x: 0, y: -1200, z: 0 } })
+    panel.update(demand, spec)
+    expect(status.textContent).toContain('点喷间隔')
+    panel.update(makeActuatorState(), spec)
     expect(status.textContent).toContain('关闭')
   })
 

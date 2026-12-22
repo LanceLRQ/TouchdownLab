@@ -39,7 +39,7 @@ import { triggerDownload } from '@/ui/download'
 import { atmosphereAt, windAt } from '@/physics/atmosphere'
 import { computeThrust } from '@/physics/rigidbody'
 import type { CameraMode, MultiBoosterRenderInput, Renderer, RenderLoadStage, RenderQuality } from '@/render'
-import { superHeavyRcsDisplay } from '@/render/superHeavyRcs'
+import { rcsDisplay } from '@/render/rcsDisplay'
 import { yieldToNextFrame } from '@/render/nextFrame'
 import { defaultRenderQuality } from '@/render/quality'
 import { prefetchVehicleModels } from '@/render/vehicleLoader'
@@ -1086,7 +1086,10 @@ function boosterRenderInput(snapshot: BoosterSnapshot, coupled: boolean, launch:
       enuVelocity: pose.worldEnuVelocity, localEnuFrame: pose.worldEnuFrame, targetEnuFrame: pose.worldEnuFrame } }
   }
   const touchdownTimeS = coupled ? null : snapshot.telemetry.events().find(event => event.phase === 'TOUCHDOWN')?.t ?? null
-  return { state, derived, touchdownTimeS, worldEnuPosition, worldEnuVelocity, worldEnuFrame, previous, actuator }
+  return {
+    state, derived, touchdownTimeS, worldEnuPosition, worldEnuVelocity, worldEnuFrame, previous,
+    actuator: rcsDisplay(actuator, state.t, vehicleSpec('FALCON_HEAVY')),
+  }
 }
 
 function frame(nowMs: number): void {
@@ -1185,14 +1188,14 @@ function frame(nowMs: number): void {
   const state = stateAtAlarmBoundary(simulation.state, alarmLeadS)
   // 倒计时归零后仍有建压过渡，尾焰、音效和仪表共用同一份展示工况。
   const launchActuator = countdown.applyToActuator(actuator, state.t, command)
-  const renderedActuator = activeConfig.vehicle === 'SUPER_HEAVY' ? superHeavyRcsDisplay(launchActuator, state.t) : launchActuator
+  const renderedActuator = rcsDisplay(launchActuator, state.t, vehicleSpec(activeConfig.vehicle))
   let multiInputs: Record<BoosterId, MultiBoosterRenderInput> | undefined
   let multiBooster: UiSnapshot['multiBooster']
   let companionView: UiSnapshot['companion']
   if (view === 'SIMULATION' && isMultiVehicleSimulation(simulation)) {
     const { boosters, coupled, focusTarget } = simulation
     // 三芯共享整箭建压进度，交接后各自使用本芯的实际节流。
-    const launch = coupled && renderedActuator !== actuator ? renderedActuator : undefined
+    const launch = coupled && launchActuator !== actuator ? launchActuator : undefined
     const separationTimeS = coupled ? null : boosters.sideLeft.telemetry.events().find(event => event.phase === 'SEPARATION')?.t ?? null
     multiInputs = {
       core: boosterRenderInput(boosters.core, coupled, launch, alarmLeadS),
