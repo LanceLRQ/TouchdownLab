@@ -149,8 +149,8 @@ export function gridfinDeflectionsForMoment(
   if (azimuths === undefined) return [dRoll + dPitch, dRoll + dYaw, dRoll - dPitch, dRoll - dYaw]
 
   if (spec.id === 'SUPER_HEAVY') {
-    // T 形翼：δ₂−δ₁ = 3P/2，δ₃ = 3Y/2，三片之和为 3R。
-    const third = 1.5 * dYaw
+    // T 形翼：δ₂−δ₁ = 3P/2，δ₃ sin φ₃ = 3Y/2，三片之和为 3R。
+    const third = 1.5 * dYaw / Math.sin(azimuths[2]!)
     const pair = (3 * dRoll - third) / 2
     return [pair - 0.75 * dPitch, pair + 0.75 * dPitch, third, 0]
   }

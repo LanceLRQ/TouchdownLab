@@ -242,9 +242,9 @@ export const superHeavyDemo: DemoScenario = {
       rcs: phase === 'FLIP' || (phase === 'COAST' && t % 5 < 0.4),
       mechanism: boosterMechanism(t),
     })
-    // 用连续的局部轴跨过竖直姿态，确保捕获销始终朝向左右导轨。
+    // 与闭环捕获一致，+Z 指向北侧塔架，−Z 侧第三舵朝外，双销对准左右导轨。
     sample.derived.targetEnuFrame = {
-      nose, belly: { x: 0, y: -Math.cos(tilt), z: Math.sin(tilt) }, up: { x: 0, y: 0, z: 1 },
+      nose, belly: { x: 0, y: Math.cos(tilt), z: -Math.sin(tilt) }, up: { x: 0, y: 0, z: 1 },
     }
     return sample
   },

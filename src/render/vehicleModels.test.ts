@@ -13,7 +13,7 @@ import { loadVehicleModel } from './vehicleLoader'
 import { CZ10BModel } from './cz10b'
 import { firingEngineIndices } from './plume'
 import { buildStarbase } from './starbase'
-import { SH_CATCH_T, starshipDemo, superHeavyDemo } from './demoStarship'
+import { b23NozzleDemo, SH_CATCH_T, starshipDemo, superHeavyDemo } from './demoStarship'
 
 function sample(phase: Phase, t = 0, position = { x: 0, y: 0, z: 0 }): { state: VehicleState; derived: DerivedState; actuator: ActuatorState } {
   const state: VehicleState = {
@@ -391,7 +391,7 @@ describe('超重模型', () => {
     for (const mount of mounts) expect(mount.getWorldPosition(new THREE.Vector3()).y).toBeCloseTo(-0.75, 8)
   })
 
-  it('V3 栅格翼沿 +X、−X、+Z 布置，对向双舵根座与捕获硬点相接', () => {
+  it('V3 栅格翼沿 +X、−X、−Z 布置，对向双舵根座与捕获硬点相接', () => {
     const pins = boxOf(model.object, 'booster-catch-pins')
     expect(pins.min.y).toBeCloseTo(66.8, 8)
     expect(pins.max.y).toBeCloseTo(67.45, 6)
@@ -406,7 +406,7 @@ describe('超重模型', () => {
       expect(fin.parent!.getWorldPosition(new THREE.Vector3()).y).toBeCloseTo(67.45, 8)
       expect(fin.localToWorld(new THREE.Vector3(1, 0, 0)).y).toBeLessThan(fin.getWorldPosition(new THREE.Vector3()).y)
     }
-    expect(azimuths).toEqual([0, 180, 270])
+    expect(azimuths).toEqual([0, 180, 90])
     expect(azimuths).toEqual(SUPER_HEAVY_SPEC.gridFin.azimuths!.map(a =>
       THREE.MathUtils.euclideanModulo(THREE.MathUtils.radToDeg(a) - 180, 360)))
     const bases = model.object.getObjectByName('booster-gridfin-housings')!
@@ -590,6 +590,22 @@ it.each([
         const ray = new THREE.Raycaster(new THREE.Vector3(side * x, rail.max.y - 1, z), new THREE.Vector3(0, 1, 0))
         expect(ray.intersectObject(pin, false)[0]?.point.y).toBeCloseTo(rail.max.y, 8)
       }
+    }
+  }
+  model.dispose()
+})
+
+it('超重标称与 B23 回放进塔、承力和停稳时第三舵均背向塔架', () => {
+  const model = new SuperHeavyModel()
+  const third = model.object.getObjectsByProperty('name', 'booster-grid-fin')[2]!
+  for (const demo of [superHeavyDemo, b23NozzleDemo]) {
+    for (const elapsed of [-2, 0, 2]) {
+      const { state, derived, actuator } = demo.sample(SH_CATCH_T + elapsed)
+      model.update(state, derived, actuator, 0)
+      // Three 世界 +Z 向南，取相对箭轴的径向分量，排除横移和俯仰。
+      const axis = new THREE.Vector3(0, 1, 0).applyQuaternion(model.getBodyQuaternion())
+      const radial = third.getWorldPosition(new THREE.Vector3()).sub(model.getBasePosition()).projectOnPlane(axis)
+      expect(radial.z).toBeGreaterThan(BOOSTER_RADIUS)
     }
   }
   model.dispose()

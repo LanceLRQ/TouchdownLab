@@ -71,7 +71,7 @@ describe('任务配置（docs/13 §4.1）', () => {
 })
 
 describe('N 片栅格翼分配（docs/13 §7.4）', () => {
-  it('V3 对向双翼差动产生俯仰，第三片翼单独提供偏航分量', () => {
+  it('V3 对向双翼差动产生俯仰，−Z 侧第三片翼正偏转提供负偏航分量', () => {
     const moments = [0, 1, 2].map(i => {
       const angles: [number, number, number, number] = [0, 0, 0, 0]
       angles[i] = 0.1
@@ -81,7 +81,7 @@ describe('N 片栅格翼分配（docs/13 §7.4）', () => {
     expect(left!.y).toBeLessThan(0)
     expect(right!.y).toBeCloseTo(-left!.y, 6)
     expect(left!.z + right!.z).toBeCloseTo(0, 6)
-    expect(third!.z).toBeGreaterThan(0)
+    expect(third!.z).toBeLessThan(0)
     expect(third!.y).toBeCloseTo(0, 6)
   })
 

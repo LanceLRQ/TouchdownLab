@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FlightEvent, SimConfig } from '@/types'
 import { CATCH_SETTLE_TIME_S, EARTH, TIMING, TOWER } from '@/core/constants'
+import { MISSION_MILESTONE_TIMES } from '@/core/missionMilestones'
 import { Q, V } from '@/core/math'
 import { CATCH_LIMITS } from './catch'
 import { SUPER_HEAVY_SPEC, superHeavyCatchConfig } from '@/vehicle/superHeavy'
@@ -54,6 +55,16 @@ describe('超重塔臂捕获 · 标称', () => {
   sim.stepBy(0.8)
   const outcome = sim.outcome!
   const events = sim.telemetry.events()
+
+  it('按原标称时刻捕获，第三舵在接触前后和缓冲结束时均背向北侧塔架', () => {
+    expect(eventTime(events, 'Catch')).toBeCloseTo(MISSION_MILESTONE_TIMES.SH_CATCH.CATCH, 3)
+    const azimuth = SUPER_HEAVY_SPEC.gridFin.azimuths![2]!
+    for (const sample of [beforeCatch, atCatch, firstBufferStep, sim.derived]) {
+      const { nose, belly } = sample.targetEnuFrame!
+      const north = V.cross(belly, nose).y * Math.cos(azimuth) + belly.y * Math.sin(azimuth)
+      expect(north).toBeLessThan(-0.99)
+    }
+  })
 
   it('判决 CAUGHT，锁止当步与缓冲期间均贴合导轨，停稳后结束仿真', () => {
     expect(sim.stopReason).toBe('CATCH')

@@ -405,10 +405,10 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
     const targetBelly = V.normalize(V.rejectFrom(north, nose))
     const rollFromNorth = (belly: Vec3) => Math.atan2(V.dot(nose, V.cross(targetBelly, belly)), V.dot(targetBelly, belly))
     if (!rollAlignment) {
-      // 将当前腹向平行运输到指令箭轴，只选择一次最近的导轨朝向。
+      // 超重的第三舵在 −Z，须让 +Z 朝北。飞船仍选择最近的导轨朝向。
       const turn = Q.fromVectors(Q.rotate(state.q, NOSE), nose)
       const angle = rollFromNorth(Q.rotate(turn, Q.rotate(state.q, BELLY)))
-      const sign = Math.abs(angle) <= Math.PI / 2 ? 1 : -1
+      const sign = spec.id === 'SUPER_HEAVY' || Math.abs(angle) <= Math.PI / 2 ? 1 : -1
       rollAlignment = { start: state.t, sign, offset: sign === 1 ? angle : angle - Math.sign(angle) * Math.PI }
     }
     const { start, sign, offset } = rollAlignment

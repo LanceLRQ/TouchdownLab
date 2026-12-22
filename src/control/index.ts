@@ -62,7 +62,8 @@ const LEG_DEPLOY_PHASES = new Set<Phase>(['LEG_DEPLOY', 'TOUCHDOWN'])
  */
 const SUPER_HEAVY_LANDING_SLEW = {
   low: { omegaMax: 8 * DEG, linearGain: 0.7 },
-  high: { omegaMax: 15 * DEG, linearGain: 1.2 },
+  // 第三舵改到 −Z 后，略收紧十三机段的转速，减小点火时的横速偏差。
+  high: { omegaMax: 14.7 * DEG, linearGain: 1.2 },
 } as const
 
 /**

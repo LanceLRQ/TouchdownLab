@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { DerivedState, EnvironmentModel, VehicleState } from '@/types'
 import { STARBASE_SITES } from '@/core/constants'
-import { DEG, V } from '@/core/math'
+import { DEG, Q, V } from '@/core/math'
 import { superHeavyCatchConfig } from '@/vehicle/superHeavy'
 import { starshipCatchConfig } from '@/vehicle/starship'
 import { CATCH_ARRIVAL_SPEED, CATCH_FINAL_DECEL, catchDivertPoint, catchSwitchHeight, createCatchBurnGuidance } from './catchLanding'
@@ -54,6 +54,22 @@ function derived(o: { h: number; vz: number; x?: number; y?: number; vx?: number
 }
 
 describe('塔臂捕获着陆律（docs/13 §7.5）', () => {
+  it('初始腹向更接近南侧时，超重仍将腹轴对准北侧，飞船保留最近朝向', () => {
+    const ctx = makeCtx()
+    const up = ctx.frames.enuVectorToEci(V.create(0, 0, 1), ctx.targetSite, 0)
+    const north = ctx.frames.enuVectorToEci(V.create(0, 1), ctx.targetSite, 0)
+    const q = Q.multiply(Q.fromVectors(V.create(1), up), Q.fromAxisAngle(V.create(1), Math.PI))
+    const belly = V.create(0, 0, 1)
+    expect(V.dot(Q.rotate(q, belly), north)).toBeLessThan(0)
+    for (const [config, sign] of [[ctx.config, 1], [starshipCatchConfig(), -1]] as const) {
+      const guidance = createCatchBurnGuidance({ ...ctx, config })
+      const d = derived({ h: 1500, vz: -200, y: -config.catchDivertOffset })
+      guidance.compute({ ...STATE, q }, d)
+      const command = guidance.compute({ ...STATE, q, t: 10 }, d)
+      expect(V.dot(Q.rotate(command.qCmd, belly), north)).toBeCloseTo(sign, 8)
+    }
+  })
+
   it.each([
     { x: 5, vx: -1.5, descend: true },
     { x: 5, vx: 1.5, descend: false },
