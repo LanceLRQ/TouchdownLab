@@ -207,6 +207,12 @@ void main() {
 }
 `
 
+/** 弱点喷的光密度、尺度和寿命均相对额定推力下调。 */
+export function rcsJetResponse(intensity: number) {
+  const opacity = Math.sqrt(intensity)
+  return { opacity, scale: .4 + .6 * opacity, lifetime: .35 + .65 * intensity }
+}
+
 export function createParticleBillboards(capacity: number, noise = tileableNoiseTexture({ size: 256, seed: 307 })) {
   const quad = new THREE.PlaneGeometry(1, 1)
   const geometry = new THREE.InstancedBufferGeometry()
@@ -723,9 +729,7 @@ export class ParticleSystem {
         const { direction, position, intensity = 1 } = nozzle
         if (intensity === 0) return
         // 弱修正的冷气更细、更淡，缩短寿命让相邻点喷之间有清晰的间隔。
-        const opacity = Math.sqrt(intensity)
-        const scale = 0.4 + 0.6 * opacity
-        const lifetime = 0.35 + 0.65 * intensity
+        const { opacity, scale, lifetime } = rcsJetResponse(intensity)
         const right = this.rcsRight.set(0, 1, 0)
         if (Math.abs(direction.y) > 0.9) right.set(1, 0, 0)
         right.cross(direction).normalize()

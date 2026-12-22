@@ -57,6 +57,22 @@ export function plumeExpansionFromDensity(densityRatio: number): number {
   return lerp(logDepth, smoothstep(0, 1, logDepth), 0.4)
 }
 
+export function plumeIgnition(age: number, spoolS: number, flashS: number) {
+  const progress = clamp(age / spoolS, 0, 1)
+  const ease = 1 - (1 - progress) * (1 - progress)
+  const flash = age > 0 && age < flashS ? Math.sin(age / flashS * Math.PI) : 0
+  return { ease, flash }
+}
+
+export function plumeShockPitch(radius: number, throttle: number, expansion: number) {
+  return radius * 2 * (3.3 + .7 * throttle + 4 * expansion)
+}
+
+/** 从实际关机时刻计算余焰。任务回放可以直接按事件时间采样。 */
+export function plumeShutdownFade(age: number, duration = SHUTDOWN_S): number {
+  return age >= duration - 1e-7 ? 0 : 1 - age / duration
+}
+
 /** 仅堆叠飞船提供。原点和方向用助推器局部坐标，避免在高空相减大坐标。 */
 export interface PlumeShield {
   envelope: THREE.Vector4
@@ -541,7 +557,7 @@ export class PlumeSystem {
         this.shutdownAge[i] = previousAge + stepS
         const age = this.shutdownAge[i]!
         const previousFade = 1 - previousAge / duration
-        const fade = age >= duration - 1e-7 ? 0 : 1 - age / duration
+        const fade = plumeShutdownFade(age, duration)
         // 从最后可见的一帧继续淡出，保留关机前的排焰长度和亮度。
         u.uLength.value *= lerp(0.25, 1, fade) / lerp(0.25, 1, previousFade)
         u.uIntensity.value *= fade / previousFade
@@ -568,9 +584,7 @@ export class PlumeSystem {
       if (!mesh.visible) continue
 
       if (localT >= settledS) this.ignitionAge[i] = Infinity
-      const progress = clamp(localT / spoolS, 0, 1)
-      const ease = 1 - (1 - progress) * (1 - progress)
-      const flash = localT < flashS ? Math.sin(localT / flashS * Math.PI) : 0
+      const { ease, flash } = plumeIgnition(localT, spoolS, flashS)
       if (catchLanding && localT < 0.12) landingIgnition = true
       u.uExitRadius.value = profile.exitRadii[i]! * (catchLanding ? 1 + 0.85 * flash : 1)
       const intensityScale = lerp(0.28, 1, ease) * (kerosene ? 1 + 0.22 * flash : 1)
@@ -584,7 +598,7 @@ export class PlumeSystem {
       if (profile.clustered) {
         // 以喷管直径为尺度，节流和空气稀薄度只改变局部周期，不随整束长度伸缩。
         const variation = Math.sin(i * 2.4)
-        const pitch = profile.exitRadii[i]! * 2 * (3.3 + 0.7 * throttle + 4 * expansion)
+        const pitch = plumeShockPitch(profile.exitRadii[i]!, throttle, expansion)
         u.uMixing.value = mixing
         u.uDiamondCount.value = freeLength / (pitch * (1 + 0.05 * variation))
         u.uDiamondStrength.value *= (1 - 0.94 * mixing) * (1 + 0.1 * variation)
