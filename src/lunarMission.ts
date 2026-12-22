@@ -243,7 +243,8 @@ export function createLunarMission(
       if (simulation.paused) audio.silence(true)
       else audio.update({
         t: frame.t, paused: simulation.paused, timeScale: simulation.timeScale, outcome: simulation.outcome,
-        ascent: frame.ascent, rendezvous: frame.rendezvous, sampling: frame.sampling, mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle, legCompression: frame.legCompression,
+        ascent: frame.ascent, rendezvous: frame.rendezvous, sampling: frame.sampling, mainThrottle: frame.mainThrottle, rcsThrottle: frame.rcsThrottle,
+        rcsTranslation: frame.rcsTranslation, manualRcsCommanded: simulation.manualRcsCommanded, legCompression: frame.legCompression,
         verticalSpeed: simulation.state.touchdown?.verticalSpeed ?? simulation.state.velocity.z,
       })
       if (force || hud.cameraStage !== lunarCameraStage(frame) || frame.t - lastHudTime >= 0.095 || simulation.outcome && frame.t !== lastHudTime) {

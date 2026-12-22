@@ -1,9 +1,9 @@
 import { MOON_BODY } from '@/core/bodies'
-import { DEG } from '@/core/math'
+import { clamp, DEG, V } from '@/core/math'
 import {
   LUNAR_FULL_DESCENT, LUNAR_LANDER, LUNAR_LIDAR, LUNAR_MAIN_ENGINE, LUNAR_ORBIT, LUNAR_RCS, VON_KARMAN_SITE,
 } from './lunarConstants'
-import type { LunarProfileId } from './types'
+import type { LunarProfileId, LunarRenderFrame } from './types'
 
 export type LunarVehicleId = 'CHANGE4' | 'CHANGE5'
 
@@ -46,6 +46,24 @@ export const CHANGE5_SPEC = {
   orbit, initialSpeedMps: Math.sqrt(MOON_BODY.mu * (2 / rp - 1 / a)),
   initialPropellantKg: orbit.initialPropellantKg, initialAltitudeM: orbit.altitudeM, padTiltLimitRad: 8 * DEG,
 } as const
+
+/** 上升器四个斜置推进舱。每舱轴向两口、切向两口、径向一口，机体系 +Z 朝上。 */
+export const ASCENDER_PODS = Array.from({ length: 4 }, (_, pod) => {
+  const azimuth = Math.PI * (.25 + pod / 2)
+  const arm = V.create(Math.sin(azimuth), -Math.cos(azimuth))
+  const tangent = V.create(-arm.y, arm.x)
+  const down = V.create(0, 0, -1)
+  return [down, tangent, V.negate(down), V.negate(tangent), arm].map(exhaust => {
+    const moment = V.cross(exhaust, arm)
+    return {
+      arm, exhaust,
+      duty({ rcsThrottle, rcsTranslation }: Pick<LunarRenderFrame, 'rcsThrottle' | 'rcsTranslation'>) {
+        const translation = rcsTranslation ? -V.dot(rcsTranslation, exhaust) : 0
+        return clamp(V.dot(rcsThrottle, moment) + translation, 0, 1)
+      },
+    }
+  })
+})
 
 export type LunarVehicleSpec = typeof CHANGE4_SPEC | typeof CHANGE5_SPEC
 

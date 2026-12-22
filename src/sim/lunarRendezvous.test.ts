@@ -22,6 +22,12 @@ it.each([
   if (input.profile === 'CE5_FULL_MISSION') {
     sim.rewindTo(sim.events.find(e => e.code === 'LOR_BURN')!.t)
     expect(sim.setManualDocking(true)).toBe(false)
+    expect(V.length(sim.frame.rcsTranslation!)).toBeCloseTo(1)
+    expect(V.length(sim.frame.rcsThrottle)).toBe(0)
+    const start = sim.frame.rendezvous!.phasingElapsedS!
+    sim.stepBy(4)
+    expect(sim.frame.rendezvous!.phasingElapsedS).toBeGreaterThan(start)
+    expect(V.length(sim.frame.rcsTranslation!)).toBe(0)
     expect(sim.skipToDockingHold30m()).toBe(false)
     sim.skipFarPhasing()
     expect(sim.skipToDockingHold30m()).toBe(true)
@@ -105,6 +111,19 @@ it('从 30 m 停泊点手动脉冲抵消 CW 漂移，捕获后接管三抱爪与
   expect(sim.events.filter(e => e.code.startsWith('CLAW_')).map(e => e.code)).toEqual(['CLAW_CAPTURE', 'CLAW_ALIGNED', 'CLAW_LOCKED'])
 })
 
+it('交会推进剂耗尽时清除平移和转动输出', () => {
+  const sim = createLunarSimulation({ ...config, initialPropellantKg: 0 })
+  sim.setManualDocking(true)
+  sim.setManualDockingInput({ forward: 1, pitch: 1 })
+  expect(sim.manualRcsCommanded).toBe(true)
+  sim.stepBy()
+  expect(sim.outcome).toBe('PROPELLANT_EXHAUSTED')
+  expect(sim.manualRcsCommanded).toBe(false)
+  expect(V.length(sim.frame.rcsTranslation!)).toBe(0)
+  expect(V.length(sim.frame.rcsThrottle)).toBe(0)
+  expect(sim.state.rcsTorqueNm).toEqual(V.zero())
+})
+
 it('超速碰撞后重试恢复精确接管时刻，按下与松开均在下一物理步生效，普通回退也无残余喷气', () => {
   const sim = createLunarSimulation(config)
   sim.skipToDockingHold30m()
@@ -114,6 +133,7 @@ it('超速碰撞后重试恢复精确接管时刻，按下与松开均在下一�
   sim.setManualDockingInput({ forward: 1 })
   sim.stepBy(25)
   expect(sim.outcome).toBe('RENDEZVOUS_COLLISION')
+  expect(V.length(sim.frame.rcsTranslation!)).toBe(0)
   expect(sim.frame.rendezvous!.captureDiagnostics).toContain('AXIAL_TOO_FAST')
   expect(sim.retryDockingFromTakeover()).toBe(true)
   expect(sim.state).toEqual(before)
@@ -122,13 +142,16 @@ it('超速碰撞后重试恢复精确接管时刻，按下与松开均在下一�
   expect(sim.frame.rendezvous!.manualControl).toBe(true)
   sim.stepBy()
   expect(V.length(sim.frame.rcsThrottle)).toBeCloseTo(0, 12)
+  expect(V.length(sim.frame.rcsTranslation!)).toBeCloseTo(0, 12)
   const v = sim.frame.rendezvous!.relativeVelocity.y
   sim.setManualDockingInput({ right: 1 })
   sim.stepBy()
   expect(sim.frame.rendezvous!.relativeVelocity.y).toBeCloseTo(v - .16 * LUNAR_PHYSICS_DT, 9)
   sim.setManualDockingInput({ right: 0 })
   sim.stepBy()
+  expect(sim.manualRcsCommanded).toBe(false)
   expect(V.length(sim.frame.rcsThrottle)).toBeCloseTo(0, 12)
+  expect(V.length(sim.frame.rcsTranslation!)).toBeCloseTo(0, 12)
   sim.setManualDockingInput({ up: 1, killRotation: true })
   sim.stepBy(.31)
   const target = sim.state
@@ -137,6 +160,7 @@ it('超速碰撞后重试恢复精确接管时刻，按下与松开均在下一�
   expect(sim.state).toEqual(target)
   sim.stepBy()
   expect(V.length(sim.frame.rcsThrottle)).toBeCloseTo(0, 12)
+  expect(V.length(sim.frame.rcsTranslation!)).toBeCloseTo(0, 12)
   sim.rewindTo(before.t - 1)
   expect(sim.frame.rendezvous!.manualControl).toBe(false)
   sim.stepBy(300)

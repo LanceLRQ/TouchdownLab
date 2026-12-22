@@ -71,6 +71,46 @@ it('倾斜台面无跳变分离，漂浮原点同步，导流四向排焰和二�
   expect(object.children).toHaveLength(0)
 })
 
+it('嫦五上升器的 20 个喷口与射流唇缘和方向一一对应，平移与转动分开配喷', () => {
+  const stack = new Change5StackModel(), plume = new LunarPlume(stack)
+  const terrain = createFlatPadTerrain()
+  const ports = stack.ascenderGroup.children.filter(p => p.name.startsWith('CE5_ASCENT_RCS_'))
+  const lit = new Set<string>()
+  expect(ports).toHaveLength(20)
+  for (const axis of ['x', 'y', 'z'] as const) {
+    for (const sign of [-1, 1]) {
+      for (const translation of [true, false]) {
+        const demand = { ...V.zero(), [axis]: sign }
+        plume.update({ ...launchFrame, t: 3, rcsThrottle: translation ? V.zero() : demand,
+          rcsTranslation: translation ? demand : V.zero() }, terrain)
+        const particles = plume.object.getObjectByName('lunar-rcs') as THREE.Mesh<THREE.InstancedBufferGeometry>
+        const positions = particles.geometry.attributes.iPositionSize
+        const active = ports.filter(p => plume.object.getObjectByName(p.name + '-exhaust')!.visible)
+        expect(active.length).toBeGreaterThan(0)
+        const perPort = particles.geometry.instanceCount / active.length
+        expect(Number.isInteger(perPort)).toBe(true)
+        const force = new THREE.Vector3(), torque = new THREE.Vector3()
+        active.forEach((p, index) => {
+          const jet = new THREE.Vector3().fromBufferAttribute(positions, index * perPort)
+          const direction = new THREE.Vector3(0, -1, 0).applyQuaternion(p.quaternion)
+          const tip = new THREE.Vector3().fromBufferAttribute(positions, (index + 1) * perPort - 1)
+          expect(jet.distanceTo(p.position.clone().addScaledVector(direction, .055 * p.scale.y))).toBeLessThan(1e-6)
+          expect(tip.sub(jet).normalize().dot(direction)).toBeCloseTo(1, 6)
+          force.sub(direction)
+          torque.add(direction.clone().cross(p.position))
+          lit.add(p.name)
+        })
+        const actual = translation ? force : torque
+        expect(actual.dot(new THREE.Vector3(demand.x, demand.z, -demand.y))).toBeGreaterThan(0)
+        if (!translation) expect(force.length()).toBeLessThan(1e-6)
+      }
+    }
+  }
+  expect(lit.size).toBe(20)
+  plume.dispose()
+  stack.dispose()
+})
+
 describe('月球机位输入', () => {
   function setup() {
     const element = Object.assign(new EventTarget(), {

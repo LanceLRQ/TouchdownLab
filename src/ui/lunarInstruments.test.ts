@@ -25,6 +25,13 @@ it('四象限姿控、主发关机、节流、姿态和四腿信号随真实状�
   expect([-0.1, 0, 0.1, 0.25, 0.26].map(nozzleSeverity)).toEqual(['danger', 'danger', 'warning', 'warning', 'normal'])
 })
 
+it('嫦五交会纯轴向平移时四个推进舱均响应', () => {
+  const sim = createLunarSimulation(defaultLunarSimConfig('CE5_ORBITAL_RENDEZVOUS'))
+  const dials = createLunarInstruments()
+  dials.update(sim.state, { ...sim.frame, rcsThrottle: { x: 0, y: 0, z: 0 }, rcsTranslation: { x: 0, y: 0, z: .3 } })
+  expect(dials.element.querySelectorAll('[data-thruster][data-active="true"]')).toHaveLength(4)
+})
+
 it('ALT 切换 km / m，第四格按飞行阶段显示弧距、裕度或净空及最大压缩', () => {
   const sim = createLunarSimulation(defaultLunarSimConfig())
   const { element, update } = createLunarReadings()

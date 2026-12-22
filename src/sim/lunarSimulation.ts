@@ -726,6 +726,10 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
   return {
     config, terrain, stepBy, advance, rewindTo,
     setManualDocking, setManualDockingInput, skipToDockingHold30m, retryDockingFromTakeover,
+    get manualRcsCommanded() {
+      const input = flight.encounter?.manualInput
+      return !!(input && (input.forward || input.right || input.up || input.yaw || input.pitch || input.roll || input.killRotation))
+    },
     get manualSite(): LunarManualSiteState {
       const { awaitingManualSite, lockedByManual, aiTarget } = flight.guidance
       return {
@@ -825,6 +829,7 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
     },
     get frame(): LunarRenderFrame {
       const { state, guidance, scan, scanStartedAt, optical, pad, encounter } = flight
+      const acceleration = encounter?.acceleration
       const settled = state.phase === 'SURFACE_SAMPLING' || state.outcome
       const padTiltRad = spec.id === 'CHANGE5' && state.touchdown && settled ? lunarTiltRad(state) : undefined
       return {
@@ -852,8 +857,16 @@ export function createLunarSimulation(input: LunarSimConfig, terminalOnly = fals
           opticalScanStartedAt: optical?.nav.t, opticalScan: optical?.observation,
           coarseHazardMap: optical?.map, coarseTarget: optical?.divert?.to } : {}),
         gammaCutoff: flight.gammaCutoff, mainThrottle: state.thrustN / (pad || encounter ? CHANGE5_SPEC.ascender.engine.thrustN : spec.mainEngine.maxN),
-        rcsThrottle: encounter ? V.clampMagnitude(V.add(V.scale(encounter.acceleration, 2), V.scale(encounter.torque, .01)), 1)
-          : V.scale(state.rcsTorqueNm, 1 / (pad ? CHANGE5_SPEC.ascender.rcs.maxTorqueNm : spec.rcs.maxTorqueNm)),
+        engineIgnitionS: pad ? (flight.launchTick ?? 0) * LUNAR_PHYSICS_DT + LUNAR_ASCENT.ignitionS
+          : state.phase === 'DEORBIT_BURN' ? flight.phaseEnteredAt
+            : state.phase === 'TRANSFER_COAST' ? undefined : flight.pdiAtS,
+        engineCutoffS: state.phase === 'ASCENT_COAST' || state.phase === 'TRANSFER_COAST' && flight.phaseEnteredAt > 0
+          ? flight.phaseEnteredAt : flight.gammaCutoff?.t,
+        velocity: state.velocity, angularVelocity: state.angularVelocity, nozzleClearanceM: state.nozzleClearanceM,
+        // 交会的 Hill +X 沿轨、+Z 径向向外。零偏差时本体 +X 径向向外，+Z 逆轨。
+        rcsTranslation: encounter && acceleration ? Q.rotateInverse(encounter.relative.attitude,
+          V.scale(V.create(acceleration.z, acceleration.y, -acceleration.x), 1 / Math.max(.55, V.length(acceleration)))) : undefined,
+        rcsThrottle: V.scale(encounter?.torque ?? state.rcsTorqueNm, 1 / (pad || encounter ? CHANGE5_SPEC.ascender.rcs.maxTorqueNm : spec.rcs.maxTorqueNm)),
         legCompression: pad?.legOffsets ?? state.legs.map(leg => leg.compressionM),
         scan, scanStartedAt, hazardMap: guidance.map, target: guidance.target, plannedPath: guidance.plannedPath,
         plannedPathBreaks: guidance.plannedPathBreaks,

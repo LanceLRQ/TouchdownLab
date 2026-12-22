@@ -98,7 +98,8 @@ export function encounterStep(before: LunarState, previous: Encounter, tick: num
     const propellantKg = step.flow !== undefined ? relative.propellantKg - step.flow * dt : step.propellantKg
     const attitude = Q.slerp(relative.attitude, Q.identity(), 1 / (1 - nearTicks))
     relative = { position: step.p, velocity: step.v, attitude, omega: V.zero(), propellantKg }
-    frame = { ...frame, burnIndex: step.burnIndex }
+    acceleration = nearTicks ? step.acceleration : V.zero()
+    frame = { ...frame, burnIndex: step.burnIndex, phasingElapsedS: nearTicks ? step.elapsedS : undefined }
     if (!nearTicks) { stage = 'APPROACH'; holdPointM = 100 }
   } else {
     orbit = orbitalPose((far?.finalAngle ?? 0) + LOR_MEAN_MOTION * seconds, far?.plane)
@@ -144,7 +145,6 @@ export function encounterStep(before: LunarState, previous: Encounter, tick: num
       }
     }
     if (grip) {
-      acceleration = torque = V.zero()
       const sequence = clawSequence(grip.contact, (tick - grip.tick) * dt)
       relative = sequence.relative
       stage = sequence.stage
@@ -153,6 +153,7 @@ export function encounterStep(before: LunarState, previous: Encounter, tick: num
     }
   }
   if (relative.propellantKg <= 0) outcome = 'PROPELLANT_EXHAUSTED'
+  if (grip || outcome) acceleration = torque = V.zero()
   if (manualControl && (grip || outcome)) {
     manualControl = false
     manualInput = NEUTRAL_MANUAL_DOCKING_INPUT

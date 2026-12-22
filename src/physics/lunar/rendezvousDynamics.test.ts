@@ -22,6 +22,9 @@ it('四次有限推力脉冲抬轨调相，轨返保持 200 km，交班后连续
   const burns = [30, 60, 90, 120].map(plan.at)
   expect(burns.map(b => b.burnIndex)).toEqual([1, 2, 3, 4])
   for (const [i, b] of burns.entries()) {
+    const start = 26 + i * 30
+    expect(V.length(plan.at(start - .01).acceleration)).toBe(0)
+    expect(V.length(plan.at(start + 2).acceleration)).toBeGreaterThan(.55)
     expect(moonSphericalAltitudeM(b.orbit.orbiterPosition)).toBeCloseTo(200000, 6)
     expect(b.propellantKg).toBeLessThan(i ? burns[i - 1].propellantKg : 40)
     expect(V.length(b.p)).toBeLessThan(i ? V.length(burns[i - 1].p) : V.length(plan.at(0).p))

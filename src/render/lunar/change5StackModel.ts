@@ -1,12 +1,23 @@
 import * as THREE from 'three'
-import { CHANGE5_SPEC as spec } from '@/core/lunar/lunarVehicles'
+import { ASCENDER_PODS, CHANGE5_SPEC as spec } from '@/core/lunar/lunarVehicles'
 import type { LunarRenderFrame } from '@/core/lunar/types'
 import { DEG } from '@/core/math'
+import { enuToThreeVector3 } from '../adapters'
 import { applyShadowFlags } from '../shadowRig'
 import { bellShape, buildLandingGear, CHANGE4_GLB_NODES, CHANGE4_RCS_NOZZLES, cylinder, disposeModel, updateLegs } from './change4Model'
 import { flagTexture, foilNormals, solarCells } from './change4Textures'
 
 const { smoothstep, lerp } = THREE.MathUtils
+
+/** 几何与喷焰共用唇缘坐标。 */
+export const ASCENDER_PORTS = ASCENDER_PODS.flatMap((ports, pod) => ports.map(({ arm, exhaust, duty }, i) => {
+  const direction = enuToThreeVector3(exhaust)
+  return {
+    name: 'CE5_ASCENT_RCS_' + pod + '_' + i, direction, duty,
+    position: enuToThreeVector3(arm).multiplyScalar(.94).setY(.5).addScaledVector(direction, .148 + .055 * .75),
+    rotation: new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), direction),
+  }
+}))
 
 /** Y-up, metres from the stack COM. The articulated hardware stays on the landing stage. */
 export class Change5StackModel {
@@ -72,8 +83,8 @@ export class Change5StackModel {
       const jet = new THREE.Mesh(rcs, graphite)
       jet.position.copy(mount.position)
       jet.quaternion.copy(mount.rotation)
-      jet.translateY(.05)
       if (mount.ratedN === 10) jet.scale.setScalar(.58)
+      jet.translateY(.055 * jet.scale.y)
       lander.add(jet)
     }
     this.legs = buildLandingGear(lander, spec, copper, silver, graphite)
@@ -105,15 +116,15 @@ export class Change5StackModel {
       pod.rotation.y = Math.PI * (.25 + i / 2)
       ascender.add(pod)
       box(pod, silver, .25, .22, .2, 0, .5, .89)
-      for (let j = 0; j < 5; j++) {
-        const nozzle = new THREE.Mesh(rcs, graphite)
-        nozzle.position.set(0, .50, .94)
-        if (j === 4) nozzle.rotation.x = -Math.PI / 2
-        else nozzle.rotation.z = j * Math.PI / 2
-        nozzle.translateY(-.148)
-        nozzle.scale.setScalar(.75)
-        pod.add(nozzle)
-      }
+    }
+    for (const port of ASCENDER_PORTS) {
+      const nozzle = new THREE.Mesh(rcs, graphite)
+      nozzle.name = port.name
+      nozzle.position.copy(port.position)
+      nozzle.quaternion.copy(port.rotation)
+      nozzle.scale.setScalar(.75)
+      nozzle.translateY(.055 * nozzle.scale.y)
+      ascender.add(nozzle)
     }
     for (const side of [-1, 1]) {
       box(ascender, silver, .56, .095, .14, side * 1.04, .44, 0)

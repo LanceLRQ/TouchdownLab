@@ -1,11 +1,12 @@
 import type { LunarOutcome, LunarRenderFrame } from '@/core/lunar/types'
-import { clamp } from '@/core/math'
+import { clamp, V } from '@/core/math'
 
-export interface LunarAudioFrame extends Pick<LunarRenderFrame, 't' | 'mainThrottle' | 'rcsThrottle' | 'legCompression' | 'sampling' | 'ascent' | 'rendezvous'> {
+export interface LunarAudioFrame extends Pick<LunarRenderFrame, 't' | 'mainThrottle' | 'rcsThrottle' | 'rcsTranslation' | 'legCompression' | 'sampling' | 'ascent' | 'rendezvous'> {
   readonly paused: boolean
   readonly timeScale: number
   readonly outcome?: LunarOutcome
   readonly verticalSpeed: number
+  readonly manualRcsCommanded?: boolean
 }
 
 function createGraph(context: AudioContext) {
@@ -127,8 +128,9 @@ export function createLunarAudio() {
     const gain = servo ? .055 : drilling ? .075 + .02 * Math.sin(t * 76) : moving ? .018 : burning ? .04 + .11 * mainThrottle : 0
     engine.gain.setTargetAtTime(outcome ? 0 : gain, now, .045)
 
-    const magnitude = Math.min(1, Math.hypot(rcsThrottle.x, rcsThrottle.y, rcsThrottle.z))
-    if (magnitude <= .08) nextPulse = 0
+    const magnitude = Math.min(1, Math.hypot(V.length(rcsThrottle), input.rcsTranslation ? V.length(input.rcsTranslation) : 0))
+    // 精调档单轴点喷弱于自动降噪门限。松开按键后仍保留姿态稳定器的降噪。
+    if (magnitude <= (input.manualRcsCommanded ? .001 : .08)) nextPulse = 0
     else if (!outcome && t >= nextPulse) {
       pulse(rcs, .025 + .06 * magnitude, magnitude > .5 ? .78 : 1.2)
       nextPulse = t + .22 * timeScale

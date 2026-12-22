@@ -99,7 +99,7 @@ type OrbitState = Pick<LunarState, 'position' | 'velocity' | 'propellantKg'>
 export function planPhasing(initial: OrbitState) {
   let { position, velocity, propellantKg } = initial
   let seconds = 0
-  const samples = [{ position, velocity, propellantKg, seconds }]
+  const samples = [{ position, velocity, propellantKg, seconds, thrustA: V.zero() }]
   const burnPositions: Vec3[] = []
   const apsides = [radius + 90_000, handoverRadius, radius + 190_000, handoverRadius]
   for (const [index, start] of PHASING_BURNS_S.entries()) {
@@ -124,8 +124,8 @@ export function planPhasing(initial: OrbitState) {
       for (let i = 0; i < count; i++) {
         // Velocity Verlet, physical substeps below 0.125 s even during compressed coast.
         const steps = Math.ceil(dt / .125), h = dt / steps
+        let thrustA = V.zero()
         for (let k = 0; k < steps; k++) {
-          let thrustA = V.zero()
           if (burning) {
             const direction = V.add(V.scale(V.cross(normal, moonRadialUp(position)), dv), V.scale(normal, trim))
             const used = thrust * h / exhaust
@@ -137,7 +137,7 @@ export function planPhasing(initial: OrbitState) {
           velocity = V.add(half, V.scale(V.add(moonGravity(position), thrustA), h / 2))
         }
         seconds += dt
-        samples.push({ position, velocity, propellantKg, seconds })
+        samples.push({ position, velocity, propellantKg, seconds, thrustA })
       }
     }
   }
@@ -158,11 +158,14 @@ export function planPhasing(initial: OrbitState) {
     const burnIndex = PHASING_BURNS_S.filter(time => time <= t).length
     if (t < handoverS) {
       const f = t * 20, i = Math.floor(f), a = samples[i], b = samples[i + 1], u = f - i
-      const orbit = orbitalPose(angle + n * (a.seconds + u * (b.seconds - a.seconds) - seconds), plane)
+      const elapsedS = a.seconds + u * (b.seconds - a.seconds)
+      const orbit = orbitalPose(angle + n * (elapsedS - seconds), plane)
       const position = V.lerp(a.position, b.position, u), velocity = V.lerp(a.velocity, b.velocity, u)
       const p = Q.rotateInverse(orbit.basis, V.sub(position, orbit.orbiterPosition))
       const v = V.sub(Q.rotateInverse(orbit.basis, velocity), V.create(n * (r0 + p.z), 0, -n * p.x))
-      return { orbit, p, v, burnIndex, propellantKg: a.propellantKg + (b.propellantKg - a.propellantKg) * u }
+      // b 保存从 a 到 b 这段采用的推进加速度，起止时刻与燃料变化一致。
+      return { orbit, p, v, burnIndex, elapsedS, acceleration: Q.rotateInverse(orbit.basis, b.thrustA),
+        propellantKg: a.propellantKg + (b.propellantKg - a.propellantKg) * u }
     }
     const u = (t - handoverS) / (spec.farDurationS - handoverS)
     const orbit = orbitalPose(angle + n * u * bridgeS, plane)
@@ -170,7 +173,7 @@ export function planPhasing(initial: OrbitState) {
     const v = V.add(V.scale(delta, 6 * u * (1 - u) / bridgeS), V.scale(v0, (1 - u) * (1 - 3 * u)))
     const a = V.add(V.scale(delta, (6 - 12 * u) / bridgeS ** 2), V.scale(v0, (6 * u - 4) / bridgeS))
     const force = V.sub(a, hillAcceleration(p, v))
-    return { orbit, p, v, burnIndex, propellantKg,
+    return { orbit, p, v, burnIndex, propellantKg, elapsedS: seconds + u * bridgeS, acceleration: force,
       flow: (ascender.dryMassKg + propellantKg) * V.length(force) / exhaust * bridgeS / (spec.farDurationS - handoverS) }
   }
   return { at, burnPositions, plane, finalAngle }

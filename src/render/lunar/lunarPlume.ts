@@ -1,35 +1,11 @@
 import * as THREE from 'three'
 import { isOrbitalLunarProfile, type LunarRenderFrame } from '@/core/lunar/types'
 import type { TerrainField } from '@/core/terrain'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { RcsExhaust } from '../rcsExhaust'
+import { createSpacecraftPlume, updateSpacecraftPlume } from '../spacecraftPlume'
+import { tileableNoiseTexture } from '../textures'
 import { CHANGE4_GLB_NODES, CHANGE4_MAIN_NOZZLE_Y, CHANGE4_RCS_PAIR_OFFSET_M, CHANGE4_RCS_NOZZLES, type Change4Model } from './change4Model'
-
-function exhaustGeometry(throat: number, rim: number, length: number, hot: number, fringe: number): THREE.BufferGeometry {
-  const geometry = new THREE.CylinderGeometry(throat, rim, length, 32, 12, true)
-  geometry.translate(0, -length / 2, 0)
-  const position = geometry.getAttribute('position')
-  const colors = new Float32Array(position.count * 4)
-  const color = new THREE.Color(), near = new THREE.Color(hot), far = new THREE.Color(fringe)
-  for (let i = 0; i < position.count; i++) {
-    const x = position.getX(i), z = position.getZ(i)
-    const v = THREE.MathUtils.clamp(-position.getY(i) / length, 0, 1)
-    const azimuth = Math.atan2(z, x)
-    const radius = throat + (rim - throat) * v ** 0.86
-    const scale = radius / Math.hypot(x, z)
-    position.setXYZ(i, x * scale, -length * v, z * scale)
-    color.copy(near).lerp(far, Math.sqrt(v))
-    const filament = 0.84 + 0.16 * Math.cos(6 * azimuth + 0.8 * v) * Math.cos(3 * azimuth)
-    colors.set([color.r, color.g, color.b, (1 - v) ** 1.65 * filament], i * 4)
-  }
-  return geometry.setAttribute('color', new THREE.BufferAttribute(colors, 4))
-}
-
-function exhaustMaterial(): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({
-    vertexColors: true, side: THREE.DoubleSide, forceSinglePass: true, transparent: true,
-    blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
-  })
-}
+import { ASCENDER_PORTS } from './change5StackModel'
 
 const PARTICLES = 256
 const DUST_STREAKS = 32
@@ -48,36 +24,18 @@ export class LunarPlume {
     side: THREE.DoubleSide, forceSinglePass: true,
   }))
   readonly deflector = new THREE.Group()
-  private readonly splitGeometry = exhaustGeometry(.15, .91, 5.6, 0xfff6ce, 0xff8030)
-  private readonly splitMaterial = exhaustMaterial()
-  private readonly outer = new THREE.Mesh(exhaustGeometry(0.20, 2.4, 2.75, 0xb9c5ff, 0x8b74e0), exhaustMaterial())
-  private readonly core = new THREE.Mesh(exhaustGeometry(0.14, 0.93, 2.15, 0xffe2ba, 0xc6b5dd), exhaustMaterial())
-  private readonly rcsLargeGeometry = exhaustGeometry(0.038, 0.30, 0.9, 0xd9ecff, 0x928acd)
-  private readonly rcsTwinGeometry = (() => {
-    const lobes = [-1, 1].map(side => this.rcsLargeGeometry.clone()
-      .scale(0.82, 1, 0.82).translate(side * CHANGE4_RCS_PAIR_OFFSET_M, 0, 0))
-    const pair = mergeGeometries(lobes)!
-    for (const lobe of lobes) lobe.dispose()
-    return pair
-  })()
-  private readonly rcsSmallGeometry = exhaustGeometry(0.016, 0.13, 0.38, 0xffebcf, 0xa1c4ec)
-  private readonly rcsMaterial = exhaustMaterial()
-  private readonly rcs = CHANGE4_RCS_NOZZLES.map(nozzle => {
-    const geometry = nozzle.paired ? this.rcsTwinGeometry : nozzle.ratedN === 150 ? this.rcsLargeGeometry : this.rcsSmallGeometry
-    const jet = new THREE.Mesh(geometry, this.rcsMaterial)
-    jet.name = nozzle.name + '-exhaust'
-    this.object.add(jet)
-    // Ascender pods sit on the diagonals, 45° from the lander's opposing pairs.
-    const side = Math.sign(nozzle.axis === 'x' ? nozzle.position.z : nozzle.position.x)
-    const arm = new THREE.Vector3(side, 0, nozzle.axis === 'y' ? -side : side).normalize()
-    const down = new THREE.Vector3(0, -1, 0)
-    const exhaust = nozzle.axis === 'z' ? new THREE.Vector3(-arm.z, 0, arm.x).multiplyScalar(nozzle.polarity)
-      : down.clone().applyQuaternion(nozzle.rotation)
-    const pod = {
-      position: arm.multiplyScalar(.94).setY(.50).addScaledVector(exhaust, .148),
-      rotation: new THREE.Quaternion().setFromUnitVectors(down, exhaust),
-    }
-    return { ...nozzle, jet, pod }
+  private readonly noise = tileableNoiseTexture({ size: 256, seed: 0xce45 })
+  private readonly split = createSpacecraftPlume(this.noise)
+  private readonly outer = createSpacecraftPlume(this.noise)
+  private readonly core = new THREE.PointLight(0xffcf94, 0, 5)
+  private readonly rcs = new RcsExhaust('lunar-rcs', CHANGE4_RCS_NOZZLES.length * 2, this.noise)
+  private readonly direction = new THREE.Vector3()
+  private readonly mouth = new THREE.Vector3()
+  private readonly mounts = [...CHANGE4_RCS_NOZZLES, ...ASCENDER_PORTS].map(port => {
+    const mount = new THREE.Object3D()
+    mount.name = port.name + '-exhaust'
+    this.object.add(mount)
+    return { port, mount }
   })
   private readonly dustPositions = new THREE.BufferAttribute(new Float32Array(PARTICLES * 3), 3).setUsage(THREE.DynamicDrawUsage)
   // Four radial stations, each with a transparent edge on either side of the illuminated center.
@@ -105,7 +63,7 @@ export class LunarPlume {
     this.dust.material.alphaMap = grainMask
     this.dust.frustumCulled = this.haze.frustumCulled = false
     this.outer.position.y = this.core.position.y = CHANGE4_MAIN_NOZZLE_Y
-    this.object.add(this.outer, this.core)
+    this.object.add(this.outer, this.core, this.rcs.mesh)
     const grains = new Float32Array(PARTICLES * 3)
     const shade = new THREE.Color(), sunlit = new THREE.Color(0xd8cbb4), shadow = new THREE.Color(0x766f69)
     for (let i = 0; i < PARTICLES; i++) {
@@ -126,7 +84,7 @@ export class LunarPlume {
     this.deflector.name = 'CE5_DEFLECTOR_PLUMES'
     this.deflector.visible = false
     for (let i = 0; i < 4; i++) {
-      const jet = new THREE.Mesh(this.splitGeometry, this.splitMaterial)
+      const jet = i === 0 ? this.split : this.split.clone()
       const angle = (i + .5) * Math.PI / 2
       jet.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)))
       this.deflector.add(jet)
@@ -142,56 +100,72 @@ export class LunarPlume {
       this.deflector.quaternion.set(q.x, q.z, -q.y, q.w)
       this.deflector.position.set(p.x, p.z, -p.y)
       this.deflector.translateY(.95)
-      this.splitMaterial.opacity = split * (.89 + .1 * Math.sin(frame.t * 67))
-      this.deflector.scale.setScalar(.7 + .3 * split)
+      updateSpacecraftPlume(this.split, { t: frame.t, throttle: split, radius: .15, length: 5.6, spread: .5 })
+      for (const jet of this.deflector.children) {
+        jet.visible = this.split.visible
+        jet.scale.copy(this.split.scale)
+      }
     }
     const cutoff = frame.gammaCutoff
     const cutoffAge = cutoff ? frame.t - cutoff.t : -1
     const stopped = cutoffAge >= 0 || frame.phase === 'FREE_FALL_TOUCHDOWN' || frame.phase === 'TOUCHDOWN' || frame.phase === 'FAILED'
     const throttle = stopped ? 0 : THREE.MathUtils.clamp(frame.mainThrottle, 0, 1)
-    this.outer.visible = this.core.visible = throttle > 0
-    if (throttle > 0) {
-      const nozzle = this.model?.getAssetNozzlePose(CHANGE4_GLB_NODES.mainNozzle)
-      for (const flame of [this.core, this.outer]) {
-        if (frame.ascent) {
-          flame.position.set(0, -.23, 0)
-          flame.quaternion.identity()
-        } else if (nozzle) {
-          flame.position.copy(nozzle.position)
-          flame.quaternion.copy(nozzle.rotation)
-        } else {
-          flame.position.set(0, CHANGE4_MAIN_NOZZLE_Y, 0)
-          flame.quaternion.identity()
-        }
+    const nozzle = this.model?.getAssetNozzlePose(CHANGE4_GLB_NODES.mainNozzle)
+    if (nozzle && !frame.ascent) {
+      this.outer.position.copy(nozzle.position)
+      this.outer.quaternion.copy(nozzle.rotation)
+    } else {
+      this.outer.position.set(0, frame.ascent ? -.23 : CHANGE4_MAIN_NOZZLE_Y, 0)
+      this.outer.quaternion.identity()
+    }
+    const proximity = THREE.MathUtils.clamp(1 - frame.altitudeM / 40, 0, 1)
+    const braking = isOrbitalLunarProfile(frame.profile)
+      ? THREE.MathUtils.smoothstep(frame.sphericalAltitudeM ?? frame.altitudeM, 2400, 6500) * throttle : 0
+    const power = updateSpacecraftPlume(this.outer, {
+      t: frame.t, throttle, radius: frame.ascent ? .177 : .24, length: frame.ascent ? 3.5 : 4 + 3.1 * braking,
+      spread: 1.25 + .52 * proximity, ignitionS: frame.engineIgnitionS,
+      cutoffS: frame.engineCutoffS ?? cutoff?.t, cutoffThrottle: cutoff?.throttle,
+      clearance: frame.ascent ? frame.ascent.clearanceM + .12 : frame.nozzleClearanceM ?? frame.altitudeM + this.outer.position.y,
+    })
+    this.core.position.copy(this.outer.position)
+    this.core.intensity = 1.8 * power
+
+    const ascending = !!(frame.ascent || frame.rendezvous)
+    // 远程导引压缩了轨道时间，释放速度必须和未压缩的粒龄配对。
+    this.rcs.begin(frame.rendezvous?.phasingElapsedS ?? frame.t, frame.position, frame.attitude, frame.velocity, frame.angularVelocity,
+      ascending ? 'ascender' : frame.vehicle)
+    // 粒子按占空比调节亮度、尺寸与寿命。按渲染帧采样开关相位会漏掉短脉冲。
+    let i = 0
+    for (const { port, mount } of this.mounts) {
+      mount.visible = false
+      if (ascending !== ('duty' in port)) continue
+      const index = i++ * 2
+      if ('duty' in port) {
+        const duty = port.duty(frame)
+        if (duty <= 1e-8) continue
+        mount.visible = true
+        mount.position.copy(port.position)
+        mount.quaternion.copy(port.rotation)
+        this.rcs.emit(index, port.position, port.direction, duty, .081)
+      } else {
+        const demand = port.polarity * frame.rcsThrottle[port.axis]
+        const large = port.ratedN === 150
+        const duty = large ? (demand - .18) / .82 : demand / .24
+        if (duty <= 1e-8) continue
+        const pose = this.model?.getAssetNozzlePose(port.name) ?? port
+        mount.visible = true
+        mount.position.copy(pose.position)
+        mount.quaternion.copy(pose.rotation)
+        this.direction.set(0, -1, 0).applyQuaternion(pose.rotation)
+        if (port.paired && frame.vehicle !== 'CHANGE5') {
+          for (let side = 0; side < 2; side++) {
+            this.mouth.set((2 * side - 1) * CHANGE4_RCS_PAIR_OFFSET_M, 0, 0).applyQuaternion(pose.rotation).add(pose.position)
+            this.rcs.emit(index + side, this.mouth, this.direction, duty, .062)
+          }
+        } else this.rcs.emit(index, pose.position, this.direction, duty, large ? .076 : .032)
       }
-      const proximity = THREE.MathUtils.clamp(1 - frame.altitudeM / 40, 0, 1)
-      const braking = isOrbitalLunarProfile(frame.profile)
-        ? THREE.MathUtils.smoothstep(frame.sphericalAltitudeM ?? frame.altitudeM, 2400, 6500) * throttle : 0
-      const spread = (1 + 0.45 * braking) * (0.68 + Math.sqrt(throttle) * 0.54) * (1 + proximity * 0.24)
-      const length = (1 + 0.80 * braking) * (0.70 + throttle * 0.74) * (1 - proximity * 0.21)
-      const expansion = frame.ascent ? .65 * spread : spread
-      const plumeLength = frame.ascent ? Math.min(.86 * length, (frame.ascent.clearanceM + .12) / 2.75) : length
-      this.outer.scale.set(expansion, plumeLength, expansion)
-      this.core.scale.set(expansion, plumeLength * (0.975 + 0.025 * Math.sin(frame.t * 37)), expansion)
-      this.outer.material.opacity = (0.31 + 0.16 * braking) * Math.sqrt(throttle)
-      this.core.material.opacity = (0.64 + 0.15 * braking) * Math.sqrt(throttle)
     }
-    const { x, y, z } = frame.rcsThrottle
-    const demandAxes = frame.ascent || frame.rendezvous ? { x: (x + y) * Math.SQRT1_2, y: (y - x) * Math.SQRT1_2, z } : frame.rcsThrottle
-    for (const mount of this.rcs) {
-      const { axis, polarity, ratedN, name, jet } = mount
-      const demand = polarity * demandAxes[axis]
-      const duty = THREE.MathUtils.clamp(ratedN === 150 ? (demand - 0.18) / 0.82 : demand / 0.24, 0, 1)
-      const pulse = (frame.t * (ratedN === 150 ? 8 : 12)) % 1
-      jet.visible = pulse < duty
-      if (!jet.visible) continue
-      const nozzle = frame.ascent || frame.rendezvous ? mount.pod : this.model?.getAssetNozzlePose(name) ?? mount
-      jet.position.copy(nozzle.position)
-      jet.quaternion.copy(nozzle.rotation)
-      const length = 0.65 + 0.35 * duty
-      jet.scale.set(1, length, 1)
-    }
-    this.rcsMaterial.opacity = 0.72
+    this.rcs.end(1)
 
     // After cutoff, freeze the emitting footprint and advance only the grains already in flight.
     const residual = cutoff && cutoffAge >= 0 ? cutoff : undefined
@@ -232,17 +206,15 @@ export class LunarPlume {
   }
 
   dispose(): void {
-    this.splitGeometry.dispose()
-    this.splitMaterial.dispose()
+    this.split.geometry.dispose()
+    this.split.material.dispose()
     this.deflector.clear()
     this.outer.geometry.dispose()
     this.outer.material.dispose()
-    this.core.geometry.dispose()
-    this.core.material.dispose()
-    this.rcsLargeGeometry.dispose()
-    this.rcsSmallGeometry.dispose()
-    this.rcsTwinGeometry.dispose()
-    this.rcsMaterial.dispose()
+    this.core.dispose()
+    this.rcs.mesh.geometry.dispose()
+    this.rcs.mesh.material.dispose()
+    this.noise.dispose()
     this.haze.geometry.dispose()
     this.haze.material.dispose()
     this.dust.geometry.dispose()

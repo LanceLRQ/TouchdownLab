@@ -5,7 +5,7 @@ import type { LunarRenderFrame, LunarState } from '@/core/lunar/types'
 import { bi } from '@/i18n'
 import { clamp, RAD } from '@/core/math'
 import { lunarMotion } from '@/sim/lunarSimulation'
-import { lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
+import { ASCENDER_PODS, lunarVehicleSpec } from '@/core/lunar/lunarVehicles'
 import { LUNAR_ASCENT_LABELS, LUNAR_CLAW_LABELS } from './lunarLabels'
 import { createDial, reading, svg, numberText } from './broadcastUi'
 import { bindLocale, el, refreshLocalized, setText } from './localizedDom'
@@ -141,9 +141,10 @@ export function createLunarInstruments() {
     setText(thrust, state.thrustN > 0 ? Math.round(state.thrustN) + ' N' : 'OFF')
     setText(percent, Math.round(throttle) + '%')
     setText(propulsion.readout, 'PROP ' + numberText(state.propellantKg, 1) + ' kg')
-    // The model exposes signed body torques, not individual nozzle duty cycles.
+    // 上升器按四个推进舱显示当前最高开阀需求，包含交会平移。
     const { x, y, z } = frame.rcsThrottle
-    const demand = [Math.max(x, z), Math.max(y, -z), Math.max(-y, -z), Math.max(-x, z)]
+    const demand = spacecraft ? ASCENDER_PODS.map(ports => Math.max(...ports.map(port => port.duty(frame))))
+      : [Math.max(x, z), Math.max(y, -z), Math.max(-y, -z), Math.max(-x, z)]
     jets.forEach((dot, i) => {
       dot.dataset.active = String(demand[i] > 0.001)
       dot.style.setProperty('--duty', String(Math.max(0, demand[i])))

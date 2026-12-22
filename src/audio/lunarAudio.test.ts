@@ -61,6 +61,28 @@ it('上升器释放只发一次爆栓声，独立于主阀，切换高频壳体�
   audio.dispose()
 })
 
+it('纯平移开阀也触发喷气脉冲', () => {
+  const { audio, start } = setup()
+  audio.update({ ...frame, mainThrottle: 0, rcsTranslation: { x: 0, y: 0, z: .3 } })
+  expect(start).toHaveBeenCalledOnce()
+  audio.dispose()
+})
+
+it('精调单轴平移和转动能听见，空指令和自动微调保持静音', () => {
+  const { audio, start } = setup()
+  const idle = { ...frame, mainThrottle: 0 }
+  const move = { ...idle, rcsTranslation: { x: 0, y: 0, z: .04 / .55 } }
+  const turn = { ...idle, rcsThrottle: { x: 12 / 220, y: 0, z: 0 } }
+  audio.update(move)
+  audio.update(turn)
+  audio.update({ ...idle, manualRcsCommanded: true })
+  expect(start).not.toHaveBeenCalled()
+  audio.update({ ...move, manualRcsCommanded: true })
+  audio.update({ ...turn, t: .3, manualRcsCommanded: true })
+  expect(start).toHaveBeenCalledTimes(2)
+  audio.dispose()
+})
+
 it('点火、关机、姿控脉冲和异步触腿按边沿触发，失败撞击只播放一次', () => {
   const { audio, start, close } = setup()
   audio.update(frame)

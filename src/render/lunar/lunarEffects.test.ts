@@ -126,10 +126,11 @@ describe('月球三维扫描与真空羽流', () => {
     const off = { ...frame, phase: 'FREE_FALL_TOUCHDOWN' as const, position: { x: 0.5, y: 2, z: 3.8 },
       gammaCutoff: { t: 4, position: { x: 0, y: 0, z: 4 }, throttle: 0.32 } }
     plume.update(off, terrain)
-    expect(main.visible).toBe(false)
+    expect(main.visible).toBe(true)
     const points = plume.dust.geometry.getAttribute('position')
     const atCutoff = Math.hypot(points.getX(0), points.getZ(0)), opacity = plume.dust.material.opacity
     plume.update({ ...off, t: 4.4 }, terrain)
+    expect(main.visible).toBe(false)
     expect(plume.dust.material.opacity).toBeLessThan(opacity)
     expect(Math.hypot(points.getX(0), points.getZ(0))).toBeGreaterThan(atCutoff)
     expect(points.getY(0) - terrain.heightAt(points.getX(0), -points.getZ(0))).toBeLessThan(0.35)
@@ -141,18 +142,51 @@ describe('月球三维扫描与真空羽流', () => {
     plume.dispose()
   })
 
-  it('姿控脉冲按力矩符号、推力级和通电占空比选喷口', () => {
+  it('着陆器按力矩符号与推力级选喷口，占空比控制粒子亮度，关阀后余气消散', () => {
     const plume = new LunarPlume()
+    const particles = plume.object.getObjectByName('lunar-rcs') as THREE.Mesh<THREE.InstancedBufferGeometry>
+    const alpha = particles.geometry.attributes.iColorAlpha
     const jets = (label: string) => plume.object.getObjectByName('CE4_RCS_X_A_' + label + '-exhaust')!.visible
     const rcs = (t: number, x: number) => plume.update({ ...frame, t, rcsThrottle: { x, y: 0, z: 0 } }, terrain)
     rcs(0, -0.12)
     expect([jets('NEG_10'), jets('NEG_150'), jets('POS_10')]).toEqual([true, false, false])
+    const half = alpha.getW(0)
     rcs(0.06, -0.12)
-    expect(jets('NEG_10')).toBe(false)
+    expect(jets('NEG_10')).toBe(true)
+    expect(alpha.getW(0)).toBe(half)
+    rcs(0.07, -0.03)
+    expect(alpha.getW(0)).toBeGreaterThan(0)
+    expect(alpha.getW(0)).toBeLessThan(half)
     rcs(0, 0.55)
     expect([jets('POS_150'), jets('NEG_150')]).toEqual([true, false])
     rcs(0.10, 0.55)
+    expect(jets('POS_150')).toBe(true)
+    rcs(0.11, 0)
     expect(jets('POS_150')).toBe(false)
+    expect(particles.visible).toBe(true)
+    rcs(0.3, 0)
+    expect(particles.visible).toBe(false)
+    plume.dispose()
+  })
+
+  it.each([30, 60])('嫦五交会精调在 %i fps 和不同起始相位下持续可见', fps => {
+    const plume = new LunarPlume()
+    const particles = plume.object.getObjectByName('lunar-rcs') as THREE.Mesh<THREE.InstancedBufferGeometry>
+    const zero = frame.rcsThrottle
+    const fine: LunarRenderFrame = { ...frame, phase: 'LOR_APPROACH', mainThrottle: 0, vehicle: 'CHANGE5',
+      rcsTranslation: { ...zero, x: .04 / .55 }, rendezvous: {
+        stage: 'APPROACH', sensor: 'OPTICAL', rangeM: 30, closingRateMps: 0, lateralErrorM: 0, attitudeErrorRad: 0,
+        orbiterPosition: zero, orbiterAttitude: frame.attitude, relativePosition: { ...zero, x: 30 }, relativeVelocity: zero,
+        clawProgress: 0, transferMm: 0, docked: false, manualControl: true, fineMode: true,
+      } }
+    for (const start of [60, 60.005]) {
+      for (let i = 1; i <= 2 * fps; i++) {
+        const t = start + Math.floor(i * 200 / fps) / 200
+        plume.update({ ...fine, t }, terrain)
+        expect(particles.visible).toBe(true)
+        expect(particles.geometry.attributes.iColorAlpha.getW(0)).toBeGreaterThan(0)
+      }
+    }
     plume.dispose()
   })
 })

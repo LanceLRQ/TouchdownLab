@@ -281,6 +281,7 @@ export interface LunarRendezvous {
   readonly attitudeErrorRad: number
   readonly holdPointM?: number
   readonly burnIndex?: number
+  readonly phasingElapsedS?: number
   readonly burnTotal?: number
   readonly burnPositions?: readonly Vec3[]
   readonly orbiterPosition: Vec3
@@ -370,6 +371,13 @@ export interface LunarRenderFrame {
   /** Latched emission state for deterministic dust dispersal after engine cutoff. */
   readonly gammaCutoff?: { readonly t: number; readonly position: Vec3; readonly throttle: number }
   readonly mainThrottle: number
+  readonly engineIgnitionS?: number
+  readonly engineCutoffS?: number
+  readonly nozzleClearanceM?: number
+  readonly velocity?: Vec3
+  readonly angularVelocity?: Vec3
+  /** Normalized translation demand in body coordinates, separate from attitude control. */
+  readonly rcsTranslation?: Vec3
   /** Signed, normalized body-axis RCS commands in [-1, 1]. */
   readonly rcsThrottle: Vec3
   readonly scan?: LidarScanObservation
