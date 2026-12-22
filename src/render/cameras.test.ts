@@ -61,6 +61,74 @@ function makeCameraTarget(overrides: Partial<CameraTarget> = {}): CameraTarget {
   }
 }
 
+describe('超重与星舰组合体默认跟随', () => {
+  it.each([[1280, 720], [390, 844]])('%d×%d 能看到船头和喷口下方 15 m 的尾焰', (width, height) => {
+    const rig = new CameraRig(document.createElement('div'), new THREE.Vector3(), new THREE.Vector3())
+    rig.resize(width, height)
+    const target = makeCameraTarget({
+      position: new THREE.Vector3(0, 500, 0),
+      velocity: new THREE.Vector3(0, 300, 0),
+      chaseSpanM: SUPER_HEAVY_SPEC.totalLength,
+    })
+    const camera = rig.getActiveCameras()[0]!.camera
+    function project(y: number) {
+      return new THREE.Vector3(0, y - SUPER_HEAVY_SPEC.length / 2, 0)
+        .applyQuaternion(target.quaternion).add(target.position).project(camera)
+    }
+    rig.update(5, target)
+    camera.updateMatrixWorld()
+    expect((1 - project(SUPER_HEAVY_SPEC.totalLength).y) * height / 2).toBeGreaterThan(54)
+    expect((1 - project(-15).y) * height / 2).toBeLessThan(height - 180)
+    target.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -Math.PI / 2)
+    target.velocity.set(0, 0, 0)
+    rig.update(5, target)
+    camera.updateMatrixWorld()
+    expect(Math.abs(project(SUPER_HEAVY_SPEC.totalLength).x)).toBeLessThan(0.95)
+    expect(Math.abs(project(-15).x)).toBeLessThan(0.95)
+    rig.dispose()
+  })
+
+  it('起飞转向期间不因航向插值临时靠近组合体', () => {
+    const rig = new CameraRig(document.createElement('div'), new THREE.Vector3(), new THREE.Vector3())
+    rig.resize(1280, 720)
+    const target = makeCameraTarget({ chaseSpanM: SUPER_HEAVY_SPEC.totalLength })
+    rig.update(0, target)
+    const camera = rig.getActiveCameras()[0]!.camera
+    const distance = camera.position.distanceTo(target.position)
+    target.velocity.set(8, 95, 1)
+    for (let i = 0; i < 120; i++) {
+      rig.update(1 / 60, target)
+      expect(camera.position.distanceTo(target.position)).toBeCloseTo(distance)
+    }
+    rig.dispose()
+  })
+
+  it('分离后平滑恢复原机距，手动缩放后保留机距直到复位', () => {
+    const rig = new CameraRig(document.createElement('div'), new THREE.Vector3(), new THREE.Vector3())
+    rig.resize(1280, 720)
+    const booster = makeCameraTarget({ position: new THREE.Vector3(0, 500, 0) })
+    const stack = { ...booster, chaseSpanM: SUPER_HEAVY_SPEC.totalLength }
+    const distance = () => rig.getActiveCameras()[0]!.camera.position.distanceTo(booster.position)
+    rig.update(0, stack)
+    const full = distance()
+    rig.update(1 / 60, booster)
+    expect(distance()).toBeLessThan(full)
+    expect(distance()).toBeGreaterThan(0.9 * full)
+    rig.update(10, booster)
+    expect(distance()).toBeCloseTo(Math.hypot(25, 40, 100))
+    rig.update(10, stack)
+    rig.applyViewInput(0, 0, Math.log(0.5))
+    rig.update(10, stack)
+    expect(distance()).toBeCloseTo(full / 2)
+    rig.update(10, booster)
+    expect(distance()).toBeCloseTo(full / 2)
+    rig.resetView()
+    rig.update(10, stack)
+    expect(distance()).toBeCloseTo(full)
+    rig.dispose()
+  })
+})
+
 describe('超重助推器回收侧景', () => {
   it.each([[1280, 720], [1920, 1080]])('%d×%d 的点火、进塔与合臂避开 HUD 和工程抽屉', (width, height) => {
     const rig = new CameraRig(document.createElement('div'), new THREE.Vector3(), new THREE.Vector3())

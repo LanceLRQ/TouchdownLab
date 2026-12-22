@@ -33,6 +33,8 @@ export interface VehicleModel {
   readonly object: THREE.Group
   readonly plumeProfile: PlumeProfile
   readonly stackLength?: number
+  /** 默认跟随镜头需要容纳的组合体全长（米），分离后恢复常规机距。 */
+  readonly chaseSpanM?: number
   update(state: VehicleState, derived: DerivedState, actuator: ActuatorState, dt: number, netCatchMechanism?: NetCatchMechanismState | null): void
   /** 重跑仿真时恢复初始装配状态 */
   reset(): void

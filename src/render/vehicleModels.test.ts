@@ -672,8 +672,11 @@ it('超重回拨到热分离前或重置时清除上面级尾焰', () => {
 
   model.update(hot.state, hot.derived, hot.actuator, 0)
   expect(plumes.every(plume => plume.visible)).toBe(true)
+  expect(model.chaseSpanM).toBe(BOOSTER_LENGTH + SHIP_LENGTH)
   model.update(separated.state, separated.derived, separated.actuator, 0)
+  expect(model.chaseSpanM).toBeUndefined()
   model.update(before.state, before.derived, before.actuator, 0)
+  expect(model.chaseSpanM).toBe(BOOSTER_LENGTH + SHIP_LENGTH)
   expect(plumes.every(plume => !plume.visible)).toBe(true)
 
   model.update(hot.state, hot.derived, hot.actuator, 0)

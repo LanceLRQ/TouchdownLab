@@ -719,6 +719,7 @@ export function netCatchTowerView(deckTopY: number) {
 export interface CameraTarget {
   position: THREE.Vector3
   framingCenter?: THREE.Vector3
+  chaseSpanM?: number
   /** 目标处的当地竖直方向；缺省为场景 +Y。 */
   localUp?: THREE.Vector3
   quaternion: THREE.Quaternion
@@ -835,6 +836,7 @@ export class CameraRig {
 
   // CHASE 与 ENTRY 各自保留拖拽和滚轮状态。
   private readonly chaseOrbit = { ...DEFAULT_CHASE_ORBIT }
+  private chaseManualZoom = false
   private readonly entryOrbit = { ...DEFAULT_ENTRY_ORBIT }
   private readonly entryOffset = chaseOrbitOffset(DEFAULT_ENTRY_ORBIT)
   private readonly scratchOffset = new THREE.Vector3()
@@ -1098,6 +1100,7 @@ export class CameraRig {
       case 'SPLIT':
       case 'ENTRY': {
         const orbit = this.mode === 'ENTRY' ? this.entryOrbit : this.chaseOrbit
+        if (orbit === this.chaseOrbit && pixelDelta !== 0) this.chaseManualZoom = true
         orbit.distance = clampChaseDistance(
           applyExponentialZoom(orbit.distance, pixelDelta, WHEEL_DISTANCE_SENSITIVITY_PER_PIXEL),
         )
@@ -1148,6 +1151,7 @@ export class CameraRig {
       case 'CHASE':
       case 'ENTRY': {
         const orbit = this.mode === 'ENTRY' ? this.entryOrbit : this.chaseOrbit
+        if (orbit === this.chaseOrbit && zoomDelta !== 0) this.chaseManualZoom = true
         orbit.azimuth -= yawDeltaRad
         orbit.elevation = clampChaseElevation(orbit.elevation + pitchDeltaRad)
         orbit.distance = clampChaseDistance(orbit.distance * Math.exp(zoomDelta))
@@ -1188,6 +1192,7 @@ export class CameraRig {
       case 'CHASE':
       case 'SPLIT':
         Object.assign(this.chaseOrbit, DEFAULT_CHASE_ORBIT)
+        this.chaseManualZoom = false
         break
       case 'ENTRY':
         Object.assign(this.entryOrbit, DEFAULT_ENTRY_ORBIT)
@@ -1289,6 +1294,7 @@ export class CameraRig {
       this.chaseOrbit.azimuth = this.showcaseDefaultAzimuth + this.chaseHeading
       this.chaseOrbit.elevation = DEFAULT_CHASE_ORBIT.elevation
       this.chaseOrbit.distance = DEFAULT_CHASE_ORBIT.distance
+      this.chaseManualZoom = false
       this.chaseOffsetInitialized = false
     }
     this.transitionFromPosition.copy(this.showcaseCamera.position)
@@ -1877,18 +1883,38 @@ export class CameraRig {
     this.chaseHeading = dampAngleShortestPath(this.chaseHeading, this.chaseHeadingTarget, dt, CHASE_HEADING_TAU)
     const desiredOffset = chaseOrbitOffset(this.chaseOrbit, this.scratchOffset)
     offsetAtHeading(this.chaseHeading, desiredOffset, desiredOffset)
+    const span = this.mode !== 'SPLIT' && !this.chaseManualZoom ? target.chaseSpanM : undefined
+    if (!this.chaseManualZoom) {
+      let distance = DEFAULT_CHASE_ORBIT.distance
+      if (span) {
+        // 50° 视场以助推器中心为锚点，给船头和底栏上方的尾焰留出空间。
+        distance = 2.05 * span
+        if (this.chaseCamera.aspect < 1) {
+          const axis = this.scratchForward.copy(WORLD_UP).applyQuaternion(target.quaternion)
+          const right = this.scratchSide.crossVectors(WORLD_UP, desiredOffset).normalize()
+          distance *= Math.max(1, Math.abs(axis.dot(right)) / this.chaseCamera.aspect)
+        }
+      }
+      if (distance !== this.chaseOrbit.distance) {
+        this.chaseOrbit.distance = distance
+        desiredOffset.setLength(distance)
+      }
+    }
     if (!this.chaseOffsetInitialized) {
       this.chaseOffset.copy(desiredOffset)
       this.chaseOffsetInitialized = true
     } else {
+      // 起飞转向时偏移向量沿弦插值会临时拉近镜头，整箭取景时单独平滑机距。
+      const radius = span ? expDamp(this.chaseOffset.length(), this.chaseOrbit.distance, dt, CHASE_POSITION_TAU) : 0
       expDampVec3(this.chaseOffset, desiredOffset, dt, CHASE_POSITION_TAU)
+      if (span) this.chaseOffset.setLength(radius)
     }
     const offset = this.scratchOffset.copy(this.chaseOffset)
     if (groupDistance > offset.length()) offset.setLength(groupDistance)
     this.chaseCamera.position.copy(framingCenter).add(offset)
     this.keepAboveSurface(this.chaseCamera.position)
     const chaseDistance = offset.length()
-    this.scratchSide.copy(target.velocity).multiplyScalar(0.06).clampLength(0, Math.min(18, 0.12 * chaseDistance))
+    this.scratchSide.copy(target.velocity).multiplyScalar(0.06).clampLength(0, Math.min(span ? 5 : 18, 0.12 * chaseDistance))
     expDampVec3(this.chaseLookAhead, this.scratchSide, dt, CHASE_LOOK_AHEAD_TAU)
     this.chaseCamera.lookAt(this.scratchForward.copy(framingCenter).add(this.chaseLookAhead))
     this.applyShake(this.chaseCamera, target.position, true)

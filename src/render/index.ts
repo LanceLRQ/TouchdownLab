@@ -607,6 +607,7 @@ function buildRenderer(container: HTMLElement, config: SimConfig, options: Rende
 
     cameraTarget.position = rocket.getBodyPosition()
     cameraTarget.framingCenter = rocket.getFramingPosition?.()
+    cameraTarget.chaseSpanM = rocket.chaseSpanM
     cameraTarget.quaternion = rocket.getBodyQuaternion()
     if (showcase) {
       const span = rocket.stackLength ?? vehicleSpec(setup.vehicle).totalLength

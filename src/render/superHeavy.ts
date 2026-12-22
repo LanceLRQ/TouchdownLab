@@ -25,7 +25,7 @@ import {
 import { beamGeometry, mergeAll } from './structureGeometry'
 import { createParticleBillboards } from './particles'
 import { LENGTH_VACUUM_BOOST, PlumeSystem, type PlumeShield } from './plume'
-import { StarshipBody, STARSHIP_PLUME, stainlessMaterial } from './starshipBody'
+import { SHIP_LENGTH, StarshipBody, STARSHIP_PLUME, stainlessMaterial } from './starshipBody'
 import { engineMetalMaterial } from './textures'
 import type { PlumeProfile, VehicleModel } from './vehicleModel'
 
@@ -578,6 +578,10 @@ export class SuperHeavyModel implements VehicleModel {
 
   getRcsMounts(): THREE.Object3D[] {
     return this.rcsMounts
+  }
+
+  get chaseSpanM(): number | undefined {
+    return this.upperSeparated ? undefined : BOOSTER_LENGTH + SHIP_LENGTH
   }
 
   getBodyPosition(): THREE.Vector3 {
