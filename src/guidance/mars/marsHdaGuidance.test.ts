@@ -27,7 +27,7 @@ describe('火星光学粗避障和激光选址', () => {
       const zone = { x: 0, y: 0, radiusM: 6 }
       const { map, target } = scanMarsHda(new MarsTerrainField(config), nav, config, zone)
       expect([map.width, map.height, map.spacingM]).toEqual([101, 101, 0.5])
-      expect(map.binocularBackup).toBe(true)
+      expect(map.binocularBackup).toBe(false)
       expect(target?.safe).toBe(true)
       expect(Math.hypot(target!.x, target!.y)).toBeGreaterThan(zone.radiusM)
       const assessment = evaluateManualMarsSite(map, target!.x, target!.y, nav)
@@ -38,7 +38,12 @@ describe('火星光学粗避障和激光选址', () => {
 
   it('手动点击能区分图外、燃料不可达、沙尘与背罩风险，独立重评不改变 DEM', () => {
     const { map, target } = scanMarsHda(terrain, nav, { ...flat, dustOpacity: 0.95 })
-    expect(target).toMatchObject({ x: 0, y: 0 })
+    expect(map.binocularBackup).toBe(true)
+    expect(target?.safe).toBe(true)
+    expect(Math.hypot(target!.x, target!.y)).toBeLessThan(5)
+    const clear = scanMarsHda(terrain, nav, flat)
+    expect(clear.map.binocularBackup).toBe(false)
+    expect(map.elevation[42]).not.toBe(clear.map.elevation[42])
     const clean = evaluateManualMarsSite(map, 0, 0, nav)
     const zone = { x: 0, y: 0, radiusM: 10 }
     expect(evaluateManualMarsSite(map, 0, 0, nav, TIANWEN1_SPEC, zone)).toMatchObject({

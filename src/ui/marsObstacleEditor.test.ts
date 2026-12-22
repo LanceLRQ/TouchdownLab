@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { defaultMarsConfig, generateMarsObstacles, MarsTerrainField, type MarsObstacle } from '@/core/mars'
 import { resetLocaleForTests, setLocale } from '@/i18n'
+import { createMarsSimulation } from '@/sim/marsSimulation'
 import { createMarsObstacleEditor } from './marsObstacleEditor'
 
 afterEach(() => {
@@ -30,6 +31,31 @@ it('在乌托邦平原按东、北坐标放置玄武岩和浅坑，应用前不�
   const terrain = new MarsTerrainField({ ...config, customObstacles })
   expect(terrain.heightAt(10, 10)).toBeGreaterThan(0)
   expect(terrain.heightAt(-10, 0)).toBeLessThan(0)
+  editor.dispose()
+})
+
+it('远离 ENU 原点的精扫靶区使用世界坐标，指针、键盘、删除和自动随机共用同一中心', () => {
+  const sim = createMarsSimulation({ profile: 'TW1_HOVER_HDA', manualSitePick: true })
+  sim.stepBy(30)
+  const grid = { ...sim.state.hazardMap!, originX: 1320.25, originY: -440.125 }
+  const center = { x: grid.originX + 25, y: grid.originY + 25 }
+  const apply = vi.fn()
+  const editor = createMarsObstacleEditor(apply)
+  document.body.append(editor.element)
+  editor.open(sim.config, undefined, grid)
+  const map = editor.element.querySelector('canvas')!
+  vi.spyOn(map, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 300, 300))
+  map.dispatchEvent(new MouseEvent('pointerdown', { clientX: 150, clientY: 150 }))
+  map.dispatchEvent(new MouseEvent('pointerdown', { clientX: 150, clientY: 150, button: 2 }))
+  map.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+  map.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+  map.dispatchEvent(new MouseEvent('pointerdown', { clientX: 200, clientY: 100 }))
+  editor.element.querySelector<HTMLButtonElement>('.ui-button--primary')!.click()
+  expect(apply.mock.calls[0][0]).toMatchObject([{ x: center.x, y: center.y + .5 }, { x: center.x + 10, y: center.y + 10 }])
+  editor.open(sim.config, undefined, grid)
+  editor.element.querySelector<HTMLButtonElement>('.lunar-obstacle-editor__actions button')!.click()
+  editor.element.querySelector<HTMLButtonElement>('.ui-button--primary')!.click()
+  expect(apply.mock.calls[1][0]).toEqual(generateMarsObstacles(sim.config.seed + 1, 16, center))
   editor.dispose()
 })
 

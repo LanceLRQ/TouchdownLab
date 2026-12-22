@@ -1,4 +1,4 @@
-import { generateMarsObstacles, MarsTerrainField, type MarsObstacle, type MarsSimConfig } from '@/core/mars'
+import { generateMarsObstacles, MarsTerrainField, type MarsHazardMap, type MarsObstacle, type MarsSimConfig } from '@/core/mars'
 import { clamp } from '@/core/math'
 import { onLocaleChange } from '@/i18n'
 import { broadcastButton as button } from './broadcastUi'
@@ -42,41 +42,47 @@ export function createMarsObstacleEditor(onApply: (obstacles: readonly MarsObsta
   base.width = base.height = span * 2
   let config: MarsSimConfig
   let draft: MarsObstacle[] = []
+  let center = { x: 0, y: 0 }, scanRadius = 0
   let generation = 0, serial = 0, x = 0, y = 0
   const limit = (v: number) => clamp(Math.round(v * 2) / 2, -span / 2, span / 2)
 
   function draw(changed = false) {
-    position.value = `E ${x.toFixed(1)} m · N ${y.toFixed(1)} m`
-    if (changed) bindLocale(count, [`${draft.length} 个自定义障碍`, `${draft.length} custom obstacles`])
+    position.value = `E ${(center.x + x).toFixed(1)} m · N ${(center.y + y).toFixed(1)} m`
+    if (changed) bindLocale(count, [
+      `${draft.length} 个自定义障碍 · ${scanRadius ? '虚线为精扫范围' : '未到达精扫，显示原点附近'}`,
+      `${draft.length} custom obstacles · ${scanRadius ? 'Dashed line marks the fine scan' : 'No fine scan, showing origin'}`,
+    ])
     const ctx = typeof CanvasRenderingContext2D === 'undefined' ? null : map.getContext('2d')
     if (!ctx) return
     if (changed) {
       // 与激光雷达共用 0.5 m 采样间距，只在地形变化时重绘底图。
       const terrain = new MarsTerrainField({ ...config, customObstacles: draft })
+      const datum = terrain.heightAt(center.x, center.y)
       const layer = base.getContext('2d')!
       for (let j = 0; j < base.height; j++) {
-        let prev = terrain.heightAt(-span / 2, (span - j) / 2)
+        const north = center.y + (span - j) / 2
+        let prev = terrain.heightAt(center.x - span / 2, north)
         for (let i = 0; i < base.width; i++) {
-          const h = terrain.heightAt((i - span) / 2, (span - j) / 2)
-          layer.fillStyle = `hsl(19 46% ${clamp(37 + h * 12 + (h - prev) * 54, 10, 78)}%)`
+          const h = terrain.heightAt(center.x + (i - span) / 2, north)
+          layer.fillStyle = `hsl(19 46% ${clamp(37 + (h - datum) * 12 + (h - prev) * 54, 10, 78)}%)`
           layer.fillRect(i, j, 1, 1)
           prev = h
         }
       }
     }
     ctx.drawImage(base, 0, 0, map.width, map.height)
-    const center = map.width / 2
+    const mid = map.width / 2, r = scanRadius * scale
     ctx.strokeStyle = '#ffffff9c'
     ctx.setLineDash([5, 5])
-    ctx.strokeRect(center - 25 * scale, center - 25 * scale, 50 * scale, 50 * scale)
+    if (r) ctx.strokeRect(mid - r, mid - r, 2 * r, 2 * r)
     ctx.setLineDash([])
     for (const obstacle of draft) {
       ctx.strokeStyle = obstacle.kind === 'CRATER' ? '#72e7ff' : '#ffd584'
       ctx.beginPath()
-      ctx.arc(center + obstacle.x * scale, center - obstacle.y * scale, obstacle.radiusM * scale, 0, Math.PI * 2)
+      ctx.arc(mid + (obstacle.x - center.x) * scale, mid - (obstacle.y - center.y) * scale, obstacle.radiusM * scale, 0, Math.PI * 2)
       ctx.stroke()
     }
-    const u = center + x * scale, v = center - y * scale
+    const u = mid + x * scale, v = mid - y * scale
     ctx.fillStyle = '#fff'
     ctx.fillRect(u - 6, v - 1, 12, 2)
     ctx.fillRect(u - 1, v - 6, 2, 12)
@@ -86,7 +92,7 @@ export function createMarsObstacleEditor(onApply: (obstacles: readonly MarsObsta
     if (remove || kind.value === 'ERASE') {
       let nearest = -1, distance = Infinity
       for (const [i, o] of draft.entries()) {
-        const d = Math.hypot(o.x - x, o.y - y)
+        const d = Math.hypot(o.x - center.x - x, o.y - center.y - y)
         if (d <= Math.max(1, o.radiusM) && d <= distance) { nearest = i; distance = d }
       }
       if (nearest >= 0) draft.splice(nearest, 1)
@@ -95,7 +101,8 @@ export function createMarsObstacleEditor(onApply: (obstacles: readonly MarsObsta
       const radiusM = (crater ? [2.5, 4, 6] : [.45, .8, 1.4])[size.selectedIndex]
       let id: string
       do { id = 'custom-' + ++serial } while (draft.some(o => o.id === id))
-      draft.push({ id, kind: crater ? 'CRATER' : 'BOULDER', x, y, radiusM, heightM: radiusM * (crater ? .14 : .95) })
+      draft.push({ id, kind: crater ? 'CRATER' : 'BOULDER', x: center.x + x, y: center.y + y,
+        radiusM, heightM: radiusM * (crater ? .14 : .95) })
     }
     draw(true)
   }
@@ -127,13 +134,15 @@ export function createMarsObstacleEditor(onApply: (obstacles: readonly MarsObsta
   const apply = button(['应用并重跑', 'Apply and restart'], () => { modal.dismiss(); onApply(draft) })
   apply.classList.add('ui-button--primary')
   actions.append(button(['自动随机', 'Auto-Randomize'], () => {
-    draft = generateMarsObstacles(config.seed + ++generation, 16)
+    draft = generateMarsObstacles(config.seed + ++generation, 16, center, scanRadius || 25)
     draw(true)
   }), button(['清空自定义', 'Clear custom'], () => { draft = []; draw(true) }), apply)
   modal.body.append(controls, map, position, actions, count)
   return { element: modal.element, dismiss: modal.dismiss,
-    open(next: MarsSimConfig, trigger?: HTMLElement) {
+    open(next: MarsSimConfig, trigger?: HTMLElement, grid?: MarsHazardMap) {
       config = next
+      scanRadius = grid ? (grid.width - 1) * grid.spacingM / 2 : 0
+      center = grid ? { x: grid.originX + scanRadius, y: grid.originY + scanRadius } : { x: 0, y: 0 }
       draft = [...next.customObstacles]
       serial = x = y = 0
       draw(true)

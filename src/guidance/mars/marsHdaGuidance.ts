@@ -74,17 +74,18 @@ export function evaluateManualMarsSite(map: MarsHazardMap, x: number, y: number,
   const i = Math.round(v) * map.width + Math.round(u)
   const inExclusion = excluded(x, y, backshellExclusion)
   const distanceM = Math.hypot(x - nav.position.x, y - nav.position.y)
-  // 预留 30 m 缓降与稳姿时间，横移按 1 m/s² 三次轨迹、最大倾角 24° 估算。
-  const flow = (spec.dryMassKg + nav.propellantKg) * MARS_BODY.surfaceGravityApprox / (G0 * spec.mainEngine.ispS)
-  const reserveS = 4 + Math.min(nav.altitudeM, 30) / 1.5
-  const descentS = Math.max(0, nav.altitudeM - 30) / 6
-  const transferS = Math.sqrt(6 * distanceM)
-  const tiltFactor = 1 / Math.cos(24 * DEG)
-  const availableS = nav.propellantKg / flow - reserveS
-  // 侧移与下降重叠时只计倾斜的额外油耗，下降段结束后才全额计入悬停侧移。
-  const lateralS = Math.max(0, Math.min((availableS - descentS) / (tiltFactor - 1), availableS / tiltFactor))
-  const reachableRadiusM = lateralS ** 2 / 6
-  const fuelKg = flow * (reserveS + Math.max(descentS, transferS) + transferS * (tiltFactor - 1))
+  // 预留 20 m 缓降与稳姿时间，水平平移由一对 250 N 推力器承担。
+  const mass = spec.dryMassKg + nav.propellantKg
+  const flow = mass * MARS_BODY.surfaceGravityApprox / (G0 * spec.mainEngine.ispS)
+  const reserveS = 4 + Math.min(nav.altitudeM, 20) / 1.5
+  const descentS = Math.max(0, nav.altitudeM - 20) / 4.5
+  const acceleration = 500 / mass
+  const transferS = Math.sqrt(6 * distanceM / acceleration)
+  const lateralFlow = 500 / (G0 * spec.mainEngine.ispS)
+  const availableKg = nav.propellantKg - flow * reserveS
+  const lateralS = Math.max(0, Math.min((availableKg - flow * descentS) / lateralFlow, availableKg / (flow + lateralFlow)))
+  const reachableRadiusM = acceleration * lateralS ** 2 / 6
+  const fuelKg = flow * (reserveS + Math.max(descentS, transferS)) + lateralFlow * transferS
   const reachable = fuelKg <= nav.propellantKg
   const flags: MarsManualSiteFlag[] = []
   if (!inMap) flags.push('OUTSIDE_MAP')
@@ -101,7 +102,8 @@ export function evaluateManualMarsSite(map: MarsHazardMap, x: number, y: number,
       const tilt = Math.atan(Math.hypot(a - c, b - d) / (2 * radius))
       const residual = Math.abs(a + c - b - d) / 2
       const risk = tilt / MAX_SLOPE + residual / spec.legStrokeM
-      if (risk >= cost) continue
+      // 低于毫米级测距分辨率的收益不足以改变下车方向。
+      if (risk >= cost - .02) continue
       cost = risk
       z = (a + b + c + d) / 4
       slopeRad = tilt
@@ -120,15 +122,31 @@ export function evaluateManualMarsSite(map: MarsHazardMap, x: number, y: number,
 
 /** 悬停时按正射激光测距构造 50 m × 50 m DEM，双目相机作为独立备份。 */
 export function scanMarsHda(terrain: TerrainField, nav: MarsNavigation,
-  { dustOpacity, strategy }: Pick<MarsSimConfig, 'dustOpacity' | 'strategy'>, backshellExclusion?: MarsBackshellExclusion) {
+  config: Pick<MarsSimConfig, 'seed' | 'dustOpacity' | 'strategy'>, backshellExclusion?: MarsBackshellExclusion) {
+  const laser = scanSurface(terrain, nav, config, false, backshellExclusion)
+  return laser.target ? laser : scanSurface(terrain, nav, config, true, backshellExclusion)
+}
+
+function scanSurface(terrain: TerrainField, nav: MarsNavigation,
+  { seed, dustOpacity, strategy }: Pick<MarsSimConfig, 'seed' | 'dustOpacity' | 'strategy'>,
+  binocularBackup: boolean, backshellExclusion?: MarsBackshellExclusion) {
   const width = 101, spacingM = 0.5, n = width * width
   const originX = nav.position.x - 25, originY = nav.position.y - 25
   const elevation = new Float64Array(n), slopeRad = new Float64Array(n)
-  const roughnessM = new Float64Array(n), safe = new Uint8Array(n)
+  const roughnessM = new Float64Array(n), safe = new Uint8Array(n), missing = new Uint8Array(n)
   for (let i = 0; i < n; i++) {
     const x = originX + (i % width) * spacingM, y = originY + Math.floor(i / width) * spacingM
     const range = nav.position.z - terrain.heightAt(x, y)
-    elevation[i] = nav.position.z - Math.round(range * 1000) / 1000
+    // 等效观测模型。激光按双程衰减判有效回波，双目按视差独立重建；误差系数为工程估计。
+    const noise = 2 * marsHash(seed + (binocularBackup ? 2 : 1), i % width, Math.floor(i / width)) - 1
+    if (binocularBackup) {
+      const disparity = 1800 / range + noise * (.001 + .004 * dustOpacity)
+      elevation[i] = nav.position.z - 1800 / disparity
+    } else {
+      const echo = Math.exp(-2 * dustOpacity * range / 100)
+      if (echo < .17) missing[i] = 1
+      elevation[i] = nav.position.z - Math.round((range + noise * .001 / echo) * 1000) / 1000
+    }
   }
   for (let row = 1; row < width - 1; row++) {
     for (let col = 1; col < width - 1; col++) {
@@ -137,6 +155,7 @@ export function scanMarsHda(terrain: TerrainField, nav: MarsNavigation,
       slopeRad[i] = Math.atan(Math.hypot(dx, dy) / spacingM)
       for (let j = -1; j <= 1; j++) {
         for (let k = -1; k <= 1; k++) {
+          if (missing[i + j * width + k]) roughnessM[i] = MAX_ROUGHNESS_M + 1
           const dz = elevation[i + j * width + k] - elevation[i] - k * dx - j * dy
           roughnessM[i] = Math.max(roughnessM[i], Math.abs(dz))
         }
@@ -147,7 +166,7 @@ export function scanMarsHda(terrain: TerrainField, nav: MarsNavigation,
   }
   const marginM = euclideanDistanceTransform(safe, width, width, spacingM)
   const map: MarsHazardMap = { width, height: width, originX, originY, spacingM, elevation, slopeRad, safe,
-    roughnessM, marginM, dustOpacity, backshellExclusion, binocularBackup: true }
+    roughnessM, marginM, dustOpacity, backshellExclusion, binocularBackup }
   let target: MarsCandidate | undefined
   for (let i = 0; i < n; i++) {
     if (marginM[i] < TIANWEN1_SPEC.footpadRadiusM) continue

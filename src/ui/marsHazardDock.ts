@@ -59,7 +59,9 @@ export function createMarsHazardDock(onPick?: (x: number, y: number) => void, on
     const dx = zone ? px(zone.x) - size / 2 : 0, dy = zone ? py(zone.y) - size / 2 : 0
     const radius = zone ? zone.radiusM * step / spacingM : 0
     const outside = Math.hypot(Math.max(0, Math.abs(dx) - size / 2), Math.max(0, Math.abs(dy) - size / 2)) > radius
-    const notes = [frame.hazardMap ? '100 m LiDAR' : bi('800 m 光学', '800 m optical'), bi('绿色安全', 'Green safe')]
+    const sensor = !frame.hazardMap ? bi('800 m 光学', '800 m optical') :
+      frame.hazardMap.binocularBackup ? bi('100 m 双目备份', '100 m stereo backup') : '100 m LiDAR'
+    const notes = [sensor, bi('绿色安全', 'Green safe')]
     if (hint) notes.push('AI · E ' + hint.x.toFixed(1) + ' N ' + hint.y.toFixed(1))
     if (target) notes.push(bi('◎ 靶点', '◎ Target'))
     if (zone) notes.push(bi('背罩禁区 ', 'Backshell zone ') + (outside ? bi('图外 ', 'off-map ') : '') +
