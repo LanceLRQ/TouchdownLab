@@ -6,6 +6,7 @@
 
 import type { ActuatorState, CatchMechanismState, DerivedState, EngineCount, Phase, VehicleState } from '@/types'
 import { SHIP_CATCH_PIN_HEIGHT, TIMING, TOWER } from '@/core/constants'
+import { smoothstep } from '@/core/math'
 import { MISSION_MILESTONE_TIMES } from '@/core/missionMilestones'
 import { B23_NOZZLES } from '@/vehicle/superHeavy'
 import { catchSettleMotion } from '@/core/towerGeometry'
@@ -219,8 +220,10 @@ export const superHeavyDemo: DemoScenario = {
       engineCount = count
       throttle = level
     }
-    const descending = t >= SH.HOT_STAGING
-    const finWiggle = (i: number): number => (descending && t < SH_CATCH_T ? 12 * DEG * Math.sin(t * 0.7 + i * 2.1) : 0)
+    const mechanism = boosterMechanism(t)
+    // 随合臂逐渐减小摆幅，导轨闭合时舵面已回正。
+    const finScale = t >= SH.HOT_STAGING ? smoothstep(0, TOWER.armMaxOpenAngle, mechanism.armOpenAngle) : 0
+    const finWiggle = (i: number): number => finScale > 0 ? 12 * DEG * finScale * Math.sin(t * 0.7 + i * 2.1) : 0
     const eastTilt = (90 - sampleCurve(SH_PITCH_DEG, t)) * DEG
     const tilt = sampleCurve(SH_TILT_NORTH_DEG, t) * DEG
     const nose = { x: Math.sin(eastTilt), y: Math.cos(eastTilt) * Math.sin(tilt), z: Math.cos(eastTilt) * Math.cos(tilt) }
@@ -240,7 +243,7 @@ export const superHeavyDemo: DemoScenario = {
       engineCount,
       gridfin: [finWiggle(0), finWiggle(1), finWiggle(2), 0],
       rcs: phase === 'FLIP' || (phase === 'COAST' && t % 5 < 0.4),
-      mechanism: boosterMechanism(t),
+      mechanism,
     })
     // 与闭环捕获一致，+Z 指向北侧塔架，−Z 侧第三舵朝外，双销对准左右导轨。
     sample.derived.targetEnuFrame = {

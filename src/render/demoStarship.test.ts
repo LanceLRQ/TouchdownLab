@@ -8,6 +8,27 @@ import { sampleCurve, type Keyframe } from './demoCurves'
 
 const dt = TIMING.physicsDt
 
+it.each([superHeavyDemo, b23NozzleDemo])('超重演示 %# 合臂时平滑回正栅格舵，闭合后保持中立', (demo) => {
+  const start = SH_CATCH_T - 5
+  const initial = demo.sample(start).actuator.gridfinActual
+  expect(Math.max(...initial.map(Math.abs))).toBeGreaterThan(0.15)
+  let previous = initial
+  let maxRate = 0
+  let closedPeak = 0
+  for (let i = 1; i <= 7 / dt; i++) {
+    const { actuator, mechanism } = demo.sample(start + i * dt)
+    const angles = actuator.gridfinActual
+    for (let j = 0; j < booster.gridFin.count; j++) {
+      maxRate = Math.max(maxRate, Math.abs(angles[j]! - previous[j]!) / dt)
+      if (mechanism.armOpenAngle === 0) closedPeak = Math.max(closedPeak, Math.abs(angles[j]!))
+    }
+    previous = angles
+  }
+  expect(maxRate).toBeLessThanOrEqual(booster.gridFin.rate)
+  expect(closedPeak).toBe(0)
+  expect(demo.sample(start).actuator.gridfinActual).toEqual(initial)
+})
+
 it('B23 只回放观测到的喷口位置，沿用标称轨迹且不污染标称机组', () => {
   const stop = SH_CATCH_T
   for (const [t, indices] of [
