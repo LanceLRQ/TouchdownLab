@@ -93,12 +93,12 @@ it('大厅不推进，任务可暂停、单步、回退并恢复播放，切换�
   expect(scene.setCameraMode).not.toHaveBeenCalled()
 })
 
-it('分离剖面强制 15 秒 1×，闹钟后默认巡航达到 16×，经过 EI 后回退重新同步', () => {
+it('分离剖面开场 15 秒保持 1×，自动巡航最高 4×，经过 EI 后回退重新同步', () => {
   mission.start(defaultMarsConfig({ profile: 'TW1_ORBIT_SEP' }), true)
   const lens = get('#mars-camera-inset summary')
   expect(lens.textContent).toContain('环绕器跟拍')
   const rates = new Set<number>()
-  for (let i = 0; i < 800 && current().t < 616; i++) {
+  for (let i = 0; i < 2100 && current().t < 616; i++) {
     mission.frame(.1, 60)
     rates.add(speed())
     if (i < 150) expect(speed()).toBe(1)
@@ -106,7 +106,7 @@ it('分离剖面强制 15 秒 1×，闹钟后默认巡航达到 16×，经过 EI
   }
   expect(current().phase).toBe('HYPERSONIC_ENTRY')
   expect(lens.textContent).toContain('迎风配平')
-  expect(Math.max(...rates)).toBe(16)
+  expect(Math.max(...rates)).toBe(4)
   mission.cameraInput.handleGamepadAction('rewind15s')
   expect(current().phase).toBe('ENTRY_COAST')
   expect(lens.textContent).toContain('环绕器跟拍')
@@ -117,6 +117,24 @@ it('分离剖面强制 15 秒 1×，闹钟后默认巡航达到 16×，经过 EI
   get('#mars-pane-settings-tab').click()
   expect(get('#mars-pane-settings').textContent).toContain('125 km EI')
 }, 15000)
+
+it('自动最高仅可用到 4×，手动仍可选择 64× 并退出自动模式', () => {
+  mission.start(defaultMarsConfig(), true)
+  get('.ui-top__drawer').click()
+  get('#mars-pane-settings-tab').click()
+  const max = get<HTMLSelectElement>('.ui-alarm__autowarp [name=maxRate]')
+  expect(max.value).toBe('4')
+  expect(Array.from(max.options, option => option.value)).toEqual(['', '2', '4'])
+  max.value = ''
+  max.dispatchEvent(new Event('change'))
+  advanceUntil(frame => frame.t >= 40)
+  expect(speed()).toBe(4)
+  const manual = get<HTMLSelectElement>('.mars-hud [data-speed]')
+  manual.value = '64'
+  manual.dispatchEvent(new Event('change'))
+  expect(speed()).toBe(64)
+  expect(get('.ui-autowarp-toggle').getAttribute('aria-pressed')).toBe('false')
+})
 
 it.each([{}, { windSpeedMps: 15, densityScale: 1.1 }])('闹钟与时间轴来自同配置自动预演，保留手动控制和初始状态 %o', environment => {
   const setup = defaultMarsConfig({ profile: 'TW1_CHUTE_TO_LAND', ...environment })
