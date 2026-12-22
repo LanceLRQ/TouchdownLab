@@ -9,6 +9,7 @@ import { SHIP_CATCH_PIN_HEIGHT, TIMING, TOWER } from '@/core/constants'
 import { smoothstep } from '@/core/math'
 import { MISSION_MILESTONE_TIMES } from '@/core/missionMilestones'
 import { rcsMaxTorquePerAxis } from '@/vehicle/spec'
+import { STARSHIP_SPEC } from '@/vehicle/starship'
 import { B23_NOZZLES, SUPER_HEAVY_SPEC } from '@/vehicle/superHeavy'
 import { catchSettleMotion } from '@/core/towerGeometry'
 import { rcsDisplay } from './rcsDisplay'
@@ -299,6 +300,7 @@ export const b23NozzleDemo: DemoScenario = {
 // 飞船：再入界面 → 大攻角再入 → 腹部朝下 → 翻转点火 → 夹臂捕获
 // ============================================================
 
+const SHIP_RCS_MAX = rcsMaxTorquePerAxis(STARSHIP_SPEC)
 const SHIP_FLIP_T = 1010
 const SHIP_CATCH_T = 1030
 const SHIP_PHASES: ReadonlyArray<readonly [Phase, number]> = [
@@ -378,7 +380,10 @@ export const starshipDemo: DemoScenario = {
     const aft = sampleCurve(SHIP_AFT_FLAP_DEG, t) * DEG
     const closing = Math.min(1, Math.max(0, (t - (SHIP_CATCH_T - 4)) / TOWER.armCloseTime))
     const { drop } = catchSettleMotion(t - SHIP_CATCH_T)
-    return assemble({
+    // 保留翻转前 2 s 至翻转后 5 s 的示意窗口，先点喷微调，再加速和反向制动。
+    const sinceFlip = t - SHIP_FLIP_T
+    const pitchDemand = sinceFlip < 0 ? 0.1 : sinceFlip < 2.5 ? 1 : -1
+    const sample = assemble({
       t,
       phase: phaseFrom(SHIP_PHASES, t),
       // 演示脚本曲线，仅表达辉光动作，不充当物理计算。
@@ -393,12 +398,14 @@ export const starshipDemo: DemoScenario = {
       throttle,
       engineCount,
       flaps: [forward + flapWiggle(0), forward - flapWiggle(0), aft + flapWiggle(2), aft - flapWiggle(2)],
-      rcsTorque: t > SHIP_FLIP_T - 2 && t < SHIP_FLIP_T + 5 ? { x: 0, y: 0, z: 500 } : undefined,
+      rcsTorque: sinceFlip > -2 && sinceFlip < 5 ? { x: 0, y: pitchDemand * SHIP_RCS_MAX, z: 0 } : undefined,
       mechanism: {
         armOpenAngle: TOWER.armMaxOpenAngle * (1 - closing),
         carriageHeight: TOWER.catchPlaneHeight + SHIP_CATCH_PIN_HEIGHT - drop,
         quickDisconnectAngle: Math.PI / 2,
       },
     })
+    sample.actuator = rcsDisplay(sample.actuator, t, STARSHIP_SPEC)
+    return sample
   },
 }

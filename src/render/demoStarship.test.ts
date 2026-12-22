@@ -3,7 +3,7 @@ import { BOOSTER_CATCH_PIN_HEIGHT, TIMING, TOWER } from '@/core/constants'
 import { armInnerHalfGap } from '@/core/towerGeometry'
 import { createCatchState, updateCatch } from '@/sim/catch'
 import { SUPER_HEAVY_SPEC as booster } from '@/vehicle/superHeavy'
-import { b23NozzleDemo, SH_CATCH_T, superHeavyDemo } from './demoStarship'
+import { b23NozzleDemo, SH_CATCH_T, starshipDemo, superHeavyDemo } from './demoStarship'
 import { sampleCurve, type Keyframe } from './demoCurves'
 
 const dt = TIMING.physicsDt
@@ -147,4 +147,14 @@ it('超重演示着陆持续减速，通过独立的夹臂判定，按接触速�
   expect(before).toBeCloseTo(-0.65, 1)
   expect(Math.abs(before - superHeavyDemo.sample(SH_CATCH_T).derived.verticalSpeed)).toBeLessThan(0.02)
   expect(superHeavyDemo.sample(SH_CATCH_T + 1.2).derived.verticalSpeed).toBeCloseTo(0, 6)
+})
+
+it('飞船演示原翻转窗口内先微调、再大幅机动和反向制动', () => {
+  const at = (t: number) => starshipDemo.sample(t).actuator
+  expect(at(1008).rcsFiring).toBe(false)
+  expect(at(1008.1).rcsFiring).toBe(true)
+  expect(at(1009).rcsFiring).toBe(false)
+  expect(at(1011).rcsTorque.y).toBeGreaterThan(0)
+  expect(at(1014).rcsTorque.y).toBeLessThan(0)
+  expect(at(1015).rcsFiring).toBe(false)
 })

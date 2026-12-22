@@ -15,10 +15,12 @@
 import type { ActuatorState, DerivedState, EngineCount, Phase, SimConfig, VehicleState } from '@/types'
 import { PHASES } from '@/types'
 import { MISSION_MILESTONE_TIMES } from '@/core/missionMilestones'
-import { defaultSimConfig } from '@/vehicle/falcon9'
+import { rcsMaxTorquePerAxis } from '@/vehicle/spec'
+import { defaultSimConfig, FALCON9_SPEC } from '@/vehicle/falcon9'
 import { superHeavyCatchConfig } from '@/vehicle/superHeavy'
 import { createRendererAsync } from './index'
 import type { CameraMode, RenderSetup } from './index'
+import { rcsDisplay } from './rcsDisplay'
 import { fakeAirDensity, sampleCurve, type Keyframe } from './demoCurves'
 import { b23NozzleDemo, SH_CATCH_T, starshipDemo, superHeavyDemo, type DemoSample, type DemoScenario } from './demoStarship'
 
@@ -166,10 +168,11 @@ function legDeployRatio(t: number): number {
   return Math.max(0, Math.min(1, (t - start) / duration))
 }
 
-function rcsFiring(phase: Phase, t: number): boolean {
-  if (phase === 'FLIP') return true
-  if (phase === 'COAST') return t % 4 < 0.4
-  return false
+// 翻转前半段加速、后半段制动。滑行每 4 s 修正一次，沿用原 0.4 s 喷气窗口。
+const FALCON_RCS_MAX = rcsMaxTorquePerAxis(FALCON9_SPEC)
+function falconRcsYaw(phase: Phase, t: number): number {
+  if (phase === 'FLIP') return t < (PHASE_START.FLIP + PHASE_START.BOOSTBACK) / 2 ? -FALCON_RCS_MAX : FALCON_RCS_MAX
+  return phase === 'COAST' && t % 4 < 0.4 ? -0.15 * FALCON_RCS_MAX : 0
 }
 
 // ============================================================
@@ -206,7 +209,7 @@ function buildSample(t: number): { state: VehicleState; derived: DerivedState; a
   const finWiggle = (i: number): number =>
     deployed ? ((14 * Math.PI) / 180) * Math.sin(clampedT * 0.8 + i * 1.4) : 0
 
-  const rcs = rcsFiring(phase, clampedT)
+  const rcsYaw = falconRcsYaw(phase, clampedT)
 
   const state: VehicleState = {
     t: clampedT,
@@ -251,13 +254,13 @@ function buildSample(t: number): { state: VehicleState; derived: DerivedState; a
     gimbalPitch,
     gimbalYaw,
     gridfinActual: [finWiggle(0), finWiggle(1), finWiggle(2), finWiggle(3)],
-    rcsTorque: rcs ? { x: 0, y: 0, z: 500 } : { x: 0, y: 0, z: 0 },
-    rcsFiring: rcs,
+    rcsTorque: { x: 0, y: 0, z: rcsYaw },
+    rcsFiring: rcsYaw !== 0,
     legDeployRatio: legRatio,
     gridfinDeployRatio: gridfinDeployRatioAt(clampedT),
   }
 
-  return { state, derived, actuator }
+  return { state, derived, actuator: rcsDisplay(actuator, clampedT, FALCON9_SPEC) }
 }
 
 // ============================================================
