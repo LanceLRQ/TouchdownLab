@@ -511,7 +511,7 @@ it('重型猎鹰整备页禁用蒙特卡洛打靶，切回单箭后恢复可用'
 it('四个天体支持漫游焦点、手动激活与双语文本', () => {
   const { root, lobby, callbacks } = mount('F9_ASDS')
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('.lobby-domains [role="tab"]')]
-  expect(tabs.map(tab => tab.textContent)).toEqual(['地球8', '小行星1', '月球2', '火星1'])
+  expect(tabs.map(tab => tab.textContent)).toEqual(['地球8', '月球2', '火星1', '小行星1'])
   expect(tabs.map(tab => tab.tabIndex)).toEqual([0, -1, -1, -1])
   expect(root.querySelector('.lobby-domain[data-domain="LUNAR_LANDING"]')?.getAttribute('data-status')).toBe('ready')
   expect(root.querySelector('.lobby-domain[data-domain="MARS_EDL"]')?.getAttribute('data-status')).toBe('ready')
@@ -528,12 +528,12 @@ it('四个天体支持漫游焦点、手动激活与双语文本', () => {
   // 原生按钮用 Enter 或 Space 激活，jsdom 以 click 模拟这一步。
   tabs[1]!.click()
   expect(tabs[1]!.getAttribute('aria-selected')).toBe('true')
-  expect(callbacks.onDomainChange).toHaveBeenCalledExactlyOnceWith('ASTEROID_SAMPLING')
+  expect(callbacks.onDomainChange).toHaveBeenCalledExactlyOnceWith('LUNAR_LANDING')
   expect(root.querySelector('[role="tabpanel"]:not([hidden])')?.id).toBe(tabs[1]!.getAttribute('aria-controls'))
   cleanups.push(resetLocaleForTests)
   setLocale('en')
   lobby.refreshLocale()
-  expect(tabs.map(tab => tab.textContent)).toEqual(['Earth8', 'Asteroid1', 'Moon2', 'Mars1'])
+  expect(tabs.map(tab => tab.textContent)).toEqual(['Earth8', 'Moon2', 'Mars1', 'Asteroid1'])
   expect(root.outerHTML).not.toMatch(/\p{Script=Han}/u)
   tabs[0]!.click()
   expect(root.querySelector('.lobby-profile-seg [aria-pressed="true"]')?.getAttribute('data-profile')).toBe('F9_ASDS')

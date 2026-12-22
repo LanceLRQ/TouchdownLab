@@ -206,15 +206,6 @@ export const LOBBY_DOMAINS = {
     label: ['地球', 'Earth'], heading: ['地球 · 火箭回收', 'Earth · Rocket Recovery'],
     icon: '<circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 0 0 18M12 3a13 13 0 0 1 0 18"/>',
   },
-  ASTEROID_SAMPLING: {
-    status: 'ready', accent: '#e5ad54',
-    label: ['小行星', 'Asteroid'], heading: ['小行星 · 附着采样', 'Asteroid · Touch-and-Go'],
-    icon: '<path d="m6 5 9-2 6 6-3 9-8 3-6-6z"/><circle cx="11" cy="10" r="1.6"/><circle cx="15" cy="14" r="1"/>',
-    brief: [
-      ['非主轴翻滚小行星 2016 HO3（29.8 × 19.6 × 13.5 m）。', '2016 HO3 tumbles off-axis (29.8 × 19.6 × 13.5 m).'],
-      ['进动 27.8 min、自旋 49.7 min，支持 6-DOF 随动闭环。', '27.8 min precession, 49.7 min spin and 6-DOF co-rotating guidance.'],
-    ],
-  },
   LUNAR_LANDING: {
     status: 'ready', accent: '#c8d6e8',
     label: ['月球', 'Moon'], heading: ['月球 · 动力软着陆', 'Moon · Powered Descent'],
@@ -231,6 +222,15 @@ export const LOBBY_DOMAINS = {
     label: ['火星', 'Mars'], heading: ['火星 · 进入、下降与着陆', 'Mars · Entry, Descent & Landing'],
     icon: '<circle cx="12" cy="12" r="8.5"/><path d="M5.5 8.5c3.5 1.8 9.5 1.8 13 0m-12.3 7.3c3.2-1.4 8.4-1.4 11.6 0"/>',
     vehicles: [MARS_VEHICLE],
+  },
+  ASTEROID_SAMPLING: {
+    status: 'ready', accent: '#e5ad54',
+    label: ['小行星', 'Asteroid'], heading: ['小行星 · 附着采样', 'Asteroid · Touch-and-Go'],
+    icon: '<path d="m6 5 9-2 6 6-3 9-8 3-6-6z"/><circle cx="11" cy="10" r="1.6"/><circle cx="15" cy="14" r="1"/>',
+    brief: [
+      ['非主轴翻滚小行星 2016 HO3（29.8 × 19.6 × 13.5 m）。', '2016 HO3 tumbles off-axis (29.8 × 19.6 × 13.5 m).'],
+      ['进动 27.8 min、自旋 49.7 min，支持 6-DOF 随动闭环。', '27.8 min precession, 49.7 min spin and 6-DOF co-rotating guidance.'],
+    ],
   },
 } as const satisfies Record<MissionDomain, {
   status: 'ready'
