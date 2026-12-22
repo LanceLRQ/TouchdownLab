@@ -31,7 +31,8 @@ if total > limit:
     raise SystemExit('解压后总量超过 50 MB')
 
 # 场景在运行时拼接这些资源地址，Vite 无法从静态导入检查。
-for name in ('models/change4-lander.glb', 'textures/earth-bluemarble.jpg', 'textures/earth-water.jpg', 'THIRD-PARTY-LICENSES.txt'):
+for name in ('models/change4-lander.glb', 'models/tianwen1-orbiter.glb', 'textures/earth-bluemarble.jpg',
+             'textures/earth-water.jpg', 'THIRD-PARTY-LICENSES.txt'):
     if (root / name) not in files:
         raise SystemExit(f'Toy 包缺少 {name}')
 

@@ -3,11 +3,12 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { marsFootpadGeometry, TIANWEN1_SPEC as spec, type MarsRenderFrame, type MarsTerrainField } from '@/core/mars'
 import { LANDER_PORTS, SHELL_PORTS } from '@/core/mars/tianwen1Rcs'
 import { enuToThreeVector3 } from '../adapters'
-import { applyShadowFlags } from '../shadowRig'
+import { applyShadowFlags, isMesh } from '../shadowRig'
 import { HEAT_RADIATION_GLSL } from '../reentryPlasma'
 import { createSpacecraftPlume, updateSpacecraftPlume } from '../spacecraftPlume'
 import { tileableNoiseTexture } from '../textures'
 import { MarsTextures } from './marsTextures'
+import { MARS_SUN } from './marsSky'
 import { buildDgb } from './tianwen1Chute'
 
 const { smoothstep, lerp, degToRad } = THREE.MathUtils
@@ -33,6 +34,38 @@ function ports(layout: typeof SHELL_PORTS) {
 
 export const SHELL_RCS = ports(SHELL_PORTS)
 export const LANDER_RCS = ports(LANDER_PORTS)
+
+const dockAxis = new THREE.Vector3(), exhaust = new THREE.Vector3()
+const slew = new THREE.Quaternion()
+const mounting = new THREE.Quaternion().setFromAxisAngle(up, 2.25)
+
+/** 两器轨迹共用解锁参考点。固定安装偏置沿解锁轴保留，转姿只绕环绕器自身中心。 */
+export function placeOrbiter(node: THREE.Object3D, frame: MarsRenderFrame) {
+  const o = frame.orbiter!
+  const q = o.releaseAttitudeEnu ?? frame.attitudeEnu
+  const attitude = node.quaternion.set(q.x, q.z, -q.y, q.w).multiply(mounting)
+  dockAxis.copy(up).applyQuaternion(attitude)
+  enuToThreeVector3(o.positionEnu, node.position)
+  if (o.separated) {
+    const gap = node.position.distanceTo(enuToThreeVector3(frame.positionEnu, exhaust))
+    enuToThreeVector3(o.burnDirectionEnu, exhaust).normalize().negate()
+    slew.setFromUnitVectors(dockAxis, exhaust).multiply(attitude)
+    attitude.slerp(slew, smoothstep(gap, 3.4, 15))
+  }
+  node.position.addScaledVector(dockAxis, 2.943)
+}
+
+function disposeMeshes(root: THREE.Object3D) {
+  const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>()
+  root.traverse(child => {
+    if (!isMesh(child)) return
+    geometries.add(child.geometry)
+    if (Array.isArray(child.material)) child.material.forEach(mat => materials.add(mat))
+    else materials.add(child.material)
+  })
+  for (const geometry of geometries) geometry.dispose()
+  for (const material of materials) material.dispose()
+}
 
 function group(parent: THREE.Object3D, name: string, x = 0, y = 0, z = 0) {
   const node = new THREE.Group()
@@ -120,6 +153,7 @@ export class Tianwen1Model {
   private readonly rails: THREE.Vector3[] = []
   private readonly updatePlatform = this.buildPlatform()
   private readonly updateRover = this.buildRover()
+  private orbiterWings!: THREE.Object3D
   private readonly updateOrbiter = this.buildOrbiter()
   private readonly inverse = new THREE.Quaternion()
   private readonly release = new THREE.Quaternion()
@@ -652,8 +686,32 @@ export class Tianwen1Model {
     }
   }
 
+  private async loadOrbiter(fallback: THREE.Group) {
+    const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+    const { scene } = await new GLTFLoader().loadAsync(import.meta.env.BASE_URL + 'models/tianwen1-orbiter.glb')
+    const wings = scene.getObjectByName('TW1_Wings')
+    if (this.disposed || !wings) {
+      disposeMeshes(scene)
+      return
+    }
+    // GLB 只带几何与基础材质，电池栅和金色隔热毯沿用火星域的纹理。
+    scene.traverse(node => {
+      if (!isMesh(node) || Array.isArray(node.material)) return
+      const mat = node.material
+      if (mat.name === 'TW1_MLI') node.material = this.gold
+      if (mat.name === 'TW1_Solar') node.material = this.solar
+    })
+    applyShadowFlags(scene)
+    wings.rotation.x = this.orbiterWings.rotation.x
+    this.orbiterWings = wings
+    this.orbiter.add(scene)
+    fallback.visible = false
+  }
+
   private buildOrbiter() {
     const { orbiter, dark, steel, gold, silver } = this
+    // 仅两器分离剖面请求高精模型。首帧和离线加载失败时保留轻量装配。
+    let requested = false
     const bus = group(orbiter, 'orbiter-bus')
     const uv = cylinder(bus, gold, 1.045, 1.53, 0, 0, 0, 6).geometry.attributes.uv
     for (let i = 0; i < 14; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i))
@@ -662,19 +720,20 @@ export class Tianwen1Model {
       const a = i * tau / 6
       cylinder(bus, steel, .024, 1.59, 1.04 * Math.sin(a), 0, 1.04 * Math.cos(a), 12)
     }
+    this.orbiterWings = group(bus, 'orbiter-wings', 0, .03, 0)
     for (const sign of [-1, 1]) {
-      const wing = group(bus, 'orbiter-wing-' + sign)
+      const wing = group(this.orbiterWings, 'orbiter-wing-' + sign)
       wing.rotation.y = sign < 0 ? Math.PI : 0
       for (const z of [-.49, .49]) {
-        link(tube(wing, steel, .035), new THREE.Vector3(.87, .03, z * .4), new THREE.Vector3(1.45, .03, z))
+        link(tube(wing, steel, .035), new THREE.Vector3(.87, 0, z * .4), new THREE.Vector3(1.45, 0, z))
       }
       for (let i = 0; i < 3; i++) {
-        const panel = group(wing, 'orbiter-array', 2.245 + 1.655 * i, .03, 0)
+        const panel = group(wing, 'orbiter-array', 2.245 + 1.655 * i, 0, 0)
         box(panel, silver, 1.62, .047, 1.83, 0, 0, 0)
-        mesh(panel, new THREE.PlaneGeometry(1.576, 1.784), this.solar, 0, -.026, 0).rotation.x = Math.PI / 2
+        mesh(panel, new THREE.PlaneGeometry(1.576, 1.784), this.solar, 0, .026, 0).rotation.x = -Math.PI / 2
         for (const z of [-.63, .63]) {
           box(panel, dark, .15, .086, .09, -.81, 0, z)
-          box(panel, steel, 1.6, .024, .021, 0, .035, z)
+          box(panel, steel, 1.6, .024, .021, 0, -.035, z)
         }
       }
     }
@@ -693,25 +752,23 @@ export class Tianwen1Model {
     const plume = createSpacecraftPlume(this.noise)
     plume.rotation.x = Math.PI
     plume.position.y = 1.44
-    bus.add(plume)
+    orbiter.add(plume)
     plume.name = 'avoidance-plume'
-    const burn = new THREE.Quaternion()
+    const { thrustN, ignitionS, cutoffS } = spec.orbiter
     return (f: MarsRenderFrame) => {
       const o = f.orbiter
       orbiter.visible = !!o
       if (!o) return
-      enuToThreeVector3(o.positionEnu, orbiter.position)
-      const separation = orbiter.position.distanceTo(this.lander.position)
-      // 锁定时两体共享参考点；分离后退掉对接偏移，喷管转向抬轨方向的反向。
-      const clear = smoothstep(separation, 3.4, 9)
-      bus.position.y = (1 - clear) * 2.943
-      orbiter.quaternion.copy(this.lander.quaternion)
-      if (o.separated) {
-        burn.setFromUnitVectors(down, enuToThreeVector3(o.burnDirectionEnu, this.axis).normalize())
-        orbiter.quaternion.slerp(burn, clear)
+      if (!requested && typeof document !== 'undefined') {
+        requested = true
+        void this.loadOrbiter(bus).catch(error => console.warn('环绕器使用内置模型', error))
       }
-      updateSpacecraftPlume(plume, { t: f.t, throttle: o.thrustN / 3000, radius: .328, length: 7,
-        ignitionS: 45, cutoffS: 295 })
+      placeOrbiter(orbiter, f)
+      // 两种模型共用翼根 X 轴，取太阳方向在转动平面上的投影。
+      const sun = this.axis.copy(MARS_SUN).applyQuaternion(this.release.copy(orbiter.quaternion).conjugate())
+      this.orbiterWings.rotation.x = Math.atan2(sun.z, sun.y)
+      updateSpacecraftPlume(plume, { t: f.t, throttle: o.thrustN / thrustN, radius: .328, length: 7,
+        ignitionS, cutoffS })
     }
   }
 
@@ -772,15 +829,7 @@ export class Tianwen1Model {
   dispose() {
     if (this.disposed) return
     this.disposed = true
-    const geometries = new Set<THREE.BufferGeometry>(), materials = new Set<THREE.Material>()
-    this.group.traverse(child => {
-      if (child instanceof THREE.Mesh) {
-        geometries.add(child.geometry)
-        materials.add(child.material)
-      }
-    })
-    for (const geometry of geometries) geometry.dispose()
-    for (const material of materials) material.dispose()
+    disposeMeshes(this.group)
     this.noise.dispose()
     this.textures.dispose()
     this.group.clear()

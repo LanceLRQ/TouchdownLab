@@ -124,6 +124,11 @@ const RECEIVE_ONLY_MESHES = new Set([
   'tower-obstruction-lights', 'deluge-ring',
 ])
 
+// 异步 GLB 加载器和主视口可能使用不同的 Three.js 模块实例。
+export function isMesh(node: THREE.Object3D): node is THREE.Mesh {
+  return (node as THREE.Mesh).isMesh === true
+}
+
 /**
  * 网格的阴影参与规则（docs/12 §3 统一约定）：
  *   - `earth`：不参与。半径 6378 km 的球既进不了 400 m 的阴影窗口，也不该接收
@@ -141,7 +146,7 @@ const RECEIVE_ONLY_MESHES = new Set([
  */
 export function applyShadowFlags(root: THREE.Object3D): void {
   root.traverse((child) => {
-    if (!(child instanceof THREE.Mesh)) return
+    if (!isMesh(child)) return
     const materials: THREE.Material[] = Array.isArray(child.material) ? child.material : [child.material]
     if (child.name === 'earth') {
       child.castShadow = false
