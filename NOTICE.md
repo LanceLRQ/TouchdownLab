@@ -155,6 +155,7 @@ The full MIT notices for the Tianwen-2 reconstruction data and the Earth water m
 | 组件 / 资源 | 来源 / Source | 许可证 / License |
 |---|---|---|
 | `three` | https://github.com/mrdoob/three.js | MIT License |
+| B 站 Toy JS SDK / Bilibili Toy JS SDK | [官方运行时 / Official runtime](https://s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js) | 仅 Toy 版从平台加载，ZIP 不含 SDK 源文件。使用条件见平台条款。 / Loaded from Bilibili at runtime in Toy only. The ZIP excludes the SDK. See the platform terms. |
 | `lucide` | https://github.com/lucide-icons/lucide | ISC License |
 | `@fontsource/chakra-petch` (Chakra Petch) | https://github.com/fontsource/font-files | SIL Open Font License 1.1 (OFL-1.1) |
 | `@fontsource/jetbrains-mono` (JetBrains Mono) | https://github.com/fontsource/font-files | SIL Open Font License 1.1 (OFL-1.1) |

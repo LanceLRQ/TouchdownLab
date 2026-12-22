@@ -58,7 +58,7 @@
 
 TouchdownLab simulates spacecraft landing and recovery in the browser. Its **12 vehicles and 29 mission profiles** span 13 recovery flights for 8 Earth vehicles, 3 Tianwen-2 missions at asteroid 2016 HO3 (469219 Kamoʻoalewa), 4 Chang'e-4 lunar landings, 5 Chang'e-5 sample return and reentry profiles, and 4 Tianwen-1 missions from Mars entry to surface exploration with Zhurong.
 
-**It is about closed-loop guidance, not scripted animation.** Every trajectory is integrated in real time with 6-DOF variable-mass rigid-body dynamics, multi-phase closed-loop guidance and attitude control, actuator rate/saturation limits, and a live decision log that exposes *why* the guidance computer commands every maneuver at every cycle—zero scripts, zero keyframes.
+**Closed-loop simulation** computes position, attitude, ignition timing and propellant use in real time. A live log shows how guidance commands respond to six-degree-of-freedom dynamics, changing mass and actuator limits. The Tianwen-2 historical replay uses 548 reconstructed poses and lets you jump directly to a time on the timeline.
 
 > [!WARNING]
 > **AI Generation & Simulation Disclaimer**: This simulator was built with AI assistance and generation throughout. All equations of motion, propulsion and aerodynamic models, guidance/control laws, and terrain elevations use engineering simplifications and numerical approximations based on public literature and reporting. **Simulation data do not represent real spaceflight environments, actual tracking/telemetry, or internal rocket design parameters. This project makes no guarantee of accuracy or engineering suitability and is not suitable for real aerospace engineering design, safety assessment, or operational decisions; it is provided "AS IS" at the user's own risk.** See [NOTICE.md](./NOTICE.md) for the full disclaimer, third-party trademark/livery IP notice, and third-party component licenses.
@@ -72,7 +72,7 @@ pnpm install
 pnpm dev          # Listens on 0.0.0.0:5180 by default (local & LAN access)
 ```
 
-> Requirements: Node.js 24 (run `nvm use` at the repository root to use the version in `.nvmrc`), pnpm ≥ 10 (`packageManager` is pinned to pnpm). See [.env.example](./.env.example) for optional `VITE_HO3_MEDIA_BASE_URL` (external static bucket such as Cloudflare R2 for optional 4h comparison packs; when unset, zero remote requests are made and the UI falls back cleanly to 3D model view + local MP4 drag-and-drop).
+> Use Node.js 24 and pnpm ≥ 10. Run `nvm use` at the project root to select the version in [.nvmrc](./.nvmrc). For the regular Web build, see [.env.example](./.env.example) to configure `VITE_HO3_MEDIA_BASE_URL` for optional Tianwen-2 comparison footage. Without it, you can still use the 3D model or drag in a local MP4.
 
 Common commands:
 
@@ -82,7 +82,18 @@ pnpm test         # Run full unit & trajectory test suite (Vitest)
 pnpm typecheck    # Strict TypeScript check
 pnpm build        # Typecheck + production bundle
 pnpm preview      # Preview production build
+pnpm pack:toy     # Build, validate and zip Bilibili Toy (also requires Python 3)
 ```
+
+### Bilibili Toy
+
+After installing dependencies, run `pnpm pack:toy` from the project root. The script uses the Python 3 standard library to check resources, paths and sizes. It writes the build to `dist-toy/` and creates `release/touchdownlab-toy-<version>.zip`. Git ignores both outputs. The command does not upload or publish anything. The regular `pnpm build` still writes to `dist/` and runs without the Toy SDK.
+
+- **Share** opens the same page. Flight links start paused at the beginning of the mission. Super Heavy supports skipping to landing ignition. Tianwen-2 replay links open at the shared time and camera angle.
+- **Save screenshot** in the flight tools menu captures the main viewport. The Bilibili app saves a JPEG to the photo library when supported. Browsers download a PNG.
+- **My Lab** in the lobby opens the most recent mission, the latest settings per profile and the saved replay position. Toy also remembers language, volume, mute and lighting. Signed-in users have private cloud saves. Guest saves stay on the device.
+
+Toy includes all 29 profiles. The Tianwen-2 replay uses local 3D reconstruction with external footage and local MP4 comparison disabled. Verification on physical devices in Bilibili is pending. See the [Toy build and verification guide](./docs/26-bilibili-toy-integration.md) (Chinese).
 
 ---
 
@@ -113,7 +124,7 @@ pnpm preview      # Preview production build
 | **Falcon Heavy** | `FH_EXPENDABLE_CORE` | LC-39A | Dual Side RTLS (LZ-1 / LZ-2) + Expendable Core | Higher-payload profile (46 t); stripped expendable center core burns to depletion while both side boosters land at LZ-1 / LZ-2 |
 | **Falcon Heavy** | `FH_TRIPLE_ASDS` | LC-39A | Triple Offshore ASDS (ASOG / OCISLY / JRTI) | Three-barge curvature-aligned Atlantic placement solver with independent offshore landings for all three cores |
 | **Falcon Heavy** | `FH_DUAL_ASDS_EXPENDABLE` | LC-39A | Dual Side ASDS (ASOG / JRTI) + Expendable Core | Maximum-payload profile (54 t); dual-barge placement solver, dedicated deck camera + PiP framing, and planned expendable core |
-| **Super Heavy** | `SH_CATCH` | Starbase Pad | Mechazilla Tower Catch | 33× Raptor (3/10/20 rings), V-truss hot-stage ring, serrated grid fins, chopstick catch criteria |
+| **Super Heavy** | `SH_CATCH` | Starbase Pad 2 | Mechazilla tower catch | V3 configuration, 33 Raptors (3/10/20 rings), three grid fins, hot staging, RCS attitude control and catch criteria |
 | **Starship** | `SHIP_CATCH` | Entry Interface (EI) | Reentry → Belly Flop → Flip → Tower Catch | 3× RVac + 3× Raptor SL, 4 aero flaps, heat-flux/g-load monitoring, single-tower arm catch |
 | **New Glenn 7×2** | `NG_ASDS` | Cape Canaveral LC-36 | Offshore Landing on LPV1 *Jacklyn* | 7× BE-4 methalox engines, 2 aft strakes + 4 fixed-mount articulated forward aero fins, 6 hydraulic landing legs, off-barge 3-engine braking → single-engine hover & lateral translation onto deck |
 | **New Shepard** | `NS_SUBORBITAL` | West Texas Corn Ranch | Booster VTVL Pad + Capsule Parachute Dual Recovery | Single BE-3PM hydrolox (18% deep throttle), ring fin + 8 drag brakes, no-flip suborbital VTVL, reusable multi-stage chute engine + retro-cushion capsule, and dual-body director view |
@@ -122,7 +133,7 @@ pnpm preview      # Preview production build
 | **Long March 10B (CZ-10B)** | `CZ10B_NET_CATCH` | Hainan Commercial Space Launch Site LC-2 | Downrange net capture on Linghangzhe in the South China Sea | Platform placement solver, cable cinching, four latching hooks, and damped suspension |
 | **Tianwen-2** | `TW2_SAMPLING` | 34 m above 2016 HO3 | Co-rotating descent, contact sampling, and ascent | 6-DOF tumbling-site guidance, boom compression, sample mass, and solar-array clearance monitoring |
 | **Tianwen-2** | `TW2_REHEARSAL_300M` | 300 m above 2016 HO3 | Descend via 100 m and 34 m, turn back at 3.6 m | Full non-contact descent rehearsal (up to `256×` warp with timeline alarms) |
-| **Tianwen-2** | `TW2_REHEARSAL_REPLAY` | 2026-11-20 Rehearsal (4h) | 548-frame reconstructed pose 4-hour replay | Scrubbable 4h timeline, attitude-matched 3D Model View, tumble inset, up to `512×`, local MP4 / optional external R2 comparison |
+| **Tianwen-2** | `TW2_REHEARSAL_REPLAY` | 2026-11-20 rehearsal (4h) | 548 reconstructed poses | Scrubbable timeline, attitude-matched 3D view, tumble inset and up to `512×` playback. The regular Web build also supports local MP4 and external comparison footage |
 | **Chang'e-4** | `CE4_ORBITAL_DESCENT` | 100 km circular lunar orbit | Deorbit and land on the far side | Apolune burn and nadir-pointing cruise in a 100 × 15 km ellipse |
 | **Chang'e-4** | `CE4_ELLIPTICAL_APPROACH` | 240 s before perilune | Final elliptical approach | Nadir pointing, reorientation and braking ignition at 15 km |
 | **Chang'e-4** | `CE4_FULL_DESCENT` | 15 km perilune | Powered descent and soft landing | 7,500 N variable-thrust engine, optical avoidance at 2 km and fine lidar scanning at 100 m |
@@ -147,7 +158,7 @@ pnpm preview      # Preview production build
 
 - **Lunar soft landing and autonomous hazard avoidance (Chang'e-4)** begins with a deorbit burn from a 100 km circular orbit and a nadir-pointing cruise in a 100 × 15 km parking orbit. Optical screening at 2 km hands off to 3D lidar at 100 m. Place obstacles manually or scatter them by seed, then compare four HDA strategies on the same terrain with one click. Overlay their ghost trails and touchdown sites in 3D. Orbit, LCAM / 3D Moon and hazard insets follow the descent through elastoplastic compression of the four legs. Queqiao telemetry and synthesized structure-borne sound can be toggled independently.
 
-- **Asteroid Sampling & 4h Pose-Reconstructed Replay** builds on Zhuoxiao's MIT-licensed 2016 HO3 polyhedral shape, non-principal-axis tumbling reference, and 548-frame pose index. Six-degree-of-freedom guidance tracks a moving surface target, paired with single-WebGL-context offscreen **3D Model View**, **Tumble Inset**, granular **Mechanics Guides Legend** (inertial/body-fixed trajectory, LOS, Sun vector, angular momentum `L`, body axes, and target zone), scrubbable 4h timeline, and local MP4 drag-and-drop or optional external comparison media (`VITE_HO3_MEDIA_BASE_URL`). Switch among chase, body-fixed, navigation, sampler, selfie, and split views with keys `1–6`.
+- **Asteroid Sampling & 4h Pose-Reconstructed Replay** builds on Zhuoxiao's MIT-licensed 2016 HO3 polyhedral shape, non-principal-axis tumbling reference, and 548-frame pose index. Six-degree-of-freedom guidance tracks a moving surface target, paired with single-WebGL-context offscreen **3D Model View**, **Tumble Inset**, granular **Mechanics Guides Legend** (inertial/body-fixed trajectory, LOS, Sun vector, angular momentum `L`, body axes, and target zone), scrubbable 4h timeline, and, in the regular Web build, local MP4 drag-and-drop or optional external comparison media (`VITE_HO3_MEDIA_BASE_URL`). Switch among chase, body-fixed, navigation, sampler, selfie, and split views with keys `1–6`.
 
 ### 1. Deterministic 6-DOF Physics & Multi-Phase Closed-Loop GNC
 
@@ -159,7 +170,7 @@ pnpm preview      # Preview production build
   - **Entry**: 1D bisection for target entry velocity with peak dynamic-pressure protection (plus heating, g-load, and L/D flap trim for Starship)
   - **Aero Descent**: Grid-fin / aero-flap trim feedforward and lateral miss-distance correction
   - **Powered Descent & Capture** uses ZEM/ZEV optimal guidance and online ignition bisection, with touchdown, tower-arm catch, or net-catch criteria for each mission.
-- **Multi-Worker Monte Carlo Dispersion & Telemetry Export**: Parallel Web Worker pool batch dispersion sweeps (wind, dry mass, thrust, entry dispersion) for all 5 single-booster vehicles with bitwise-identical seeded aggregation, landing scatter statistics, and JSON/CSV telemetry export (multi-booster Falcon Heavy Monte Carlo is not yet enabled).
+- **Multi-Worker Monte Carlo Dispersion & Telemetry Export**: Parallel Web Worker pool batch dispersion sweeps (wind, dry mass, thrust, entry dispersion) for single-booster missions with bitwise-identical seeded aggregation, landing scatter statistics, and JSON/CSV telemetry export (multi-booster Falcon Heavy Monte Carlo is not yet enabled).
 
 ### 2. 100% Procedural Three.js 3D Visualization
 
@@ -198,11 +209,12 @@ src/
 ├── sim/        Simulation runner · Web Worker · telemetry · Monte Carlo · tower and net catch · export
 ├── render/     Three.js scene · procedural vehicle models & liveries · plumes/particles/world · cameras
 ├── audio/      Web Audio synthesis · rocket acoustics · structure-borne lander sound
+├── toy/        Bilibili Toy SDK integration, sharing, screenshots, saved data and My Lab
 ├── ui/         Broadcast HUD · event arc · engineering panel · engine diagram · charts · standalone modals
 └── app/        Application bootstrap, routing & state coordination
 ```
 
-`src/` contains **375 TypeScript source files (88,238 lines) and 225 test files (46,760 lines), with 2,603 Vitest tests (2,574 in the default run and 29 opt-in benchmark and matrix tests)**. The project uses `strict` mode with zero frontend framework dependencies. Asteroid, lunar, skip-reentry and Mars EDL physics and scenes load on demand, as does the asteroid replay data.
+The project uses strict TypeScript and native DOM APIs. Asteroid, lunar, skip reentry and Mars physics and scenes load on demand. The regular Web build also defers loading the Tianwen-2 replay data. Run `pnpm test` for current test counts. Set `LUNAR_BENCHMARK`, `CATCH_MATRIX` or `SHIP_MATRIX` to `1` to enable the corresponding benchmark or dispersion matrix.
 
 ---
 
@@ -218,12 +230,16 @@ src/
   - [docs/13-starship-tower-catch.md](./docs/13-starship-tower-catch.md): Super Heavy & Starship tower catch modeling and verification
   - [docs/15-falcon-heavy-multi-booster.md](./docs/15-falcon-heavy-multi-booster.md): Falcon Heavy multi-booster recovery, multi-barge solver & broadcast director design
   - [docs/16-new-glenn-recovery.md](./docs/16-new-glenn-recovery.md): New Glenn 7×2 parameter calibration, off-barge hover-translate guidance, LPV1 *Jacklyn* & LC-36 modeling
+  - [docs/17-new-shepard-recovery.md](./docs/17-new-shepard-recovery.md) · New Shepard booster and capsule recovery, parachutes
   - [docs/18-change4-lunar-hda.md](./docs/18-change4-lunar-hda.md) · Lunar terrain, lidar and site selection
   - [docs/19-change4-full-descent.md](./docs/19-change4-full-descent.md) · Powered descent from 15 km and optical hazard avoidance
   - [docs/20-change4-orbital-descent-and-ui.md](./docs/20-change4-orbital-descent-and-ui.md) · Lunar orbits, HUD, Queqiao, lander audio and HDA comparison
   - [docs/21-change5-sample-return.md](./docs/21-change5-sample-return.md) · Chang'e-5 sampling, ascent, orbital rendezvous and sample transfer
   - [docs/22-change5-skip-reentry.md](./docs/22-change5-skip-reentry.md) · Chang'e-5 5,000 km separation, semi-ballistic skip reentry NPC guidance and Siziwang recovery
+  - [docs/23-lunar-interactive-gameplay.md](./docs/23-lunar-interactive-gameplay.md) · Manual lunar site selection and docking
   - [docs/24-tianwen1-mars-edl.md](./docs/24-tianwen1-mars-edl.md) · Tianwen-1 Mars EDL gates, landing site selection and Zhurong surface operations
+  - [docs/25-super-heavy-v3-flight-16.md](./docs/25-super-heavy-v3-flight-16.md) · Super Heavy V3 boostback, tower catch and Flight 16 comparison
+  - [docs/26-bilibili-toy-integration.md](./docs/26-bilibili-toy-integration.md) · Bilibili Toy packaging, features and verification
 
 ---
 
