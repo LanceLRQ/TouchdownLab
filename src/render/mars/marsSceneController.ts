@@ -183,8 +183,8 @@ export class MarsSceneController {
       this.context.shadowRig.update(p, 4 + 46 * wide + 5 * frame.legDeployRatio + span * rover.rolloff)
     }
     // 先在同一帧缓冲区拷贝小窗，再以主视口完整覆盖，避免额外 WebGL 上下文和同步读回。
-    if (inset) this.renderInset(inset, inset.width, inset.height)
-    this.draw(frame, camera, this.cameras.mode, this.viewport, 0)
+    const drewInset = inset && this.renderInset(inset, inset.width, inset.height)
+    this.draw(frame, camera, this.cameras.mode, this.viewport, 0, drewInset && !frame.backshellAttached && !rover.selfieCameraEnu)
   }
 
   /** 同一调用栈内重绘主视口并读回，避免为每帧保留 WebGL 绘图缓冲。 */
@@ -194,12 +194,13 @@ export class MarsSceneController {
     return this.context.renderer.domElement.toDataURL('image/png')
   }
 
-  private draw(frame: MarsRenderFrame, camera: THREE.PerspectiveCamera, mode: MarsCameraMode, viewport: Viewport, slot: number) {
+  private draw(frame: MarsRenderFrame, camera: THREE.PerspectiveCamera, mode: MarsCameraMode, viewport: Viewport, slot: number, reuseShadow = false) {
     const { scene, sun, shadowRig } = this.context
     const onboard = mode === 'ONBOARD' ? marsInsetMode(frame) : undefined
     const orbiterShadow = onboard === 'ORBITER' && frame.orbiter?.separated &&
       this.model.orbiter.position.distanceToSquared(this.model.lander.position) > ORBITER_PAIR_DISTANCE_M ** 2
     const half = sun.shadow.camera.right
+    const autoShadow = sun.shadow.autoUpdate
     const { hda, plume } = this.effects
     const hdaVisible = hda.visible, plumeVisible = plume.visible
     const { group: track, marker, orbiterMarker } = this.trajectory
@@ -224,6 +225,11 @@ export class MarsSceneController {
         orbiterMarker.visible = gap >= (marker.material.size + orbiterMarker.material.size) / 2 + 2
       }
       this.origin.render(camera, true, () => {
+        // 动力下降时两视口的投影物与阴影窗口相同。只按主视口浮动原点重算采样矩阵。
+        if (reuseShadow) {
+          sun.shadow.autoUpdate = false
+          sun.shadow.updateMatrices(sun)
+        }
         const lighting = this.sky.update(camera, frame)
         sun.intensity = lighting.sunIntensity
         this.fill.intensity = lighting.skyIntensity
@@ -236,6 +242,7 @@ export class MarsSceneController {
         this.pipeline.renderViewport(slot, camera, viewport, { lightweight: slot === 1 })
       })
     } finally {
+      sun.shadow.autoUpdate = autoShadow
       if (orbiterShadow) shadowRig.updateWindow(this.focus, half)
       hda.visible = hdaVisible
       plume.visible = plumeVisible

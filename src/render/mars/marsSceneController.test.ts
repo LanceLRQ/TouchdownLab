@@ -201,8 +201,14 @@ it('真实 DEM 拾取、主副相机互换与图层还原，资源重复释放�
   const drawImage = vi.fn()
   Object.defineProperty(pip, 'getContext', { value: () => ({ drawImage }) })
   gpu.draw.mockClear()
+  const sun = scene.world.group.parent!.children.find(item => item instanceof THREE.DirectionalLight)!
+  const shadowPasses: boolean[] = []
+  gpu.draw.mockImplementation(() => shadowPasses.push(sun.shadow.autoUpdate))
   scene.update(hover, .016, pip)
+  expect(shadowPasses).toEqual([true, false])
+  expect(sun.shadow.autoUpdate).toBe(true)
   expect(gpu.draw.mock.calls.map(call => call[0])).toEqual([1, 0])
+  gpu.draw.mockReset()
   expect(drawImage).toHaveBeenCalledWith(canvas, 0, 0, 300, 150, 0, 0, 300, 150)
   const spies = [effects, cameras, scene.sky, scene.world, scene.model, scene.trajectory,
     scene.trajectory.ribbon.geometry, scene.trajectory.prediction.material].map(item => vi.spyOn(item, 'dispose'))
