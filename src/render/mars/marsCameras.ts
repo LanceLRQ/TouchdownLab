@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { MARS_BODY } from '@/core/bodies'
 import { TIANWEN1_SPEC, UTOPIA_LZ, type MarsRenderFrame, type MarsTerrainField } from '@/core/mars'
 import { MARS_LEG_DELAY_S, MARS_LEG_DURATION_S } from '@/core/mars/types'
+import { V } from '@/core/math'
 import { enuToThreeVector3 } from '../adapters'
 import { MARS_AXIS, MARS_CENTER } from './marsWorld'
 import { LCAM_ORIGIN, placeOrbiter, type Tianwen1Model } from './tianwen1Model'
@@ -14,6 +15,9 @@ export const ORBITER_PAIR_DISTANCE_M = 40
 export function marsInsetMode(f: MarsRenderFrame): MarsInsetMode {
   if (f.orbiter && (f.phase === 'ORBIT_APPROACH' || f.phase === 'ORBITER_SEPARATION' || f.phase === 'ENTRY_COAST')) return 'ORBITER'
   if (f.touchdown || f.phase === 'TOUCHDOWN' || f.phase === 'ROVER_EGRESS') return 'MAST'
+  // 大底退出两个直径后，在下视相机 54° 视场内约占半幅，切换时能同时看到地面。
+  if (f.chuteAttached && f.heatshieldDebris &&
+    V.distance(f.positionEnu, f.heatshieldDebris.positionEnu) < 2 * TIANWEN1_SPEC.diameterM) return 'CHUTE'
   if (!f.heatshieldAttached) return 'LCAM'
   return f.chuteAttached ? 'CHUTE' : 'TRIM'
 }
@@ -254,15 +258,15 @@ export class MarsCameraRig {
         focus.addScaledVector(delta, .5 * drive)
         range += rover.rampDeploy * 1.2 + drive * delta.length() * .83
       }
-      // 两器同框时还需避开右侧小窗。画中画与纯净模式使用完整画幅。
-      if (bars && (stack || chute)) {
+      // 从两器同框到进入舱单飞都避开上下栏，抛背罩后平滑恢复全画幅。
+      const framed = f.heatshieldAttached ? 1 : chute
+      if (bars && framed) {
         const height = Math.max(.2, 1 - (bars.top + bars.bottom) / this.height)
-        const side = (bars.right ?? 0) / this.height
-        const visible = stack ? Math.max(.92 / height, 1 / (camera.aspect - side))
-          : Math.max(1 / height, (1 - .4 * open) / camera.aspect)
-        range *= lerp(fit, visible, stack || chute)
-        lift = .5 * (stack || chute) * (bars.bottom - bars.top) / this.height
-        shift = .5 * stack * side
+        const side = stack * (bars.right ?? 0) / this.height
+        const visible = Math.max(lerp(1, .92, stack) / height, (1 - .4 * open) / (camera.aspect - side))
+        range *= lerp(fit, visible, framed)
+        lift = .5 * framed * (bars.bottom - bars.top) / this.height
+        shift = .5 * side
       } else range *= fit
     }
     const fixed = mode === 'SELFIE' && rover.selfieCameraEnu || mode === 'SURFACE'

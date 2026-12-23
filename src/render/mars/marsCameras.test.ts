@@ -6,10 +6,38 @@ import { enuToThreeVector3 } from '../adapters'
 import { MarsCameraRig, marsInsetMode } from './marsCameras'
 import { marsFrame } from './marsFrame.fixture'
 import { MARS_CENTER } from './marsWorld'
+import { rimY, SHIELD_TIP_Y } from './tianwen1Model'
 
 const flat = { heightAt: () => 0 }
 const landing = marsFrame({ positionEnu: { x: 0, y: 0, z: 1.2 }, phase: 'TOUCHDOWN',
   heatshieldAttached: false, backshellAttached: false, legDeployRatio: 1 })
+
+it('滑行与大气进入时，跟随镜头将进入舱完整保留在顶栏与节点提示之间', () => {
+  const rig = new MarsCameraRig(flat)
+  const rotation = new THREE.Quaternion(0, 0, -Math.SQRT1_2, Math.SQRT1_2)
+  for (const [w, h] of [[1920, 884], [390, 844], [844, 390]]) {
+    rig.resize(w, h)
+    const top = 54, bottom = h < 500 ? 160 : 236
+    rig.hudInsets = { top, bottom }
+    for (const z of [500000, 125000, 19000]) {
+      const frame = marsFrame({ positionEnu: { x: 0, y: 0, z }, phase: z > 125000 ? 'ENTRY_COAST' : 'HYPERSONIC_ENTRY',
+        attitudeEnu: { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 } })
+      const camera = rig.update(frame)
+      const points = [new THREE.Vector3(0, SHIELD_TIP_Y, 0), new THREE.Vector3(0, 2, 0)]
+      for (let i = 0; i < 16; i++) {
+        const a = i * Math.PI / 8, r = spec.diameterM / 2
+        points.push(new THREE.Vector3(r * Math.cos(a), rimY, r * Math.sin(a)))
+      }
+      for (const point of points) {
+        point.applyQuaternion(rotation).add(enuToThreeVector3(frame.positionEnu)).project(camera)
+        const y = (1 - point.y) * h / 2
+        expect(Math.abs(point.x)).toBeLessThan(1)
+        expect(y).toBeGreaterThan(top)
+        expect(y).toBeLessThan(h - bottom)
+      }
+    }
+  }
+})
 
 it('相对风穿过竖直方向，开伞、摆动和抛罩时保持连续且不翻转，收纳整个盘缝带伞', () => {
   const rig = new MarsCameraRig(flat)
@@ -147,6 +175,23 @@ it('迎风检查、仰拍伞监、下视光学、前视桅杆四阶段和画中�
   expect(rig.insetCamera.getWorldDirection(new THREE.Vector3()).y).toBeCloseTo(-1)
   rig.update(landing)
   expect(rig.insetCamera.getWorldDirection(new THREE.Vector3()).x).toBeGreaterThan(.8)
+})
+
+it('伞降小窗等大底真正远离后再切到下视，回拨和交换主副镜头时一致', () => {
+  const rig = new MarsCameraRig(flat)
+  const f = marsFrame({ phase: 'HEATSHIELD_JETTISON', t: 40, heatshieldAttached: false,
+    chuteAttached: true, chuteInflation: 1, chuteTimeS: 20 })
+  const frame = (gap: number) => ({ ...f, heatshieldDebris: { kind: 'HEATSHIELD' as const, releasedAtS: 40,
+    positionEnu: { ...f.positionEnu, z: f.positionEnu.z - gap }, velocityEnu: f.velocityEnu, releaseAttitudeEnu: f.attitudeEnu } })
+  const near = frame(.1), far = frame(8)
+  expect(marsInsetMode(near)).toBe('CHUTE')
+  expect(marsInsetMode(far)).toBe('LCAM')
+  rig.update(near)
+  expect(rig.insetCamera.getWorldDirection(new THREE.Vector3()).y).toBeCloseTo(1)
+  rig.swapInsetCamera()
+  expect(rig.update(far).getWorldDirection(new THREE.Vector3()).y).toBeCloseTo(-1)
+  expect(rig.update(near).getWorldDirection(new THREE.Vector3()).y).toBeCloseTo(1)
+  expect(rig.mode).toBe('ONBOARD')
 })
 
 it('互换后复位同时清除机载小窗的缩放和朝向', () => {
