@@ -266,7 +266,10 @@ export function createCatchBurnGuidance(ctx: GuidanceContext, options: CatchBurn
         const endRate = Math.min(vRef, SHIP_FINAL_SPEED)
         const arrivalTime = (vRef - endRate) / decelRef + (endRate - CATCH_ARRIVAL_SPEED) / SHIP_FINAL_DECEL
         const remaining = Math.exp(-rate * arrivalTime)
-        if (distance * remaining > 1.5 || speed * remaining > .6) {
+        // 单机快速下降时，瞬时趋近率会高估横向收敛。臂顶上方先给闭合轴触臂速度留出 0.1 m/s 余量。
+        const crossingArms = lowStage && descent > CATCH_ARRIVAL_SPEED &&
+          h > (spec.catchPinHeight ?? 0) && Math.abs(v.x) > .9
+        if (crossingArms || distance * remaining > 1.5 || speed * remaining > .6) {
           // 贴近捕获中心且横速极小时不再把参考下降率压到 0，避免轻干重单台下限推力被顶起反弹；
           // 尚在塔外（distance > 10m）且高度已低于夹臂净空时允许爬升回净空以上（同时提供充足竖直推力与侧向倾角权能），避免低空扫臂/撞塔。
           const holdFloor = distance < 2.5 && speed < 1 ? CATCH_ARRIVAL_SPEED : distance > 10 ? -4 : 0

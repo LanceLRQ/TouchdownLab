@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ActuatorState, DerivedState, GuidanceCommand, GuidanceDebug, VehicleState } from '@/types'
 import { DEG, Q, V } from '@/core/math'
 import { defaultSimConfig } from '@/vehicle/falcon9'
+import { starshipCatchConfig } from '@/vehicle/starship'
 import { createController } from './index'
 
 function idleDebug(): GuidanceDebug {
@@ -87,6 +88,19 @@ function buildCommand(overrides: Partial<GuidanceCommand> = {}): GuidanceCommand
 }
 
 describe('createController.compute', () => {
+  it.each([
+    { offset: 100, rate: 4, angle: 6 },
+    { offset: 10, rate: 10, angle: 30 },
+  ])('飞船翻正后三机大幅横移或快速滚转时，按滚转制动能力提前刹车：%o', ({ offset, rate, angle }) => {
+    const controller = createController(starshipCatchConfig())
+    const state = buildState({ phase: 'LANDING_FLIP', w: V.create(rate * DEG) })
+    const derived = buildDerived({ enuPosition: V.create(offset, 0, 400), inertia: V.create(3e6, 4e7, 4e7) })
+    const command = buildCommand({ phase: 'LANDING_FLIP', engineCount: 3, throttle: .25,
+      qCmd: Q.fromAxisAngle(V.create(1), angle * DEG) })
+    const result = controller.compute(state, derived, command, buildActuator({ enginesFiring: 3 }))
+    expect(result.rcsTorque.x).toBeLessThan(0)
+  })
+
   it('输出的执行机构指令全部为有限值，且在物理约束范围内', () => {
     const controller = createController(defaultSimConfig())
     const result = controller.compute(buildState(), buildDerived(), buildCommand(), buildActuator())

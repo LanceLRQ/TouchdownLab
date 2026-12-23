@@ -123,6 +123,19 @@ describe('塔臂捕获着陆律（docs/13 §7.5）', () => {
     expect(count(-7)).toBe(1)
   })
 
+  it.each([
+    { h: 68, vz: -5.7, x: -7.4, vx: 1.94 },
+    { h: 74, vz: -7.9, x: 2.8, vx: -3 },
+  ])('飞船单机横穿闭合轴时，先在臂顶上方减速再恢复下降：%o', entry => {
+    const guidance = createCatchBurnGuidance({ ...makeCtx(), config: starshipCatchConfig() },
+      { finalDecel: 5.1, lateralPositionGain: .3, lateralVelocityGain: .3, lateralCapture: true })
+    const crossing = guidance.compute(STATE, derived({ ...entry, mass: 130000 }))
+    const aligned = guidance.compute(STATE, derived({ ...entry, x: 0, vx: 0, mass: 130000 }))
+    expect(crossing.engineCount).toBe(1)
+    expect(crossing.aCmd.z).toBeGreaterThan(ENV.gravityMagnitude(entry.h))
+    expect(aligned.aCmd.z).toBeLessThan(ENV.gravityMagnitude(entry.h))
+  })
+
   it('飞船在捕获面上方已经减速过度时，单机收油恢复下降', () => {
     const guidance = createCatchBurnGuidance({ ...makeCtx(), config: starshipCatchConfig() },
       { finalDecel: 2.4, lateralCapture: true })

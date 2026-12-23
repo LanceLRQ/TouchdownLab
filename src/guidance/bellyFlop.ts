@@ -1,5 +1,6 @@
 /** 腹部下落：90°基准加±10°有符号俯仰偏置；正偏置跨过90°，瓦面仍为+Z。 */
 import type { DerivedState, GuidanceCommand, GuidanceDebug, Vec3, VehicleState } from '@/types'
+import { TOWER } from '@/core/constants'
 import { DEG, Q, V, clamp } from '@/core/math'
 import type { GuidanceContext } from './predictor'
 import { createEntryPredictor, PREDICTION_TIME_EPSILON, type EntryAeroCache } from './entryPredictor'
@@ -116,7 +117,11 @@ export function createBellyFlop(ctx: GuidanceContext, flipAltitude: () => number
     }
     // 贴近目标角时按比例收柔速率，消除 ±1°/s 方波反转在低空引发的襟翼撞限与滚转-偏航耦合失稳。
     alpha += clamp((targetAlpha - alpha) * .5, -1 * DEG, 1 * DEG) * dt
-    const bankRate = (Number.isFinite(flipAltitude()) ? 1.6 : 1) * DEG
+    const hasFlip = Number.isFinite(flipAltitude())
+    // 计入翻转和制动侧移后仍预计越过塔北缘 6 m 以上，提前加快倾侧修正，避免低空回穿塔身。
+    const northOvershoot = hasFlip && derived.altitude < 2500 && projection &&
+      projection.offset.y - flipAim().y > TOWER.faceToAxis + TOWER.width + 6
+    const bankRate = (northOvershoot ? 3 : hasFlip ? 1.6 : 1) * DEG
     bank += clamp((targetBank - bank) * .25, -bankRate, bankRate) * dt
     const nose = Q.rotate(Q.fromAxisAngle(air, bank), V.normalize(V.rejectFrom(reference, air)))
     const desired = bellyAttitude(air, nose, alpha)

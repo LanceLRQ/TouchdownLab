@@ -7,7 +7,7 @@ import { createSimulation } from './simulation'
 import { quinticFlip } from '@/guidance/landingFlip'
 import { STARSHIP_SPEC, starshipCatchConfig } from '@/vehicle/starship'
 
-for (const dryMass of [120000, 100000, 150000]) {
+for (const dryMass of [120000, 100000, 145000, 150000]) {
   it(`飞船默认EI真实翻转捕获，干重${dryMass / 1000}t`, () => {
     const sim = createSimulation({ ...starshipCatchConfig(), dryMass })
     const stages: unknown[] = [], switches: unknown[] = [], cycles: number[] = [], iterations: number[] = []

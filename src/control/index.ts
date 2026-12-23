@@ -178,6 +178,10 @@ export function createController(config: SimConfig): Controller {
       config.vehicle === 'SUPER_HEAVY' && cmd.phase === 'LANDING_BURN'
         ? SUPER_HEAVY_LANDING_SLEW[cmd.engineCount === spec.engineUsage.landingHigh ? 'high' : 'low']
         : undefined
+    // 翻正后仍需大幅横移时，提前按 RCS 的滚转能力制动，避免滚转占用推力轴转向余量。
+    // 近塔沿用双机交接的 9°/s 门槛，减机后始终分轴控制。
+    const separateShipRoll = poweredShip && (cmd.phase === 'LANDING_BURN' ||
+      Math.abs(state.w.x) > (Math.hypot(derived.enuPosition.x, derived.enuPosition.y) > 75 ? 2 : 9) * DEG)
     const attitude = computeAttitudeTorque({
       qCurrent: state.q,
       qCmd: cmd.qCmd,
@@ -188,8 +192,7 @@ export function createController(config: SimConfig): Controller {
       gains: config.gains,
       dynamicPressure: derived.dynamicPressure,
       maxAngularAccel: availableAngularAccel(spec, derived, cmd, config) + (belly ? bellyAuthority : 0),
-      rollAngularAccel: config.vehicle === 'STARSHIP' && cmd.phase === 'LANDING_BURN'
-        ? rcsMaxTorquePerAxis(spec) / derived.inertia.x : undefined,
+      rollAngularAccel: separateShipRoll ? rcsMaxTorquePerAxis(spec) / derived.inertia.x : undefined,
       slewOmegaMax: slew?.omegaMax,
       slewLinearGain: slew?.linearGain,
     })
