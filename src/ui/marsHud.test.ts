@@ -75,6 +75,23 @@ it('共享顶栏、14 个轨道任务节点与双语中继状态，区分等离�
   expect(get('.tw2-phase').textContent).toBe('Hypersonic entry')
 })
 
+it('制导日志区分大底和背罩的抛离与落地，落地事件不增加时间轴节点', () => {
+  const { get, flight, update } = mount('TW1_CHUTE_TO_LAND')
+  flight.stepBy(400)
+  update()
+  hud.handleShortcut('toggleDecisionLog')
+  const title = (code: string) => Array.from(get('.mars-log').querySelectorAll('.skip-decision'))
+    .find(row => row.querySelector('span')?.textContent?.startsWith(code))?.querySelector('strong')?.textContent
+  expect(title('HEATSHIELD_JETTISON')).toContain('抛大底')
+  expect(title('HEATSHIELD_IMPACT')).toContain('大底落地')
+  expect(title('POWERED_DESCENT')).toContain('抛背罩')
+  expect(title('BACKSHELL_IMPACT')).toContain('背罩落地')
+  expect(get('[data-arc-phase$="_IMPACT"]')).toBeNull()
+  setLocale('en')
+  expect(title('HEATSHIELD_IMPACT')).toContain('Heat shield impact')
+  expect(title('BACKSHELL_IMPACT')).toContain('Backshell impact')
+})
+
 it('手动错过预计时间后移除过期预告，指令实际执行与回拨均可恢复节点', () => {
   const { get, flight, update } = mount('TW1_CHUTE_TO_LAND')
   flight.setManualEdlGates(true)

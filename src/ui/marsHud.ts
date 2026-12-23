@@ -1,7 +1,7 @@
 import { createKeybindings, type KeyboardAction, type KeybindingStore } from '@/app/keybindings'
 import { defaultMarsConfig } from '@/core/mars/tianwen1Spec'
 import { MARS_IGNITION_DELAY_S, MARS_LEG_DELAY_S, MARS_LEG_DURATION_S, type MarsEdlPhase,
-  type MarsEstimatedSchedule, type MarsManualAvoidanceDir, type MarsRenderFrame, type MarsSimConfig } from '@/core/mars/types'
+  type MarsEstimatedSchedule, type MarsFlightEvent, type MarsManualAvoidanceDir, type MarsRenderFrame, type MarsSimConfig } from '@/core/mars/types'
 import { bi, onLocaleChange, type BilingualText } from '@/i18n'
 import type { MarsCameraMode, MarsInsetMode } from '@/render/mars/marsCameras'
 import type { TimelineAlarm } from '@/sim/alarmClock'
@@ -55,6 +55,11 @@ export const MARS_MILESTONES = [
   ['ROVER_EGRESS', ['祝融号驶离', 'Egress']],
 ] as const
 
+const LOG_EVENT_LABELS = new Map<MarsFlightEvent['code'], BilingualText>([
+  ...MARS_MILESTONES,
+  ['HEATSHIELD_IMPACT', ['大底落地', 'Heat shield impact']],
+  ['BACKSHELL_IMPACT', ['背罩落地', 'Backshell impact']],
+])
 const PHASES: Record<MarsEdlPhase, BilingualText> = {
   ORBIT_APPROACH: ['停泊轨道接近', 'Orbital approach'], ORBITER_SEPARATION: ['器舱分离', 'Separation'],
   ENTRY_COAST: ['进入前滑行', 'Entry coast'], HYPERSONIC_ENTRY: ['高超声速进入', 'Hypersonic entry'],
@@ -278,8 +283,8 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
     decisionCount = decisions.length
     log.body.prepend(...entries.map(d => {
       const row = el('div', 'skip-decision')
-      const name = 'code' in d && MARS_MILESTONES.find(([code]) => code === d.code)
-      row.append(el('strong', '', clockText(d.t) + ' · ' + bi(...(name ? name[1] : PHASES[d.phase]))))
+      const name = 'code' in d ? LOG_EVENT_LABELS.get(d.code) : undefined
+      row.append(el('strong', '', clockText(d.t) + ' · ' + bi(...(name ?? PHASES[d.phase]))))
       if ('code' in d) row.append(el('span', '', d.code + ' · ' + numberText(d.altitudeAglM, 1) + ' m · Ma ' + numberText(d.mach, 2)))
       else row.append(el('span', '', 'σ* ' + numberText(d.bankCmdDeg, 1) + '° · ΔR ' + numberText(d.predictedRangeErrorM, 1) +
         ' m · ' + d.iterations + bi(' 次迭代', ' iterations') + (d.reversalActive ? bi(' · S 反转', ' · S reversal') : '')))
