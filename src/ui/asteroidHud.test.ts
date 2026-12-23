@@ -50,6 +50,41 @@ afterEach(() => {
 })
 
 describe('天问二号任务 HUD', () => {
+  it('容器缩到半屏时让出复盘画面，时间轴和面板仍能操作，恢复全屏后展开仪表', () => {
+    let resize!: (entries: { target: Element; contentRect: { width: number; height: number } }[]) => void
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: typeof resize) { resize = callback }
+      observe() {}
+      disconnect() {}
+    })
+    const { element, callbacks, hud, click } = mount('TW2_REHEARSAL_REPLAY')
+    const layout = (height: number) => resize([{ target: element, contentRect: { width: 390, height } }])
+    const legend = element.querySelector<HTMLDetailsElement>('.tw2-guides-legend')!
+    const instruments = element.querySelector<HTMLElement>('.tw2-instrument-block')!
+    const before = legend.open
+    layout(422)
+    expect(instruments.hidden).toBe(true)
+    expect(legend.open).toBe(false)
+    expect(hud.modelViewCanvas).toBeUndefined()
+    expect(hud.tumbleView).toBeUndefined()
+    click('34 m')
+    expect(callbacks.onSeek).toHaveBeenCalledOnce()
+    click('展开底部仪表')
+    legend.open = true
+    layout(410)
+    expect(instruments.hidden).toBe(false)
+    expect(legend.open).toBe(true)
+    click('折叠底部仪表')
+    layout(844)
+    expect(instruments.hidden).toBe(false)
+    expect(legend.open).toBe(before)
+    click('折叠底部仪表')
+    layout(422)
+    layout(844)
+    expect(instruments.hidden).toBe(true)
+    hud.dispose()
+  })
+
   it('回放播控显示双语自动加速和可跳过的实时观察提示', () => {
     const autoWarp = { onToggle: vi.fn(), onConfigChange: vi.fn(), onSkipObservation: vi.fn() }
     const { element, hud, sim, replay, callbacks } = mount('TW2_REHEARSAL_REPLAY', autoWarp)

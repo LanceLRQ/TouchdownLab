@@ -620,9 +620,28 @@ export function createAsteroidHud(callbacks: AsteroidHudCallbacks, bindings: Key
     element.style.setProperty('--tw2-footer', height + 'px')
     if (triggerRefresh && !element.hidden) refresh(true)
   }
-  const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => {
+  let fullLayout: { collapsed: boolean; legend: boolean; compare: boolean; tumble: boolean } | undefined
+  const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(entries => {
+    // Toy 可只改变容器高度。仅在跨过半屏边界时切换布局，保留用户随后展开的面板。
+    for (const { target, contentRect: { width, height } } of entries) {
+      if (target !== element || !width || !height) continue
+      const compact = width <= 720 && height <= 600
+      if (compact && !fullLayout) {
+        fullLayout = { collapsed, legend: legend.element.open, compare: compare.element.open, tumble: tumble.element.open }
+        collapsed = true
+        legend.element.open = compare.element.open = tumble.element.open = false
+      } else if (!compact && fullLayout) {
+        collapsed = fullLayout.collapsed
+        legend.element.open = fullLayout.legend
+        compare.element.open = fullLayout.compare
+        tumble.element.open = fullLayout.tumble
+        fullLayout = undefined
+      } else continue
+      renderVisibility()
+    }
     requestAnimationFrame(() => syncFooterHeight(true))
   })
+  resize?.observe(element)
   resize?.observe(footer)
   compactDrawer?.addEventListener?.('change', renderVisibility, { signal })
   compare.element.addEventListener('toggle', () => {
@@ -730,7 +749,7 @@ export function createAsteroidHud(callbacks: AsteroidHudCallbacks, bindings: Key
     play.disabled = Boolean(outcome)
     if (config.profile !== lastProfile) {
       lastProfile = config.profile
-      if (replay && !narrow) compare.element.open = true
+      if (replay && !narrow && !fullLayout) compare.element.open = true
       availableSpeeds = ASTEROID_PLAYBACK_SPEEDS[config.profile]
       pinnedSpeeds = PINNED_SPEEDS[config.profile] ?? availableSpeeds
       speedSelect.replaceChildren(...availableSpeeds.map(rate => new Option(`${rate}×`, String(rate))))
