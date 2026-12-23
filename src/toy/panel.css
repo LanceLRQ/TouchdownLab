@@ -1,4 +1,16 @@
+/* 发布页全屏和半屏共用预览参数。只有全屏长视口（375×732）叠加了顶部胶囊（55 + 32px）。 */
+@media (max-width: 767px) and (max-aspect-ratio: 9/16) {
+  .ui-root[data-toy-header='preview'] { --safe-top: 92px; }
+}
+/* 大厅取景避开天体标签，飞行时保持全幅。半屏以宿主实际提供的容器尺寸为准。 */
+@container simulator (max-width: 767px) and (orientation: portrait) {
+  .ui-root[data-toy-header][data-view='HOME'] > .ui-viewport { top: var(--safe-top); }
+  .ui-root[data-toy-header][data-view='HOME'] .lobby-masthead {
+    background: linear-gradient(#04080f var(--safe-top), transparent calc(2 * var(--safe-top)));
+  }
+}
 @media (max-width: 767px) {
+  .ui-root[data-toy-header][data-topbar='visible'] { --topbar-h: max(54px, calc(48px + var(--safe-top))); }
   /* 视频半屏可能只缩小 SDK 视口。原生 dialog 仍相对整个浏览器定位。 */
   .ui-root .ui-info-modal {
     bottom: max(0px, 100dvh - 100cqh);
