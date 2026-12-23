@@ -672,12 +672,20 @@ export function createMarsHud(callbacks: MarsHudCallbacks, bindings: KeybindingS
       if (target === footer) element.style.setProperty('--footer-h', footer.offsetHeight + 'px')
       else if (target === result) element.style.setProperty('--skip-result-h', result.offsetHeight + 'px')
     }
-    insets.top = header.offsetHeight + gameplay.gates.offsetHeight
-    insets.right = !compact?.matches && sidePanels.offsetHeight ? sidePanels.offsetWidth + 16 : 0
     // 给节点提示预留固定空间，避免提示出现或消失时镜头跳动。
     insets.bottom = footer.offsetHeight + (toast.element.hidden ? 0 : 56)
+    insets.top = header.offsetHeight + gameplay.gates.offsetHeight
+    insets.right = 0
+    // 窄屏面板折叠后在机体上方。展开时在面板下方与左侧选择空间更大的一边。
+    if (sidePanels.offsetHeight) {
+      const edge = sidePanels.offsetTop + sidePanels.offsetHeight
+      if (compact?.matches && element.clientHeight - insets.bottom - edge >= sidePanels.offsetLeft) {
+        insets.top = Math.max(insets.top, edge)
+      } else insets.right = element.clientWidth - sidePanels.offsetLeft
+    }
     if (!result.hidden) fitResultViewport()
   })
+  resize?.observe(element)
   resize?.observe(header)
   resize?.observe(sidePanels)
   resize?.observe(gameplay.gates)

@@ -96,9 +96,11 @@ it('两器分离才加载 Blender 资产，翼阵对日、喷口对齐，回拨�
       panelNormal.set(0, 1, 0).applyQuaternion(wings.quaternion)
       expect(panelNormal.dot(sun)).toBeCloseTo(1, 6)
       expect(plume.visible).toBe(t >= 45 && t < 295)
-      for (const [width, height, right] of [[1440, 900, 330], [390, 844, 0], [844, 390, 276]]) {
+      for (const [width, height, top, bottom, right] of [
+        [1440, 900, 54, 220, 330], [390, 844, 120, 321, 0], [844, 390, 54, 208, 276],
+        [390, 422, 120, 161, 0], [390, 422, 79, 173, 234], [390, 360, 107, 183, 0],
+      ]) {
         rig.resize(width, height)
-        const top = 54, bottom = height < 500 ? 154 : 220
         rig.hudInsets = { top, bottom, right }
         for (const mode of ['FOLLOW', 'ONBOARD'] as const) {
           if (mode === 'FOLLOW' && distance > 40) continue

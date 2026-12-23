@@ -11,6 +11,7 @@ import { createMarsHud, MARS_SPEEDS, type MarsHudState } from './marsHud'
 let hud: ReturnType<typeof createMarsHud>
 afterEach(() => {
   hud.dispose()
+  vi.unstubAllGlobals()
   document.body.replaceChildren()
   resetLocaleForTests()
 })
@@ -43,6 +44,41 @@ function mount(profile: MarsProfileId = 'TW1_FULL_EDL') {
   const get = <T extends Element = HTMLElement>(selector: string) => hud.element.querySelector<T>(selector)!
   return { get, flight, update, callbacks, viewport }
 }
+
+it('窄屏取景避开折叠面板，转到横屏后只预留右栏', () => {
+  const compact = { matches: true }
+  vi.stubGlobal('matchMedia', () => compact)
+  let measure!: () => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: ResizeObserverEntry[]) => void) { measure = () => callback([]) }
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  })
+  const { get } = mount('TW1_ORBIT_SEP')
+  const panels = get('.lunar-side-panels')
+  vi.spyOn(get('.lunar-top'), 'offsetHeight', 'get').mockReturnValue(79)
+  vi.spyOn(panels, 'offsetTop', 'get').mockReturnValue(89)
+  vi.spyOn(hud.element, 'clientHeight', 'get').mockReturnValue(422)
+  const width = vi.spyOn(hud.element, 'clientWidth', 'get').mockReturnValue(390)
+  const left = vi.spyOn(panels, 'offsetLeft', 'get').mockReturnValue(16)
+  const height = vi.spyOn(panels, 'offsetHeight', 'get').mockReturnValue(31)
+  measure()
+  expect(hud.insets).toMatchObject({ top: 120, right: 0 })
+  left.mockReturnValue(156)
+  height.mockReturnValue(152)
+  measure()
+  expect(hud.insets).toMatchObject({ top: 79, right: 234 })
+  height.mockReturnValue(0)
+  measure()
+  expect(hud.insets).toMatchObject({ top: 79, right: 0 })
+  compact.matches = false
+  width.mockReturnValue(844)
+  left.mockReturnValue(568)
+  height.mockReturnValue(172)
+  measure()
+  expect(hud.insets).toMatchObject({ top: 79, right: 276 })
+})
 
 it('共享顶栏、14 个轨道任务节点与双语中继状态，区分等离子体和通信中断', () => {
   const { get, flight, update, callbacks } = mount('TW1_ORBIT_SEP')
