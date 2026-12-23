@@ -150,12 +150,16 @@ export function createSkipReentryHud(callbacks: SkipReentryHudCallbacks, binding
     visibility.menu.querySelector('[name="' + key + '"]')?.parentElement?.remove()
   }
   const inset = createSkipProfileInset()
+  let insetTouched = false
+  if (compact?.matches) inset.element.open = false
+  inset.element.querySelector('summary')!.addEventListener('click', () => { insetTouched = true }, { signal })
   const sidePanels = el('div', 'tw2-side-panels lunar-side-panels')
   sidePanels.append(inset.element)
   const insetCheck = el('input')
   Object.assign(insetCheck, { type: 'checkbox', checked: true, name: 'profileInset' })
   insetCheck.onchange = toggleInset
   function toggleInset() {
+    insetTouched = true
     if (insetCheck.checked) {
       inset.element.open = true
       visibility.setVisible('controlHud', false)
@@ -488,7 +492,10 @@ export function createSkipReentryHud(callbacks: SkipReentryHudCallbacks, binding
     for (const menu of menus) if (!menu.contains(event.target as Node)) menu.open = false
   }, { signal })
   singlePanel?.addEventListener?.('change', renderVisibility, { signal })
-  compact?.addEventListener?.('change', renderVisibility, { signal })
+  compact?.addEventListener?.('change', () => {
+    if (!insetTouched) inset.element.open = !compact.matches
+    renderVisibility()
+  }, { signal })
   const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(entries => {
     for (const { target } of entries) {
       if (target === footer) element.style.setProperty('--footer-h', footer.offsetHeight + 'px')

@@ -90,7 +90,7 @@
   .skip-hud .lunar-readouts [data-reading='SHIELD'] .tw2-value { font-size: 10px; }
 }
 @media (max-width: 720px) {
-  .skip-hud .lunar-side-panels { max-height: 36dvh; }
+  .skip-hud .lunar-side-panels { max-height: 36cqh; }
   .skip-hud .lunar-readouts { gap: 4px; }
   .skip-hud .lunar-broadcast-strip .lunar-readouts .tw2-value { font-size: clamp(10px, 3vw, 17px); }
   .skip-hud .lunar-readouts [data-reading='SHIELD'] { gap: 0; margin-top: 0; }

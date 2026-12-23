@@ -43,6 +43,30 @@ function mount(startMode: 'ENTRY_120KM' | 'SEPARATION_5000KM' = 'ENTRY_120KM') {
   return { get, flight, update, callbacks, hud }
 }
 
+it('窄屏默认收起再入剖面，转屏保留用户选择', () => {
+  const compact = Object.assign(new window.EventTarget(), { matches: true })
+  vi.stubGlobal('matchMedia', (query: string) => query.includes('720px') ? compact : { matches: true })
+  const rotate = () => {
+    compact.matches = !compact.matches
+    compact.dispatchEvent(new Event('change'))
+  }
+  const { get } = mount()
+  const inset = get<HTMLDetailsElement>('.skip-profile-inset')
+  expect(inset.open).toBe(false)
+  rotate()
+  expect(inset.open).toBe(true)
+  rotate()
+  expect(inset.open).toBe(false)
+  get('[aria-controls=skip-profile-inset]').click()
+  expect(inset.open).toBe(true)
+  rotate()
+  rotate()
+  expect(inset.open).toBe(true)
+  inset.querySelector('summary')!.click()
+  rotate()
+  expect(inset.open).toBe(false)
+})
+
 it('双黑障与链路恢复同步，倾侧角指针分别跟随实测和指令值，支持双语与五机位', () => {
   const { get, flight, update, callbacks, hud } = mount()
   expect(get('.skip-profile-inset').hidden).toBe(false)
