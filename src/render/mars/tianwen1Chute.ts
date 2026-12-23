@@ -87,7 +87,10 @@ export function buildDgb(parent: THREE.Group, textures: MarsTextures, terrain: M
     const stretch = clamp(age * chute.mortarSpeedMps / chute.lengthM, .001, 1)
     const inflation = debris ? 1 : frame.chuteInflation
     const drop = debris?.impactTimeS === undefined ? 0 : smoothstep(frame.t - debris.impactTimeS, 0, 5.6)
-    const yaw = Math.atan2(-frame.windEnu.y, frame.windEnu.x)
+    // 伞布落稳后，平台移动引起的微小风向投影变化不应使整张伞布重新采样地形。
+    // 仅对静止姿态按 10 微弧度取整，伞缘误差小于 0.3 mm，回拨仍由当帧决定。
+    const windYaw = Math.atan2(-frame.windEnu.y, frame.windEnu.x)
+    const yaw = drop === 1 ? Math.round(windYaw * 1e5) / 1e5 : windYaw
     if (drop === 1 && previousDrop === 1 && impact.equals(parent.position) && previousYaw === yaw) return
     const oscillation = .06 * marsChuteBreathing(age, inflation) + .011 * Math.sin(4.3 * age)
     const radius = .025 + .975 * Math.sqrt(inflation) * (1 + oscillation * (1 - drop))

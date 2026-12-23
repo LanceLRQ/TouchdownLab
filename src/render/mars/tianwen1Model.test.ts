@@ -116,8 +116,15 @@ it('大底和背罩按独立坐标落地，主伞在抛离后保持充气并在�
   expect(part('DGB').visible).toBe(true)
   expect(disk.parent!.scale.x).toBeGreaterThan(.9)
   const impact = { impactEnu: ground, impactTimeS: 31 }
-  model.update({ ...frame, t: 40, heatshieldDebris: { ...frame.heatshieldDebris!, ...impact },
-    backshellDebris: { ...frame.backshellDebris!, ...impact } })
+  const landed = { ...frame, t: 40, heatshieldDebris: { ...frame.heatshieldDebris!, ...impact },
+    backshellDebris: { ...frame.backshellDebris!, ...impact } }
+  model.update(landed)
+  const pos = disk.geometry.getAttribute('position') as THREE.BufferAttribute
+  const version = pos.version
+  model.update({ ...landed, windEnu: { x: 4, y: 1e-7, z: 0 } })
+  expect(pos.version).toBe(version)
+  model.update({ ...landed, windEnu: { x: 0, y: 4, z: 0 } })
+  expect(pos.version).toBeGreaterThan(version)
   expect(model.heatshield.position.y + SHIELD_TIP_Y).toBeCloseTo(0)
   model.group.updateMatrixWorld(true)
   const rest = new THREE.Box3().setFromObject(disk, true)
