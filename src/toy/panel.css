@@ -1,4 +1,9 @@
 @media (max-width: 767px) {
+  /* 视频半屏可能只缩小 SDK 视口。原生 dialog 仍相对整个浏览器定位。 */
+  .ui-root .ui-info-modal {
+    bottom: max(0px, 100dvh - 100cqh);
+    max-height: min(94cqh, calc(100cqh - var(--safe-top)));
+  }
   .ui-info-modal .ui-info-modal__body { padding-bottom: calc(16px + var(--safe-bottom)); }
   .ui-disclaimer-modal .ui-disclaimer-modal__footer { padding-bottom: calc(10px + var(--safe-bottom)); }
 }
@@ -46,8 +51,8 @@
   color: var(--ink);
   padding: 10px;
 }
-.ui-root .ui-top__tools-options {
-  max-height: calc(100dvh - 66px - var(--safe-top) - var(--safe-bottom));
+.ui-root .ui-topbar :is(.ui-top__tools-options, .ui-top__hud-options) {
+  max-height: calc(100cqh - var(--top-controls-top) - var(--safe-bottom) - 4px);
 }
 .toy-tools { display: grid; gap: 4px; }
 .toy-status, .ui-root .toy-jump {
