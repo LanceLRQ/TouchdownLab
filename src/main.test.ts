@@ -72,6 +72,7 @@ const lunarScene = vi.hoisted(() => ({
   applyViewInput: vi.fn(), resetView: vi.fn(),
 }))
 const marsScene = vi.hoisted(() => ({
+  world: {},
   update: vi.fn(), resize: vi.fn(), dispose: vi.fn(), setQuality: vi.fn(), resetView: vi.fn(),
   setCameraMode: vi.fn(), getCameraMode: () => 'FOLLOW', cameras: { insetMode: 'ONBOARD' },
   setTrajectoryVisible: vi.fn(), setHdaOverlayVisible: vi.fn(), applyViewInput: vi.fn(),

@@ -8,6 +8,7 @@ import { clockText } from '@/ui/broadcastUi'
 import { createMarsMission } from './marsMission'
 
 const scene = vi.hoisted(() => ({
+  world: { predictedTarget: undefined as MarsRenderFrame['coarseTarget'] },
   setCameraMode: vi.fn(), getCameraMode: () => 'FOLLOW', cameras: { insetMode: 'ONBOARD' },
   setTrajectoryVisible: vi.fn(), setHdaOverlayVisible: vi.fn(), swapInsetCamera: vi.fn(),
   resetView: vi.fn(), applyViewInput: vi.fn(), dispose: vi.fn(),
@@ -95,6 +96,8 @@ it('大厅不推进，任务可暂停、单步、回退并恢复播放，切换�
 
 it('分离剖面开场 15 秒保持 1×，自动巡航最高 4×，经过 EI 后回退重新同步', () => {
   mission.start(defaultMarsConfig({ profile: 'TW1_ORBIT_SEP' }), true)
+  expect(scene.world.predictedTarget).toBeDefined()
+  expect(current().coarseTarget).toBeUndefined()
   const lens = get('#mars-camera-inset summary')
   expect(lens.textContent).toContain('环绕器跟拍')
   const rates = new Set<number>()

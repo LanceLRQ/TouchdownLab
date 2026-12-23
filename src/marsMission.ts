@@ -50,7 +50,7 @@ function flightAlarms(config: MarsSimConfig) {
   if (reference.outcome && reference.outcome !== 'SAFE_TOUCHDOWN') {
     presets.push({ timeS: reference.state.t, label: '终段观察', labelEn: 'Final approach', terminalHold: true })
   }
-  return { presets, schedule, hazardMap: reference.state.hazardMap }
+  return { presets, schedule, hazardMap: reference.state.hazardMap, coarseTarget: reference.state.coarseTarget }
 }
 
 export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig, options: MissionOptions) {
@@ -264,6 +264,7 @@ export function createMarsMission(viewport: HTMLElement, initial: MarsSimConfig,
     hud.reset()
     prepare(config)
     const calibrated = flightAlarms(flight.config)
+    scene.world.predictedTarget = calibrated.coarseTarget
     presets = calibrated.presets
     schedule = calibrated.schedule
     predictedMap = calibrated.hazardMap

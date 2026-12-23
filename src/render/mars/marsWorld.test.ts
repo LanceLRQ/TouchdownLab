@@ -72,11 +72,19 @@ describe('乌托邦平原', () => {
   it('粗选址改变高精度区时沿用 HDA 几何对象，阴影与拾取更新到新区', () => {
     const geometry = world.groundMesh.geometry
     const target = { x: 32, y: 96, z: 0 }
+    world.predictedTarget = target
+    world.update(marsFrame())
+    const prepared = geometry.attributes.position
     world.update(marsFrame({ coarseTarget: target, altitudeAglM: 800 }))
+    expect(geometry.attributes.position === prepared).toBe(true)
     expect(world.groundMesh.geometry === geometry).toBe(true)
     const ray = new THREE.Raycaster(new THREE.Vector3(32, 10, -96), new THREE.Vector3(0, -1, 0))
     expect(ray.intersectObject(world.groundMesh)[0].point.y).toBeCloseTo(terrain.heightAt(32, 96), 5)
     expect(world.pebbles.boundingSphere?.center.z).toBeCloseTo(-96, -1)
+    world.update(marsFrame({ coarseTarget: { ...target, y: 0 }, altitudeAglM: 800 }))
+    expect(geometry.attributes.position === prepared).toBe(false)
+    expect(world.pebbles.boundingSphere?.center.z).toBeCloseTo(0, -1)
+    world.predictedTarget = undefined
   })
 
   it('地表着色器保留标准 PBR 光照，插入三平面、球面和中尺度撞击纹理', () => {

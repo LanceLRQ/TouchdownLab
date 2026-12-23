@@ -275,6 +275,7 @@ export class MarsWorld {
   readonly globe = new THREE.Mesh(new THREE.BufferGeometry(), this.ground)
   readonly pebbles = basaltGravel()
   readonly tracks = wheelTrack()
+  predictedTarget?: MarsRenderFrame['coarseTarget']
   private cx = 0
   private cy = 0
   private disposed = false
@@ -339,7 +340,8 @@ export class MarsWorld {
 
   update(frame: MarsRenderFrame) {
     this.dust.value = frame.dustOpacity
-    const center = frame.coarseTarget ?? (frame.altitudeAglM < 140 ? frame.positionEnu : undefined)
+    // 首帧用任务预演的粗选点铺设精细地形，实飞改选其他网格时仍会重建。
+    const center = frame.coarseTarget ?? (frame.altitudeAglM < 140 ? frame.positionEnu : this.predictedTarget)
     const cx = center ? Math.round(center.x / 32) * 32 : 0, cy = center ? Math.round(center.y / 32) * 32 : 0
     if (cx !== this.cx || cy !== this.cy) this.centerOn(cx, cy)
     this.pebbles.visible = frame.altitudeAglM < 320
