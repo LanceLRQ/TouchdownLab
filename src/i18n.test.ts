@@ -48,7 +48,12 @@ it('默认使用简体中文并忽略无效的存储值', async () => {
   expect(getLocale()).toBe('zh')
   expect(bi('中文', 'English')).toBe('中文')
   expect(document.documentElement.lang).toBe('zh-CN')
-  expect(document.title).toBe('TouchdownLab · 航天着陆实验室')
+  const name = '航天着陆与回收模拟实验室'
+  expect(document.title).toBe(`TouchdownLab · ${name}`)
+  const page = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html')
+  expect(page.title).toBe(document.title)
+  expect(page.querySelector('meta[property="og:title"]')?.getAttribute('content')).toBe(document.title)
+  expect(page.querySelector('#boot-loader .boot-loader__status [lang="zh-CN"]')?.textContent).toContain(name)
 })
 
 it('切换语言会立即更新翻译、页面元数据和持久化偏好', async () => {

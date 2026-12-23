@@ -8,7 +8,7 @@
     <link rel="canonical" href="https://rocket.hutao.wiki/" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://rocket.hutao.wiki/" />
-    <meta property="og:title" content="TouchdownLab · 航天着陆实验室" />
+    <meta property="og:title" content="TouchdownLab · 航天着陆与回收模拟实验室" />
     <meta property="og:description" content="可复用火箭回收与天问二号小行星 2016 HO3 采样的 6-DOF 闭环仿真与三维可视化。" />
     <meta property="og:image" content="https://rocket.hutao.wiki/og-cover.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -18,7 +18,7 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <title>TouchdownLab · 航天着陆实验室</title>
+    <title>TouchdownLab · 航天着陆与回收模拟实验室</title>
     <script>
       try {
         if ('%MODE%' !== 'toy' && localStorage.getItem('landing-sim-locale') === 'en') {
@@ -70,6 +70,7 @@
       .boot-loader__status { color: #bac8d8; font-size: 12px; letter-spacing: 0.08em; text-wrap: balance; }
       .boot-loader__quip { font-size: 15px; line-height: 1.5; text-wrap: balance; }
       @media (max-width: 420px) {
+        .boot-loader__subtitle { display: none; }
         html:lang(en) .boot-loader__quip { display: grid; align-items: center; min-height: 3em; }
       }
       #boot-loader[data-stage="failed"] .boot-loader__quip { display: none; }
@@ -98,7 +99,7 @@
           <path d="M336.3 35.4V6.6H341.1V30.6H365.1V35.4Z M374.6 35.4Q373.1 35.4 371.9 34.7Q370.7 33.9 370 32.7Q369.2 31.5 369.2 30V21.4H388V17.7Q388 17.4 387.8 17.2Q387.6 17 387.3 17H369.2V12.2H387.4Q389 12.2 390.2 12.9Q391.4 13.7 392.1 14.9Q392.8 16.1 392.8 17.6V35.4ZM374.8 30.6H388V25.8H374V29.9Q374 30.2 374.2 30.4Q374.4 30.6 374.8 30.6Z M399.1 35.4V4.6H403.8V12.2H417.3Q418.8 12.2 420 12.9Q421.2 13.7 421.9 14.9Q422.6 16.1 422.6 17.6V30Q422.6 31.5 421.9 32.7Q421.2 33.9 420 34.7Q418.8 35.4 417.3 35.4ZM404.6 30.6H417.2Q417.4 30.6 417.7 30.4Q417.9 30.2 417.9 29.9V17.7Q417.9 17.4 417.7 17.2Q417.4 17 417.2 17H404.6Q404.3 17 404.1 17.2Q403.8 17.4 403.8 17.7V29.9Q403.8 30.2 404.1 30.4Q404.3 30.6 404.6 30.6Z" fill="#ff9a5c" />
         </svg>
       </div>
-      <div class="boot-loader__status"><span lang="zh-CN">航天着陆实验室 · 航天器着陆与回收三维仿真系统</span><span lang="en">Spacecraft Landing &amp; Recovery Simulator</span></div>
+      <div class="boot-loader__status"><span lang="zh-CN">航天着陆与回收模拟实验室<span class="boot-loader__subtitle"> · 航天器着陆与回收三维仿真系统</span></span><span lang="en">Spacecraft Landing &amp; Recovery Simulator</span></div>
       <div class="boot-loader__pulse" role="progressbar" aria-label="TouchdownLab"></div>
       <div class="boot-loader__quip"></div>
       <div class="boot-loader__status" data-phase="failed" role="status" aria-atomic="true">
