@@ -56,7 +56,7 @@
   </tr>
 </table>
 
-TouchdownLab simulates spacecraft landing and recovery in the browser. Its **12 vehicles and 29 mission profiles** span 13 recovery flights for 8 Earth vehicles, 3 Tianwen-2 missions at asteroid 2016 HO3 (469219 Kamoʻoalewa), 4 Chang'e-4 lunar landings, 5 Chang'e-5 sample return and reentry profiles, and 4 Tianwen-1 missions from Mars entry to surface exploration with Zhurong.
+TouchdownLab simulates spacecraft landing and recovery in the browser. Its **12 vehicles and 29 mission profiles** span 13 recovery flights for 8 Earth vehicles, 3 Tianwen-2 missions at asteroid 2016 HO3 (469219 Kamoʻoalewa), 4 Chang'e-4 lunar landings, 5 Chang'e-5 sample return and reentry profiles, and 4 Tianwen-1 missions from parking orbit to surface exploration with Zhurong.
 
 **Closed-loop simulation** computes position, attitude, ignition timing and propellant use in real time. A live log shows how guidance commands respond to six-degree-of-freedom dynamics, changing mass and actuator limits. The Tianwen-2 historical replay uses 548 reconstructed poses and lets you jump directly to a time on the timeline.
 
@@ -84,6 +84,8 @@ pnpm build        # Typecheck + production bundle
 pnpm preview      # Preview production build
 pnpm pack:toy     # Build, validate and zip Bilibili Toy (also requires Python 3)
 ```
+
+On a push to `main`, the [GitHub Pages workflow](./.github/workflows/deploy-pages.yml) tests app controls, localization and the lobby, then builds and deploys under `/TouchdownLab/`. Run `pnpm test` locally for the full simulation suite.
 
 ### Bilibili Toy
 
@@ -124,8 +126,8 @@ Toy includes all 29 profiles. The Tianwen-2 replay uses local 3D reconstruction 
 | **Falcon Heavy** | `FH_EXPENDABLE_CORE` | LC-39A | Dual Side RTLS (LZ-1 / LZ-2) + Expendable Core | Higher-payload profile (46 t); stripped expendable center core burns to depletion while both side boosters land at LZ-1 / LZ-2 |
 | **Falcon Heavy** | `FH_TRIPLE_ASDS` | LC-39A | Triple Offshore ASDS (ASOG / OCISLY / JRTI) | Three-barge curvature-aligned Atlantic placement solver with independent offshore landings for all three cores |
 | **Falcon Heavy** | `FH_DUAL_ASDS_EXPENDABLE` | LC-39A | Dual Side ASDS (ASOG / JRTI) + Expendable Core | Maximum-payload profile (54 t); dual-barge placement solver, dedicated deck camera + PiP framing, and planned expendable core |
-| **Super Heavy** | `SH_CATCH` | Starbase Pad 2 | Mechazilla tower catch | V3 configuration, 33 Raptors (3/10/20 rings), three grid fins, hot staging, RCS attitude control and catch criteria |
-| **Starship** | `SHIP_CATCH` | Entry Interface (EI) | Reentry → Belly Flop → Flip → Tower Catch | 3× RVac + 3× Raptor SL, 4 aero flaps, heat-flux/g-load monitoring, single-tower arm catch |
+| **Super Heavy** | `SH_CATCH` | Starbase Pad 2 | Mechazilla tower catch | V3 configuration, 33 Raptors (3/10/20 rings), three grid fins, hot staging, pulsed RCS jets, Catch Side view and tower catch criteria |
+| **Starship** | `SHIP_CATCH` | 120 km entry interface (EI) | Reentry → Belly flop → Flip → Tower catch | Four flaps steer the descent. Three sea-level Raptors flip the ship, two brake and one guides it between the arms. The three vacuum engines are visual only. |
 | **New Glenn 7×2** | `NG_ASDS` | Cape Canaveral LC-36 | Offshore Landing on LPV1 *Jacklyn* | 7× BE-4 methalox engines, 2 aft strakes + 4 fixed-mount articulated forward aero fins, 6 hydraulic landing legs, off-barge 3-engine braking → single-engine hover & lateral translation onto deck |
 | **New Shepard** | `NS_SUBORBITAL` | West Texas Corn Ranch | Booster VTVL Pad + Capsule Parachute Dual Recovery | Single BE-3PM hydrolox (18% deep throttle), ring fin + 8 drag brakes, no-flip suborbital VTVL, reusable multi-stage chute engine + retro-cushion capsule, and dual-body director view |
 | **Zhuque-3 (ZQ-3)** | `ZQ3_RTLS` | Jiuquan LC-96B | Return to Launch Site (Jiuquan Pad) | 9× TQ-12A methalox engines, stainless-steel hull, grid fins, faceted folding landing legs |
@@ -143,7 +145,7 @@ Toy includes all 29 profiles. The Tianwen-2 replay uses local 3D reconstruction 
 | **Chang'e-5** | `CE5_SURFACE_ASCENT` | Lander deck | Lunar surface ascent | 3,000 N engine, tilt and thrust bias experiments, adaptive or open-loop guidance |
 | **Chang'e-5** | `CE5_ORBITAL_RENDEZVOUS` | 100 m or 5 km | Lunar orbit rendezvous | LVLH approach, sensor handovers, 21 s claw sequence and 626 mm transfer |
 | **Chang'e-5** | `CE5_SKIP_REENTRY` | 5,000 km separation or 120 km EI | Semi-ballistic skip reentry to Siziwang | Online NPC bank-angle skip guidance, lateral S-reversals, dual blackouts, two-stage chute recovery and live altitude–time inset |
-| **Tianwen-1** | `TW1_ORBIT_SEP` | 15 s before separation | Orbiter relay and full Mars EDL | Watch separation and orbit raising, then coast to the 125 km interface on a compressed timeline |
+| **Tianwen-1** | `TW1_ORBIT_SEP` (Mars default) | 15 s before separation | Orbit Separation | Follow the orbiter burn and Sun-tracking arrays while the capsule coasts to the 125 km interface, then watch landing and rover egress. |
 | **Tianwen-1** | `TW1_FULL_EDL` | 15 s before the 125 km interface | Utopia Planitia landing | Lifting entry, plasma glow with continuous relay coverage, bank reversals, supersonic parachute and powered descent |
 | **Tianwen-1** | `TW1_CHUTE_TO_LAND` | 20.80 km, Mach 3.41 | Trim, chute and backshell release | Watch heatshield release and leg deployment, choose an evasive direction and see the engine ignite about 1 s after backshell separation |
 | **Tianwen-1** | `TW1_HOVER_HDA` | 200 m above the surface | 100 m hover and Zhurong egress | Edit hazards, compete with AI on landing site selection and drive off the twin ramps |
@@ -152,8 +154,10 @@ Toy includes all 29 profiles. The Tianwen-2 replay uses local 3D reconstruction 
 
 ## Key Features
 
+- **Watch the full Tianwen-1 flight.** Select Mars → Orbit Separation in the lobby. Leave manual EDL gates and manual site selection off, then start the simulation. Keep Auto on for up to `4×` cruise and `1×` at key events. Selecting `4×` manually disables Auto. Swap the orbiter inset with the main view or press `6` for the orbital view. [Flight guide in Chinese](./docs/24-tianwen1-mars-edl.md#自动飞行观察指南)
+
 - **Tianwen-1 and Zhurong on Mars** (`MARS_EDL`) give you three ways to take control. Fly the entry gates with `A/D` for bank, `R` for reversal and `T/P/J` for trim, chute and backshell release. The legs stay stowed at parachute deployment and start extending about 10 s after heatshield release. Place boulders and craters in the fine scan area, then pick a site at 100 m and compare your landing with the AI from the same hover. The surface demo compresses the wait for rover deployment. Drive Zhurong with `W/A/S/D` or touch controls and save a PNG of the rover alongside the lander. The [mission notes](./docs/24-tianwen1-mars-edl.md) cover flight data, modeling assumptions and manual flight times.
-- **Chang’e and Tianwen propulsion effects** share the rocket recovery renderer’s calculations for plume expansion, ignition, shutdown and shock spacing. The main engine renderer integrates light along the viewing ray. RCS particles follow individual nozzle commands and simulation time. Ambient density shapes the exhaust in lunar vacuum and the thin Martian atmosphere.
+- **Chang’e and Tianwen propulsion effects** share the rocket renderer’s plume expansion, ignition, shutdown and shock spacing calculations. Shock patterns fade in vacuum. Local density and nozzle clearance shape the Mars plume. Thruster commands drive the jets during rendezvous, capsule roll control and Tianwen-2 sampling. [Rendering notes in Chinese](./docs/12-render-modernization.md#跨任务推进特效)
 
 - **Chang'e-5 lunar sample return & skip reentry** covers the full return chain from a 200 km circular lunar orbit back to Siziwang Banner. After drilling, scooping and flag deployment at Mons Rümker, the ascender inherits the lander's position and tilt, climbs into a 15 × 180 km orbit via adaptive explicit guidance, completes four phasing burns and docks via the 21-second three-claw lock and 626 mm sample transfer. From the completion banner—or directly from the lobby—`CE5_SKIP_REENTRY` continues from 5,000 km orbiter separation or 120 km entry interface with online numerical predictor-corrector (NPC) bank-angle guidance, lateral S-reversals, dual blackouts, skip vs direct-ballistic comparison, day/snow-night Siziwang lighting, multi-Worker Monte Carlo sweeps, and a live altitude–time skip-profile inset.
 
@@ -173,19 +177,21 @@ Toy includes all 29 profiles. The Tianwen-2 replay uses local 3D reconstruction 
   - **Powered Descent & Capture** uses ZEM/ZEV optimal guidance and online ignition bisection, with touchdown, tower-arm catch, or net-catch criteria for each mission.
 - **Multi-Worker Monte Carlo Dispersion & Telemetry Export**: Parallel Web Worker pool batch dispersion sweeps (wind, dry mass, thrust, entry dispersion) for single-booster missions with bitwise-identical seeded aggregation, landing scatter statistics, and JSON/CSV telemetry export (multi-booster Falcon Heavy Monte Carlo is not yet enabled).
 
-### 2. 100% Procedural Three.js 3D Visualization
+### 2. Three.js 3D Visualization
 
-- **Procedural Models and Liveries** use Three.js `BufferGeometry` and Canvas textures for vehicles, sites, and recovery facilities. The distant Earth view uses NASA Blue Marble imagery.
+- **Procedural Models and Liveries** use Three.js `BufferGeometry` and Canvas textures for vehicles, sites, and recovery facilities. The Chang’e-4 lander and Tianwen-1 orbiter also use [GLB models included in the repository](./public/models/). The distant Earth view uses NASA Blue Marble imagery.
 - **Detailed Vehicle Modeling**:
   - Dedicated pristine factory liveries with an optional **Sooty Livery (Easter Egg)** toggle in view settings (including Falcon 9 leg-shadow masking and Zhuque-3 stainless/painted aft skirt details)
   - Vehicle-specific grid fins, folding/deploying A-frame landing legs with telescoping struts, Merlin 1D / Raptor engine clusters, hot-stage ring, chines, heat-shield tiles, and aero flap hinge covers
   - Long March 10B has a seven-engine layout. Four hooks latch onto the cinching cable grid during recovery, and a second-order spring–damper model drives the animation as the suspended booster settles.
   - The Long March 10B and Zhuque-3 specifications support additional vehicle variants with different fairing and stack dimensions.
-- **WebGL2 + HDR Post-Processing & Procedural Audio** includes MSAA, 4-mip Dual-Kawase Bloom, AgX tone mapping, on-demand tracking shadows, single-pass 3-layer cumulus clouds, propellant-coded methalox blue / kerolox yellow plumes with logarithmic high-altitude vacuum expansion, launch/impact particles, ocean wave normals, and synthesized engine roar, double sonic booms, and multi-booster spatial audio. Supports live day/night lighting, High Quality / Balanced rendering, and **10 flight camera modes** (7 standard modes: Chase / Onboard / Pad / Orbit / Split / Tower or Recovery Platform / Entry, plus 3 Falcon Heavy modes: Director + PiP / Twin Pad / Tri-Split).
+- **WebGL2 + HDR Post-Processing & Procedural Audio** includes MSAA, 4-mip Dual-Kawase Bloom, AgX tone mapping, on-demand tracking shadows, single-pass 3-layer cumulus clouds, propellant-coded methalox blue / kerolox yellow plumes with logarithmic high-altitude vacuum expansion, launch/impact particles, ocean wave normals, and synthesized engine roar, double sonic booms, and multi-booster spatial audio. You can switch lighting and rendering quality during flight.
+- **Earth mission cameras** include Chase, Onboard, Pad, Orbit, Split, Tower or Recovery Platform, and Entry. Falcon Heavy adds Director, Twin Pads and Triple Split. Super Heavy adds Catch Side to the camera menu.
 
 ### 3. Aerospace Broadcast UI (Bilingual ZH / EN)
 
-- **Full-Width Broadcast Footer & MechJeb-Style Auto-Warp** includes playback controls (Start / Pause / Single-Step +0.5 s / Reset / `0.25×–16×` Earth speeds, manual speeds up to `64×` for lunar and Mars missions and up to `512×` for Tianwen-2 replay), mission event arc (or 4h replay chart), post-flight quick actions, and camera selection. Enabling **Auto-Warp** automatically accelerates across long coasts, smoothly steps down before upcoming alarm milestones into a timed observation window (with countdown toast, one-click `Skip wait`, and terminal-phase hold protection), and immediately yields control on any manual speed change. Auto-Warp is capped at `4×` for Tianwen-1. It defaults to `16×` for shorter lunar missions and `32×` for Chang’e-4 orbital descent and Chang’e-5 lunar descent, full mission and skip reentry.
+- **Playback controls** include pause, a 0.5 s step, restart, camera selection and event replay. Manual speeds reach `16×` for Earth rockets, `16×` to `64×` depending on the lunar profile, `64×` for Tianwen-1 and `512×` for Tianwen-2 historical replay.
+- **Auto-Warp** speeds up coasts and slows down before milestones. Select **Skip wait** to end an observation early. Selecting any speed manually disables Auto-Warp. Tianwen-1 caps automatic playback at `4×`. The default limit is `32×` for Chang’e-4 orbital descent and Chang’e-5 lunar descent, full mission and skip reentry. Other lunar profiles default to a `16×` limit. Chang’e-4 hover starts in manual playback.
 - **Right Engineering Panel (4 Tabs)**:
   - **Propulsion**: Live engine cluster diagram, thrust/TWR, throttle, propellant & RCS status
   - **Guidance**: Impact/ZEM radar, `t_go`, ZEM/ZEV, ignition margin, side-by-side pitch/AoA gauges, dynamic pressure `q`, Mach number, and control surfaces, with a header shortcut to the full decision log
@@ -228,7 +234,7 @@ The project uses strict TypeScript and native DOM APIs. Asteroid, lunar, skip re
   - [docs/01–05](./docs/README.md): Vehicle parameters, flight profiles, GNC algorithms, and system architecture
   - [docs/06-open-issues.md](./docs/06-open-issues.md): Engineering lessons learned and known boundaries
   - [docs/12-render-modernization.md](./docs/12-render-modernization.md): Rendering pipeline and HDR visual design
-  - [docs/13-starship-tower-catch.md](./docs/13-starship-tower-catch.md): Super Heavy & Starship tower catch modeling and verification
+  - [docs/13-starship-tower-catch.md](./docs/13-starship-tower-catch.md): Starship flip, engine step-down and tower clearance
   - [docs/15-falcon-heavy-multi-booster.md](./docs/15-falcon-heavy-multi-booster.md): Falcon Heavy multi-booster recovery, multi-barge solver & broadcast director design
   - [docs/16-new-glenn-recovery.md](./docs/16-new-glenn-recovery.md): New Glenn 7×2 parameter calibration, off-barge hover-translate guidance, LPV1 *Jacklyn* & LC-36 modeling
   - [docs/17-new-shepard-recovery.md](./docs/17-new-shepard-recovery.md) · New Shepard booster and capsule recovery, parachutes
