@@ -3,7 +3,7 @@
 > 状态：**已实施**\
 > 分支：`feat/change5-sample-return`（基于 `feat/change4-lunar-hda`）  
 > 适用范围：月球域（`LUNAR_LANDING`）第二款可驾驶/可仿真载具 `CHANGE5`（嫦娥五号着陆器+上升器组合体及轨返对接目标）。  
-> 范围约定：首期完整实现**月球采样返回闭环（200 km 环月降轨 → 吕姆克山着陆避障 → 月面双采样与展旗 → 无塔架月面起飞入轨 → 环月远程导引与 21 s 抱爪交会对接 & 样品转移）**；月地转移与返回器 **11.2 km/s 半弹道跳跃式再入（太空打水漂）+ 四子王旗伞降** 留作二期独立扩展（见 §10）。
+> 本文覆盖从 200 km 环月轨道降轨、着陆采样到交会对接及样品转移。完成后可接续[跳跃式再入与四子王旗回收](./22-change5-skip-reentry.md)，两段之间的月地转移未连续积分。
 
 ---
 
@@ -72,12 +72,12 @@
 
 ## 3. 任务剖面与全状态机设计
 
-沿用嫦娥四号“**完整流程 + 关键节点直达切片**”设计，共定义 **4 个嫦娥五号任务剖面**（均纳入 `LunarProfileId` 联合类型，与既有 4 个 `CE4_*` 剖面共存）：
+大厅为嫦娥五号提供五个入口。下表四个剖面属于 `LunarProfileId`，另一个是独立的地球返回剖面 `CE5_SKIP_REENTRY`。
 
 | 剖面 ID | 中文名 / 英文名 | 起始状态 | 涵盖阶段 | 核心玩法焦点 |
 | :--- | :--- | :--- | :--- | :--- |
 | `CE5_FULL_MISSION` | 200 km 全流程采样返回 / 200 km Full Sample Return | 200 km 圆轨 | 降轨 → 15 km 动力下降 & HDA → 浓缩双采样/展旗 → 月面起飞 15×180 km → 4 次远程导引 → 近程交会 & 21 s 抱爪对接 + 样品转移 | 端到端完整体验，“落点倾角 → 起飞调平 → 入轨精度 → 交会对接”全链路串联 |
-| `CE5_LUNAR_DESCENT` | 200 km 吕姆克山着陆 / 200 km Mons Rümker Landing | 200 km 圆轨 | 200 km 降轨 → 15×200 km 滑行 → 15 km 主减速 → 2 km 光学粗避障 → 100 m 激光精避障 → 四腿软着陆 | 重型 3.78 t 降落、风暴洋地形避障、4 策略对比、考核**着陆平台起飞倾角许可（≤ 8°）** |
+| `CE5_LUNAR_DESCENT` | 200 km 吕姆克山着陆 / 200 km Mons Rümker Landing | 200 km 圆轨 | 200 km 降轨 → 15×200 km 滑行 → 15 km 主减速 → 2 km 光学粗避障 → 100 m 激光精避障 → 四腿软着陆 → 表钻双采样与展旗 | 重型 3.78 t 降落、风暴洋地形避障、4 策略对比、考核**着陆平台起飞倾角许可（≤ 8°）** |
 | `CE5_SURFACE_ASCENT` | 月面起飞与入轨 / Lunar Surface Ascent | 吕姆克山月面（着陆器顶） | 起飞前解锁对准 → 垂直上升调平 → 姿态程序转弯 → 自适应显式制导射入 15×180 km | 玩家可调**发射台倾角（0°–15°）、主发推力偏差（±5%）、制导模式（显式闭环 vs 开环程序）** |
 | `CE5_ORBITAL_RENDEZVOUS` | 环月交会对接 · 抱爪捕获 / Lunar Orbit Rendezvous | 200 km 环月轨道 `5 km` 或 `100 m` 进近点（参数可选） | 近程停泊（5 km → 1 km → 100 m → 30 m → 18 m）→ 最终逼近 → 21 s 三抱爪捕获 → 626 mm 样品转移 | LVLH 相对 6-DOF 控制、敏感器接力、光学十字靶标 PiP、三抱爪捕获特写与对接容差考验 |
 
@@ -128,13 +128,13 @@ ORBIT_COAST (200 km) → DEORBIT_BURN → TRANSFER_COAST (15×200 km + 停泊期
 
 ### 4.1 月球多载具参数化抽象（`LunarVehicleSpec`）
 
-新增 `src/core/lunar/lunarVehicles.ts` 与 `src/vehicle/change5.ts`，把当前 [lunarConstants.ts](file:///Volumes/Data/github/playground/landing-simulate/src/core/lunar/lunarConstants.ts) 中的飞行器、轨道、推进、链路常量收口为只读 `LunarVehicleSpec` 对象：
+新增 `src/core/lunar/lunarVehicles.ts` 与 `src/vehicle/change5.ts`，把当前 [lunarConstants.ts](../src/core/lunar/lunarConstants.ts) 中的飞行器、轨道、推进、链路常量收口为只读 `LunarVehicleSpec` 对象：
 - `CHANGE4_SPEC`：数值与现有常量**逐位一致**，确保所有 `CE4_*` 既有单测与遥测零漂移。
 - `CHANGE5_SPEC`：填入 §2.2–§2.4 参数，同时附带 `commMode: 'QUEQIAO_RELAY' | 'DIRECT_DSN'` 字段以驱动顶部测控链路芯片（嫦娥四号走 `lunarRelay.ts` 鹊桥中继；嫦娥五号走深空测控直连计算函数 `computeDirectDsnLink()`）。
 
 ### 4.2 风暴洋地形预设（`MONS_RUMKER_MARE`）
 
-在 [lunarTerrain.ts](file:///Volumes/Data/github/playground/landing-simulate/src/core/lunar/lunarTerrain.ts) 新增 `MONS_RUMKER_MARE`：
+在 [lunarTerrain.ts](../src/core/lunar/lunarTerrain.ts) 新增 `MONS_RUMKER_MARE`：
 - 宏观地形：较低频平坦玄武岩月海起伏（基础坡度 1.5°–3.5°），模拟风暴洋年轻熔岩平原。
 - 中微观障碍：较浅的次级撞击坑集群与低矮尖锐月海角砾石（高度 0.25–0.9 m），着陆 HDA 算法重点考验在看似平坦的区域里规避小坑缘与碎石、同时寻找**倾角最小（< 4°）的发射台平地**。
 - 可选扩展：在 `CE5_LUNAR_DESCENT` 中为 4 种 HDA 策略的评分项呈现“预计起飞平台倾角”指标，直观体现着陆与起飞的联动。
@@ -176,11 +176,11 @@ ORBIT_COAST (200 km) → DEORBIT_BURN → TRANSFER_COAST (15×200 km + 停泊期
 
 ## 5. 程序化 3D 建模、镜头与视听方案
 
-按已确认决策（A2），延续 [change4Model.ts](file:///Volumes/Data/github/playground/landing-simulate/src/render/lunar/change4Model.ts) 的纯 Three.js 程序化建模 + 定制 PBR 贴图路线（轻量、零外部 GLB 体积膨胀、关节动画可控）。
+嫦娥五号的着陆器、上升器和轨返组合体用 Three.js 分体建模，复用月球任务的 PBR 贴图与关节动画。嫦娥四号着陆器另有 [GLB 模型](../public/models/change4-lander.glb)。
 
 ### 5.1 嫦娥五号着上组合体（`src/render/lunar/change5StackModel.ts`）
 
-拆分为两个独立可分离的 `THREE.Group` 子树，共享并扩展 [change4Textures.ts](file:///Volumes/Data/github/playground/landing-simulate/src/render/lunar/change4Textures.ts) 的金箔法线、太阳电池阵与国旗贴图：
+拆分为两个独立可分离的 `THREE.Group` 子树，共享并扩展 [change4Textures.ts](../src/render/lunar/change4Textures.ts) 的金箔法线、太阳电池阵与国旗贴图：
 
 - **着陆器段（`landerGroup`）**：
   - 宽体金色多层隔热组件（MLI）主体 + 底部 7500 N 主发动机喷管 + 四套带主支柱/副撑杆的缓冲着陆腿（复用 `bindLeg` 压缩联动机制）。
@@ -189,7 +189,7 @@ ORBIT_COAST (200 km) → DEORBIT_BURN → TRANSFER_COAST (15×200 km + 停泊期
   - **4-DOF 表取机械臂**：肩/大臂/肘/小臂/铲挖采样头 4 关节联动，演示“月面铲土 → 抬升对准上升器顶部入口 → 投递封装”。
   - **独立国旗展示机构**：侧壁二级折杆 + 织物国旗（比例 `2.0 : 0.9`），在采样结束时 1 秒动态弹出展开。
 - **上升器段（`ascenderGroup`）**：
-  - 顶置八棱柱金/银热控构型 + 两翼太阳翼 + 顶部光学合作靶标与 3 根 120° 对接连杆 + 顶部样品密封舱口 + 底部 3000 N 喷管 + 20 组姿控喷口位姿。
+  - 顶置八棱柱金/银热控构型 + 两翼太阳翼 + 顶部光学合作靶标与 3 根 120° 对接连杆 + 顶部样品密封舱口 + 底部 3000 N 喷管 + 4 组共 20 个姿控喷口。
   - **起飞分离**：在 `ASCENT_VERTICAL` 瞬间由着陆器子节点解绑为独立世界变换，着陆器原地保留在吕姆克山月面（镜头可回望！）。
 
 ### 5.2 轨返组合体（`src/render/lunar/change5OrbiterModel.ts`）
@@ -201,12 +201,13 @@ ORBIT_COAST (200 km) → DEORBIT_BURN → TRANSFER_COAST (15×200 km + 停泊期
 
 ### 5.3 专属特效、镜头与音频
 
-- **导流锥四向羽流分流**：复用并扩展 [lunarPlume.ts](file:///Volumes/Data/github/playground/landing-simulate/src/render/lunar/lunarPlume.ts)，当上升器距着陆器 `< 12 m` 且 3000 N 主发开机时，在导流锥处叠加四向水平喷射羽流与月面二次扬尘粒子。
+- **交会姿控**。上升器按平移和转动指令分配喷口占空比，喷流、四组指示灯和结构传声中的阀音共用这组指令。捕获后撤销喷气指令。远程导引压缩轨道时间时，喷流按对应的导引时钟计算粒龄。
+- **导流锥四向羽流分流**：复用并扩展 [lunarPlume.ts](../src/render/lunar/lunarPlume.ts)，当上升器距着陆器 `< 12 m` 且 3000 N 主发开机时，在导流锥处叠加四向水平喷射羽流与月面二次扬尘粒子。
 - **新增相机视角与 PiP**：
   - 保留既有 `FOLLOW / LANDER_CAM / SURFACE / HEATMAP / ORBIT`。
   - 起飞阶段自动启用 **着陆器回望视角（`PAD_LOOKBACK`）**（既可切主视口也可作为画中画 PiP，还原嫦娥五号着陆器全景相机拍下上升器喷火升空的经典画面）。
   - 交会对接阶段画中画 PiP 自动切为 **交会光学靶标相机（`DOCKING_OPTICAL`）**：在真实渲染画中画上叠加精密光学十字分划、三点靶心误差圈、相对距离/速度与三抱爪状态指示灯；轨道示意图 PiP 同步切换为 **双星轨道追赶图**（200 km 蓝轨轨返 + 15×180 km 橙轨上升器 + 4 次变轨点标注）。
-- **结构传声扩展（[lunarAudio.ts](file:///Volumes/Data/github/playground/landing-simulate/src/audio/lunarAudio.ts)）**：
+- **结构传声扩展（[lunarAudio.ts](../src/audio/lunarAudio.ts)）**：
   - 新增 3000 N 上升器主发高频壳体共振频段（相对 7500 N 更清脆紧绷）；
   - 新增压紧释放机构解锁爆栓瞬态、钻取低频机械振颤、以及 K 型三抱爪“捕获咔哒 → 校正伺服 → 锁紧闷响”三段程序化机械音效。
 
@@ -215,7 +216,7 @@ ORBIT_COAST (200 km) → DEORBIT_BURN → TRANSFER_COAST (15×200 km + 停泊期
 ## 6. UI / HUD、大厅接入与交互规范
 
 1. **主页大厅接入**：
-   - 将 [homeLobbyDomains.ts](file:///Volumes/Data/github/playground/landing-simulate/src/ui/homeLobbyDomains.ts#L140-L155) 中已有的 `CHANGE5` 卡片从 `PLANNED` 升级为正式可启动载具，配置 4 个剖面入口与专属扁平工程插画 [change5.svg](file:///Volumes/Data/github/playground/landing-simulate/src/assets/vehicles/change5.svg)。
+   - [大厅任务表](../src/ui/homeLobbyDomains.ts)提供完整采样返回、吕姆克山着陆、月面起飞、环月交会对接和跳跃式再入五个入口，共用[嫦娥五号插画](../src/assets/vehicles/change5.svg)。
    - 保持 `LUNAR_LANDING` 域双载具并列选择（嫦娥四号 / 嫦娥五号），URL hash 路由（`src/app/viewState.ts`）识别全部 `CE5_*` 剖面。
 2. **严格遵守项目既有行星 UX 规范**：
    - 月面下降与完整任务的自动加速默认上限为 **`32×`**，月面起飞与交会对接为 **`16×`**，手动播放最高 **`64×`**。
@@ -312,9 +313,9 @@ src/
 
 ---
 
-## 10. 二期扩展预留（本轮不实施）
+## 10. 返回地球与后续扩展
 
-- **`CE5_SKIP_REENTRY`（半弹道跳跃式再入 · 太空打水漂）**：月地转移末段以 ~11.2 km/s 切入地球 120 km 大气界面 → 60 km 升力拉起跃出至 ~110–140 km 惯性滑行 → 二次再入热流与黑障峰值 → 10 km 两级降落伞（减速伞 + 主伞）→ 内蒙古四子王旗着陆。届时将复用地球域的 `atmosphere.ts`、`heating.ts`、`parachute.ts`、`reentryPlasma.ts` 与 `capsuleChute.ts`，并新增地球大气跳跃式倾侧角（Bank Angle）制导律。
+- **已实现地球返回**。从 `CE5_FULL_MISSION` 完成横幅接力，或在大厅单独打开 [`CE5_SKIP_REENTRY`](./22-change5-skip-reentry.md)。可从 5,000 km 轨返分离或 120 km 再入界面开始，经历两次进入及两级伞回收。
 - **嫦娥六号月背采样返回变体**：在完成嫦娥五号后，可直接复用同一套着上/轨返模型与算法，切换至南极-艾特肯盆地（阿波罗盆地）+ 鹊桥二号中继通信。
 
 ---

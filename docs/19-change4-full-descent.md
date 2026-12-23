@@ -88,7 +88,7 @@
 
 1. **Auto-Warp 与闹钟节点**（复用 `src/sim/autoWarp.ts` & `src/sim/alarmClock.ts`）：
    - `CE4_FULL_DESCENT` 倍速挡位扩展至 `[0.25, 0.5, 1, 2, 4, 8, 16, 32]`；
-   - 默认开启 Auto-Warp（`maxRate = 32`），在主减速段自动提速并在临近「快速调整 (`PITCH_UP`)」「2 km 光学粗避障 (`COARSE_AVOIDANCE`)」「100 m 激光精避障 (`HOVER_SCAN`)」「4 m 关机 (`FREE_FALL_TOUCHDOWN`)」前平滑阶梯降回 `1×`；手动切倍速即刻退出交还控制权。
+   - [自动加速](../src/sim/lunarWarp.ts)默认开启，上限为 `16×`。接近快速调整、2 km 光学粗避障、100 m 悬停扫描和 4 m 关机等节点时降回 `1×`。手动选择倍速会退出自动模式，手动最高 `32×`。
 2. **大厅、路由与 HUD**：
    - `lunarLobby.ts` 顶部增加剖面切换按钮组（镜像 `asteroidLobby.ts`）：**「200 m 悬停避障 (`CE4_HOVER_HDA`)」** 与 **「15 km 完整下降 (`CE4_FULL_DESCENT`)」**；切换剖面自动同步推荐起始推进剂（120 kg vs 1,370 kg）与简介；
    - `viewState.ts` 完整路由支持 `#/home/CE4_HOVER_HDA`、`#/mission/CE4_HOVER_HDA`、`#/home/CE4_FULL_DESCENT`、`#/mission/CE4_FULL_DESCENT`；
