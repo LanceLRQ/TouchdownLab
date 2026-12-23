@@ -254,7 +254,9 @@ function createKickup(terrain: MarsTerrainField, ground: THREE.Mesh, noise: THRE
   mesh.geometry.setAttribute('iClearance', clearance)
   mesh.material.vertexShader = /* glsl */ `
     #include <common>
-    #include <logdepthbuf_pars_vertex>
+    #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
+      uniform float logDepthBufFC;
+    #endif
     attribute vec4 iPositionSize, iColorAlpha;
     attribute vec2 iSpin;
     attribute float iClearance;
@@ -263,28 +265,40 @@ function createKickup(terrain: MarsTerrainField, ground: THREE.Mesh, noise: THRE
     varying float altitude, seed;
     void main() {
       float c = cos(iSpin.x), s = sin(iSpin.x);
-      vec2 corner = mat2(c,s,-s,c) * position.xy;
       vec2 up = viewMatrix[1].xy;
-      corner.y *= mix(1.,.51,length(up));
+      float tilt = length(up);
+      float flatten = mix(1.,.51,tilt);
+      // 尘团半径外、地面下的透明度为零。让矩形沿地面排列，裁掉透明的下缘。
+      vec2 gradient = up * vec2(1.,flatten);
+      float slope = length(gradient);
+      vec2 normal2D = slope > 0. ? gradient / slope : vec2(0.,1.);
+      float base = iClearance / iPositionSize.w + .16 * (1. - tilt);
+      float bottom = max(-.5, -base / max(slope, .00001));
+      vec2 corner = vec2(normal2D.y,-normal2D.x) * position.x + normal2D * max(position.y,bottom);
+      vUv = mat2(c,-s,s,c) * corner + .5;
+      corner.y *= flatten;
       vec4 mv = modelViewMatrix * vec4(iPositionSize.xyz,1.);
       mv.xy += corner * iPositionSize.w;
-      vUv = uv;
       seed = iSpin.y;
-      altitude = iClearance / iPositionSize.w + dot(up,corner) + .16 * (1. - length(up));
+      altitude = base + dot(up,corner);
       vColor = iColorAlpha;
       vColor.a *= smoothstep(.2,1.6,-mv.z);
       gl_Position = projectionMatrix * mv;
-      #include <logdepthbuf_vertex>
+      // 广告板四角的视深相同，把对数深度移到顶点计算，让被平台遮挡的尘团提前通过深度测试剔除。
+      #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
+        if (isPerspectiveMatrix(projectionMatrix) && gl_Position.w > 0.) {
+          gl_Position.z = (log2(1. + gl_Position.w) * logDepthBufFC - 1.) * gl_Position.w;
+        }
+      #endif
+      if (vColor.a == 0.) gl_Position = vec4(2.,2.,2.,1.);
     }`
   mesh.material.fragmentShader = /* glsl */ `
     #include <common>
-    #include <logdepthbuf_pars_fragment>
     uniform sampler2D uNoise;
     varying vec2 vUv;
     varying vec4 vColor;
     varying float altitude, seed;
     void main() {
-      #include <logdepthbuf_fragment>
       vec4 n = texture2D(uNoise,vUv * .74 + seed);
       float r = length(vUv - .5);
       float puff = 1. - smoothstep(.105,.5,r + .28 * (n.r - .5) + .11 * (n.b - .5));

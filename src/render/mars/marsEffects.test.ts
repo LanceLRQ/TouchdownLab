@@ -352,9 +352,12 @@ describe('火星进入与着陆特效', () => {
     effects.update({ ...powered, hazardMap: map })
     const previous = sheet.material.uniforms.cells.value
     const released = vi.spyOn(previous, 'dispose')
+    effects.update({ ...powered, altitudeAglM: 3, hazardMap: map })
+    expect(sheet.visible).toBe(false)
     ground.geometry.dispose()
     ground.geometry = new THREE.BufferGeometry()
     effects.update({ ...powered, hazardMap: map })
+    expect(sheet.visible).toBe(true)
     expect(sheet.geometry).toBe(ground.geometry)
     expect(find('dust-sheet').geometry).toBe(ground.geometry)
     expect(released).not.toHaveBeenCalled()

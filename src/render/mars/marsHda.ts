@@ -54,10 +54,10 @@ function heatmap(ground: THREE.Mesh) {
   let previous: MarsRenderFrame['hazardMap'] | MarsRenderFrame['coarseMap']
   function update(frame: MarsRenderFrame) {
     const map = frame.hazardMap ?? frame.coarseMap
-    sheet.visible = !!map && !frame.touchdown
+    uniforms.opacity.value = .5 * THREE.MathUtils.smoothstep(frame.altitudeAglM, 3, 26)
+    sheet.visible = !!map && !frame.touchdown && uniforms.opacity.value > 0
     if (!map || !sheet.visible) return
     sheet.geometry = ground.geometry
-    uniforms.opacity.value = .5 * THREE.MathUtils.smoothstep(frame.altitudeAglM, 3, 26)
     if (previous === map) return
     previous = map
     const { width, height, originX, originY, spacingM, safe } = map
