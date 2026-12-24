@@ -1,11 +1,17 @@
 import { defineConfig } from 'vitest/config'
-import { cpSync } from 'node:fs'
+import { cpSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, URL } from 'node:url'
 
 export default defineConfig(({ mode }) => ({
   base: mode === 'toy' ? './' : process.env.VITE_BASE_PATH || '/',
-  define: mode === 'toy' ? { 'import.meta.env.VITE_HO3_MEDIA_BASE_URL': '""' } : {},
+  define: {
+    ...mode === 'toy' && { 'import.meta.env.VITE_HO3_MEDIA_BASE_URL': '""' },
+    // 直接嵌入许可正文和署名，避免 Toy 容器拦截打开 TXT，原始许可文件仍随包分发。
+    ...(mode === 'toy' || mode === 'test') && {
+      __TOY_LICENSES__: JSON.stringify(readFileSync('public/THIRD-PARTY-LICENSES.txt', 'utf8').replace(/^https?:\/\/.*\r?\n/gm, '')),
+    },
+  },
   plugins: [mode === 'toy' && {
     name: 'bilibili-toy',
     transformIndexHtml(html) {

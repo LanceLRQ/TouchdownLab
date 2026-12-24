@@ -32,6 +32,8 @@
   .home-lobby { --lobby-header-h: calc(58px + var(--safe-top)); }
   .home-lobby .lobby-masthead { padding-top: var(--safe-top); }
 }
+.ui-disclaimer-modal__notice summary { cursor: pointer; color: var(--ink); }
+.ui-disclaimer-modal__notice details p { white-space: pre-line; overflow-wrap: anywhere; }
 .toy-lab, .toy-links {
   --info-modal-width: 404px;
   --info-gap: 10px;

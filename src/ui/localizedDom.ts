@@ -46,7 +46,7 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 export function sourceLink(url: string, title?: BilingualText, className?: string): HTMLElement {
-  if (import.meta.env.MODE === 'toy' && !url.startsWith('./')) return el('span', className, title)
+  if (import.meta.env.MODE === 'toy') return el('span', className, title)
   const link = el('a', className, title)
   link.href = url
   link.target = '_blank'

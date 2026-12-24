@@ -6,7 +6,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('Toy 保留出处和包内许可，声明及技术档案不包含站外跳转', async () => {
+it('Toy 保留资料出处，声明和技术档案均不生成跳转链接', async () => {
   vi.stubEnv('MODE', 'toy')
   const { createDisclaimerModal, PROJECT_GITHUB_URL } = await import('./disclaimerModal')
   const { createVehicleSpecModal } = await import('./vehicleSpecModal')
@@ -20,12 +20,32 @@ it('Toy 保留出处和包内许可，声明及技术档案不包含站外跳转
     .map(item => item.textContent)).toEqual(['GPT 6.3 Astra', 'Gemini 4 Neon', 'Claude Fable', 'Claude Opus'])
   expect(about.element.textContent).toContain('Blackmore')
   expect(about.element.textContent).not.toContain('MP4')
-  expect([...about.element.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual(['./THIRD-PARTY-LICENSES.txt'])
+  about.open()
+  await vi.waitFor(() => expect(about.element.textContent).toContain('548 帧'))
   expect(dossier.element.querySelectorAll('.ui-vehicle-spec-modal__sources li').length).toBeGreaterThan(0)
   expect(asteroid.element.textContent).toContain('Zhuoxiao')
-  for (const dialog of [asteroid, dossier]) expect(dialog.element.querySelector('a')).toBeNull()
+  for (const dialog of [about, asteroid, dossier]) expect(dialog.element.querySelector('a')).toBeNull()
   about.dispose()
   asteroid.dispose()
+})
+
+it('Toy 在声明中展开两份许可证全文，无需请求或下载 TXT', async () => {
+  vi.stubEnv('MODE', 'toy')
+  vi.stubGlobal('fetch', vi.fn())
+  const { createDisclaimerModal } = await import('./disclaimerModal')
+  const about = createDisclaimerModal()
+  const licenses = about.element.querySelector('details')!
+  expect(licenses).not.toBeNull()
+  const summary = licenses.querySelector('summary')!
+  expect(summary.textContent).toContain('第三方许可证全文')
+  summary.click()
+  expect(licenses.open).toBe(true)
+  expect(licenses.textContent).toContain('Copyright (c) 2026 Zhuoxiao')
+  expect(licenses.textContent).toContain('Copyright (c) 2019 Vasco Asturiano')
+  expect(licenses.textContent?.match(/DEALINGS IN THE\s+SOFTWARE\./g)).toHaveLength(2)
+  expect(licenses.textContent).not.toContain('https://')
+  expect(fetch).not.toHaveBeenCalled()
+  about.dispose()
 })
 
 it('Toy 仅渲染导航相机模型，不生成本地影像输入，也不访问外部影像地址', async () => {

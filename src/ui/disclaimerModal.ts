@@ -102,10 +102,11 @@ export function createDisclaimerModal() {
     '模拟数据绝不代表真实航天飞行环境、实际发射场测控遥测、真实火箭内部设计参数或任何商业或涉密数据。本项目不保证仿真精度与工程适用性，不适用于任何真实航天工程设计、安全评估或决策，使用风险由使用者自行承担。',
     'Simulation data do not represent real spaceflight environments, actual launch-site tracking and telemetry, internal rocket design parameters, or any commercial or classified data. This project makes no guarantee of accuracy or engineering suitability and is not suitable for real aerospace engineering design, safety assessment, or operational decisions; use is at your own risk.',
   ]))
-  const thirdPartyLicenses = sourceLink('./THIRD-PARTY-LICENSES.txt')
+  const thirdPartyLicenses = import.meta.env.MODE === 'toy' ? el('summary') : sourceLink('./THIRD-PARTY-LICENSES.txt')
   bindLocale(thirdPartyLicenses, ['第三方许可证全文', 'Third-party licenses'])
-  const licenses = el('p')
+  const licenses = el(import.meta.env.MODE === 'toy' ? 'details' : 'p')
   licenses.append(thirdPartyLicenses)
+  if (import.meta.env.MODE === 'toy') licenses.append(el('p', undefined, __TOY_LICENSES__))
   disclaimer.append(
     noticeTitle,
     el('p', undefined, [
